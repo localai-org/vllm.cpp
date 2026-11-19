@@ -192,8 +192,6 @@ void MatmulBTKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
   MeshDevice& device = SharedMeshDevice();
   ttnn::Tensor dev_a = TilizeMatmulOperand(EnsureDevice2D(a, device));
   ttnn::Tensor dev_b = TilizeMatmulOperand(EnsureMatmulWeightDevice(b, device));
-  ttnn::Tensor dev_a = EnsureDevice2D(a, device);
-  ttnn::Tensor dev_b = EnsureMatmulWeightDevice(b, device);
   // W25 repair (ISSUE-LOCAL-01M7FY5W1A91XHV1PZDGZEKR7H): the lens corruption
   // map shows a RUNTIME writer clobbering the staged BFP8 weight's exponent
   // headers (the first 8 tiles' 64-byte headers — 512 B at the buffer start;
@@ -210,9 +208,14 @@ void MatmulBTKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
     return e == nullptr || e[0] != '0';
   }();
   if (bfp8_restage && M == 9 && dev_b.dtype() == ttnn::DataType::BFLOAT8_B) {
+    // W26: detect-and-repair — re-stage only the clobbered weight. The
+    // unconditional W25 form re-staged all 7 weights per verify step
+    // (~18.5 s/token); this form pays a KB-scale header probe per weight and
+    // a full re-stage only when the fingerprint differs.
     // the class-A widening wraps every matmul operand; TilizeMatmulOperand
-    // is idempotent for an already-TILE staged weight
-    dev_b = TilizeMatmulOperand(Bfp8RestageWeight(b, device));
+    // is idempotent for the clean arm's already-TILE tensor and for the
+    // repair arm's fresh BFP8 restage
+    dev_b = TilizeMatmulOperand(Bfp8DetectRepair(b, dev_b, device));
   }
 
   // W20: the bf16 GEMM's operand ledger at the spec geometry — the z GEMM
