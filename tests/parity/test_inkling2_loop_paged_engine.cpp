@@ -93,6 +93,58 @@ void CheckRun(const std::vector<int32_t>& got, const json& entry,
 
 }  // namespace
 
+TEST_CASE("inkling2_loop decode state agrees with a teacher-forced prefix") {
+  // No oracle logit dump needed: a decode step from prompt + the oracle's
+  // first k generated ids must land on the same next token as the (k+1)th
+  // decode step of a plain generation from the prompt. A mismatch localizes
+  // the defect to the state that decode uses and prefill does not (packed
+  // K/V page, conv shift, pass slot order, controller messages).
+  const std::string model = EnvOr("VLLM_INKLING2_LOOP_Q4KM",
+      "/tmp/inkling-ref/Inkling-2-Mini-UD-Q4_K_M.mainline.gguf");
+  const std::string default_golden = std::string(PARITY_GOLDENS_DIR) +
+      "/inkling2_loop_gguf_q4km/llamacpp-abca69200.json";
+  const std::string golden_path =
+      EnvOr("VLLM_INKLING2_LOOP_Q4KM_GOLDEN", default_golden.c_str());
+  if (!fs::exists(model) || !fs::exists(golden_path)) {
+    MESSAGE("SKIP: inkling2_loop model or golden absent");
+    std::exit(77);
+  }
+  std::ifstream in(golden_path);
+  REQUIRE(in.good());
+  json doc;
+  in >> doc;
+  const json& entry = doc.at("modes").at("chat").at(0);
+
+  vllm::entrypoints::EngineParams ep;
+  ep.device = vllm::Device::kCPU;
+  ep.max_model_len = 512;
+  ep.max_num_seqs = 1;
+  auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
+  const std::vector<int32_t> prompt =
+      entry.at("prompt_tokens").get<std::vector<int32_t>>();
+  const std::vector<int32_t> gen =
+      entry.at("gen_tokens").get<std::vector<int32_t>>();
+  REQUIRE(gen.size() > 3);
+
+  for (int k : {1, 2}) {
+    std::vector<int32_t> forced = prompt;
+    forced.insert(forced.end(), gen.begin(), gen.begin() + k);
+    const vllm::RequestOutput a = loaded->engine().generate(
+        forced, Greedy(1, false), "inkling2-forced-" + std::to_string(k));
+    const vllm::RequestOutput b = loaded->engine().generate(
+        prompt, Greedy(k + 1, false), "inkling2-plain-" + std::to_string(k));
+    REQUIRE(a.outputs.size() == 1);
+    REQUIRE(b.outputs.size() == 1);
+    REQUIRE(a.outputs[0].token_ids.size() == 1);
+    REQUIRE(b.outputs[0].token_ids.size() == static_cast<size_t>(k + 1));
+    CAPTURE(k);
+    // A's prompt has len(prompt)+k tokens, so A[0] is sampled at absolute
+    // position len(prompt)+k — the same position as B[k].
+    CHECK(a.outputs[0].token_ids[0] ==
+          b.outputs[0].token_ids[static_cast<size_t>(k)]);
+  }
+}
+
 TEST_CASE("inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200") {
   // Each arm dequantizes ~100 GB to host f32 and stays resident, so ctest runs
   // them as two processes: VLLM_INKLING2_LOOP_ARM selects q4km or q8kxl.

@@ -8,6 +8,8 @@
 #include "vllm/model_executor/models/inkling2_loop_paged.h"
 
 #include <algorithm>
+#include <limits>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -77,6 +79,14 @@ void Sigmoid(float* out, const float* x, int64_t n) {
 }
 
 }  // namespace
+
+void Inkling2LoopServeLogits(float* out, const float* scores, int64_t vocab,
+                             int64_t vocab_padded, float softcap) {
+  for (int64_t i = 0; i < vocab_padded; ++i)
+    out[i] = -std::numeric_limits<float>::infinity();
+  for (int64_t i = 0; i < vocab; ++i)
+    out[i] = softcap != 0.0F ? softcap * std::tanh(scores[i] / softcap) : scores[i];
+}
 
 void Inkling2LoopSlotLayout(const Inkling2LoopParams& p, int64_t slot,
                             int64_t* phys, int64_t* pass, int64_t* packed) {
@@ -374,7 +384,9 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
           for (int64_t rr = 0; rr < p.n_rel; ++rr)
             // GGUF dims [n_rel, extent] are reversed row-major [extent, n_rel].
             s += static_cast<double>(b.rel_bias.Ptr()[(pos - j) * p.n_rel + rr]) *
-                 r[static_cast<size_t>(rr * heads + h)];
+                 // llama.cpp reshapes attn_rel's output to [n_rel, n_head,
+                 // n_tokens], so the feature index is h*n_rel + rel.
+                 r[static_cast<size_t>(h * p.n_rel + rr)];
           flat[static_cast<size_t>(c * heads + h)] =
               static_cast<float>(s) - sinks[static_cast<size_t>(h)];
         }
@@ -456,19 +468,26 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                 static_cast<size_t>(H) * sizeof(float));
   }
 
-  std::vector<float> logits(static_cast<size_t>(gather.size()) *
-                            static_cast<size_t>(p.vocab));
+  // The runner samples over config_.vocab_size, which the W0 builder pins to
+  // the GGUF's PADDED vocabulary (201024), while the oracle only scores the
+  // unpadded 200058 ids. Serve the full padded width and make the padding
+  // impossible to sample (-inf): dropping the tail here would leave the
+  // sampler reading past each row into padding garbage, which is how a
+  // temperature-0 step could return an id above the unpadded vocabulary.
+  std::vector<float> logits(
+      static_cast<size_t>(gather.size()) * static_cast<size_t>(p.vocab_padded),
+      -std::numeric_limits<float>::infinity());
   for (size_t r = 0; r < gather.size(); ++r) {
     VT_CHECK(gather[r] >= 0 && gather[r] < T,
              "inkling2_loop paged forward: a logits index is out of range");
-    std::vector<float> full(static_cast<size_t>(p.vocab_padded));
-    Inkling2MatVec(full.data(), w.head, hiddens.data() + static_cast<size_t>(gather[r]) * static_cast<size_t>(H));
-    if (p.softcap != 0.0F)
-      for (float& f : full) f = p.softcap * std::tanh(f / p.softcap);
-    std::memcpy(logits.data() + r * static_cast<size_t>(p.vocab), full.data(),
-                static_cast<size_t>(p.vocab) * sizeof(float));
+    float* row = logits.data() + r * static_cast<size_t>(p.vocab_padded);
+    std::vector<float> scores(static_cast<size_t>(p.vocab_padded));
+    Inkling2MatVec(scores.data(), w.head,
+                   hiddens.data() + static_cast<size_t>(gather[r]) * static_cast<size_t>(H));
+    Inkling2LoopServeLogits(row, scores.data(), p.vocab, p.vocab_padded,
+                            p.softcap);
   }
-  return HostLogits(std::move(logits), p.vocab);
+  return HostLogits(std::move(logits), p.vocab_padded);
 }
 
 }  // namespace vllm
