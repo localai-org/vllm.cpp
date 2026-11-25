@@ -64,6 +64,7 @@ OUT: the Tenstorrent arm; batched sequences (refused by name); the 1.1 safetenso
 
 - **Top-k tie rule is not verified.** The oracle's `ggml_top_k` returns indices in no particular order and its CPU tie rule was not located. vllm.cpp uses `kDsaTopkSelect` (ties to the lower index, ascending emission). If the gate diverges at a position where the 2048th and 2049th scores tie, that is the first suspect.
 - **The pool path is not exercised by the goldens.** The golden prompts are far shorter than 16384 tokens, so the block pool is covered only by the synthetic unit test until a long-context capture exists.
+- **Host memory: measured 149.4 GB bf16 master copy, not a dequantize-on-use path (2026-11-25).** The dispatch assumed the existing GGUF weight path kept stored types and dequantized on use. It does not: `LoadKolibri1FromGguf` (`src/vllm/model_executor/models/kolibri1_gguf_weights.cpp:320-425`) eagerly dequantizes the whole stacked expert tower to bf16 (`DequantGgufRowToBf16`, :403-415) and allocates a separate bf16 owned copy per expert (`OwnExpert`/`OwnBf16RowSlice`, :53-132). From the pinned Q4_K_M walk (`docs/bench-evidence/kolibri11-u1-20261123/walk-q4_k_m.txt`): `ffn_gate_exps`/`ffn_up_exps` [2560,512,384] and `ffn_down_exps` [512,2560,384] = 3,932,160 elements/expert; 384 experts x 48 expert-bearing layers (layers 0-1 are the 1.1 dense prefix) x 3,932,160 x 2 B = **144,955,146,240 B (144.96 GB)** for experts, plus ~0.39 GB shared experts, ~3.41 GB attention and ~0.66 GB embeddings = **~149.4 GB (139 GiB)** resident, 2.49x the 60 GB lane ceiling and above the 104 GB available on this host (two other lanes active). Peak during load is higher because the whole-tower `gate_dq`/`up_dq`/`down_dq` vectors coexist with the per-expert copies. The coordinator ruled that rewriting this path is a separate unit, not U3; the model-loaded steps wait for a granted GATE WINDOW with a 170 GB peak-RSS ceiling and this recorded reason.
 - **Record repair:** `kolibri-1-1-u2-w2-dense-prefix-and-shared-kv.md:131-134` still reads "no implementation yet" although U2 landed. This change moves its `## Now` to landed, as a record edit riding the change that touches the same row.
 
 ## Stop conditions
@@ -77,6 +78,7 @@ Stop with `NEEDS_DECISION` if the gate diverges at an index whose cause is the r
 - The 1.1 safetensors loader; U5 and U6.
 - A long-context golden that exercises the block pool.
 - The training rounding order (mean before rounding), as a recorded deviation.
+- [ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN](../issues/_owed/ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN.md): dequantize on demand for the kolibri1 GGUF weight path (rowless; this spec is its single reference).
 
 ## Now
 
