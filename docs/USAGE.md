@@ -408,7 +408,7 @@ tokens quietly.
 | `OlalaForCausalLM` (`olala` GGUF) | LOADS AND FORWARDS on the pinned bf16 arm (row NEW-CANDIDATE-PORTS W2b-W2d: 989-tensor census, hybrid forward, greedy token gate EXACT vs `llama-cpp-olala` @ `bd20ca9b`) and, since W2e, on the q6_k / q5_k_m / q8_0-safe2 keep-quant arms (raw ggml blocks stay resident; every matmul dequantizes the containing row on the fly). Any other block encoding still refuses by name. [KV walk](bench-evidence/new-candidates-parsers-20261119/olala-kvs.txt), [W1 name-map census](bench-evidence/new-candidate-ports-olala-20261120/olala-namemap.md), [W2e spec](../.agents/specs/new-candidate-ports-olala-w2e-keep-quant.md) |
 | `HyV4FlashForCausalLM` (`hy_v4_flash` GGUF) | PARSE-ONLY (row NEW-CANDIDATE-PARSERS): `HyV4FlashHfConfigFromGguf` parses shard 1's header (shard 2 carries a fork-specific ggml type 43 the reader does not yet tabulate — port-row work) and refuses at the forward boundary naming row NEW-CANDIDATE-PORTS. [KV walk](bench-evidence/new-candidates-parsers-20261119/hy4-kvs.txt) |
 | `MaxwellMoeForCausalLM` (`maxwell_moe` safetensors) | PARSE-ONLY (row NEW-CANDIDATE-PARSERS): `MaxwellConfigFromJson` validates config.json plus every shard's safetensors header; the remote code in its `auto_map` is NEVER executed, and the forward refuses naming row NEW-CANDIDATE-PORTS. [Field map + header walk](bench-evidence/new-candidates-parsers-20261119/maxwell-fields.txt) |
-| `Inkling2LoopForConditionalGeneration` (`inkling2_loop` GGUF) | PARSE-ONLY W0 (row NEW-CANDIDATE-PORTS): the reader tabulates ggml ids 3 (Q4_1) and 7 (Q5_1) — the APEX Balanced file's 14 Q5_1 `ffn_down_exps` tensors previously refused the whole 20 GB file — and `Inkling2LoopHfConfigFromGguf` parses all 59 KVs, mirroring vLLM PR #69028's model_type/architecture/loop_config names; the loader refuses at the forward boundary naming row NEW-CANDIDATE-PORTS. Hazard: llama.cpp inkling2 oracle runs must pin `690b87d88151dbd775bb6eff5581663688785928` or later (PR #32704); earlier builds copy loop slots before the NVFP4 scale pass and lose per-expert scales on passes 2-3. This ggml-quant artifact is in the unaffected class. [KV/tensor walk](bench-evidence/new-candidate-inkling2-20261121/apex-balanced-walk.txt) |
+| `Inkling2LoopForConditionalGeneration` (`inkling2_loop` GGUF) | LOADS AND FORWARDS on the two mainline-layout arms since W1 (row NEW-CANDIDATE-PORTS): the CPU loop forward (prelude, 3 passes over core layers 6-17 with per-slot KV/conv state and gated cross-pass controllers, then coda) runs through `ModelRegistry::Forward` and is token-gated against llama.cpp `abca69200`. The root fork-layout arms (`arch inkling2`) are a different layout and still refuse by name. Hazard: llama.cpp inkling2 oracle runs must pin `690b87d88151dbd775bb6eff5581663688785928` or later (PR #32704); earlier builds copy loop slots before the NVFP4 scale pass and lose per-expert scales on passes 2-3. [KV/tensor walk](bench-evidence/new-candidate-inkling2-20261121/apex-balanced-walk.txt) |
 
 This is a deliberate state, not a bug: registering the architecture is what lets
 the config parse and weight-name mapping be tested before the forward exists.
@@ -434,6 +434,25 @@ Evidence: [bench-evidence/new-candidate-ports-olala-w2e-20261122/](bench-evidenc
 
 Refused arms: any other ggml block encoding refuses by name at load; the
 safetensors (HF bf16) arm is not a registered load path (GGUF-only loader).
+
+### Inkling-2-Mini: the mainline-layout GGUF arms
+
+Row NEW-CANDIDATE-PORTS W1 gates the CPU `inkling2_loop` forward on the two
+`Mainline_Support` files from HF `unsloth/Inkling-2-Mini-GGUF`. Their exact
+revision is not recorded in the W1 spec and is therefore still PENDING; the
+whole-file sha256 pins each artifact regardless of in-place re-quantization.
+Both are dequantized to host f32 at load (the oracle's compute type), so the
+gate host needs about 100 GB of resident memory; run it NUMA-interleaved.
+
+| Arm | Checkpoint | Size | sha256 | Status |
+|---|---|---|---|---|
+| UD-Q4_K_M | `Mainline_Support/Inkling-2-Mini-UD-Q4_K_M.gguf_file` | 16,610,544,608 B | `78fcedcf93c5d1bfe83e225513b71392bb52259be0eaa5f8899c856a2e5834ae` | loads and forwards; token gate vs llama.cpp `abca69200` |
+| UD-Q8_K_XL | `Mainline_Support/Inkling-2-Mini-UD-Q8_K_XL.gguf_file` | 22,867,452,896 B | `2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68` | loads and forwards; token gate vs its own `abca69200` capture |
+
+Refused arms: the root `arch inkling2` fork-layout files are a different tensor
+layout and refuse by name; the safetensors (HF) arm is owed. Any tensor whose
+name or ggml encoding the CPU census cannot serve refuses by name before a
+weight byte is read.
 
 ### Muse Glimmer: exactly what has been checked
 

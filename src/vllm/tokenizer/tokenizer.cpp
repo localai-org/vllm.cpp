@@ -1007,6 +1007,16 @@ Tokenizer Tokenizer::FromGguf(const GgufFile& f) {
     // punctuation class `[\p{P}\p{S}]` differs from kGpt4o's run in ways that
     // move real pretoken boundaries (see kFlint's comment in pretokenizer.h).
     tok.pattern_ = SplitPattern::kFlint;
+  } else if (pre == "inkling2") {
+    // llama.cpp @ abca69200 llama-vocab.cpp:2663-2667 maps this pre name to
+    // LLAMA_VOCAB_PRE_TYPE_GPT4O with ignore_merges=true, clean_spaces=false
+    // and no special BOS. The split rule is therefore exactly kGpt4o; the
+    // GGUF path already leaves template_bos_ at -1 (no prepended BOS), and
+    // setting ignore_merges_ here mirrors the flag rather than approximating
+    // it. The W1 token gate feeds ids directly, so neither flag moves its
+    // tokens, but both belong on the loaded tokenizer.
+    tok.pattern_ = SplitPattern::kGpt4o;
+    tok.ignore_merges_ = true;
   } else if (pre == "llama-bpe") {
     tok.pattern_ = SplitPattern::kLlama3;
   } else if (pre == "gpt-4o" || pre == "llama4" || pre == "kanana2" ||
@@ -1106,7 +1116,8 @@ Tokenizer Tokenizer::FromGguf(const GgufFile& f) {
     Fail("unsupported tokenizer.ggml.pre \"" + pre + "\"");
   }
   // GGUF carries no ignore_merges flag and llama.cpp's BPE has no such
-  // option, so it stays false. (HF Llama-3 sets ignore_merges=true; a
+  // option, so it stays false EXCEPT on the `inkling2` pre above, whose
+  // oracle branch sets it true. (HF Llama-3 sets ignore_merges=true; a
   // llama-bpe GGUF therefore matches llama.cpp, not HF, on the rare
   // pretokens where that flag matters. Irrelevant for the qwen2 family.)
   // Muse Glimmer's HF tokenizer.json ("llama4" pre) also sets the flag.

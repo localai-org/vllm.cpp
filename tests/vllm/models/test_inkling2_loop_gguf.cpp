@@ -217,9 +217,9 @@ TEST_CASE("inkling2_loop: unmapped KVs are carried verbatim") {
 
 TEST_CASE("inkling2_loop: the forward refusal names the port row") {
   const std::string r = vllm::Inkling2LoopForwardRefusal();
-  CHECK(r.find("Inkling2LoopHfConfigFromGguf") != std::string::npos);
   CHECK(r.find("NEW-CANDIDATE-PORTS") != std::string::npos);
-  CHECK(r.find("forward boundary") != std::string::npos);
+  CHECK(r.find("retired") != std::string::npos);
+  CHECK(r.find("not implemented") == std::string::npos);
 }
 
 TEST_CASE("inkling2_loop: a wrong architecture refuses by name") {
@@ -233,21 +233,20 @@ TEST_CASE("inkling2_loop: a wrong architecture refuses by name") {
                     doctest::Contains("inkling2_loop"));
 }
 
-TEST_CASE("inkling2_loop: FromModelDir reaches the loader row and refuses") {
-  // The production path a real `.gguf` argument takes. A direct call to the
-  // builder proves the parser works; it says nothing about whether the loader
-  // ever calls it. Drive LoadedEngine::FromModelDir with the tiny valid file so
-  // the arch table selects this family's builder and the forward-boundary
-  // refusal fires. Delete EITHER the kGgufArchArms row OR the refusal block and
-  // the thrown message loses "NEW-CANDIDATE-PORTS" -- this case goes red.
+TEST_CASE("inkling2_loop: FromModelDir reaches the W1 loader census") {
+  // The production path a real `.gguf` argument takes, now past the retired W0
+  // forward refusal. The tiny artifact parses but carries none of the real
+  // tensors, so the NEW W1 census refuses BY NAME. The assertion that matters
+  // is the ABSENCE of the old "not implemented" boundary message: restoring it
+  // turns this case red.
   gguf_test::TempFile f(TinyInkling2Gguf());
   try {
     LoadedEngine::FromModelDir(f.path(), EngineParams{});
-    FAIL("FromModelDir must refuse the inkling2_loop forward boundary");
+    FAIL("FromModelDir must refuse this synthetic, tensor-less artifact");
   } catch (const std::exception& e) {
     const std::string message = e.what();
-    CHECK(message.find("NEW-CANDIDATE-PORTS") != std::string::npos);
-    CHECK(message.find("forward boundary") != std::string::npos);
+    CHECK(message.find("not implemented") == std::string::npos);
+    CHECK(message.find("inkling2_loop") != std::string::npos);
   }
 }
 

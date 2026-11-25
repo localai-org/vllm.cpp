@@ -1,0 +1,14 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/parity/test_inkling2_loop_paged_engine.cpp:96:
+TEST CASE:  inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:117: MESSAGE: inkling2_loop: loading /tmp/inkling-ref/Inkling-2-Mini-UD-Q4_K_M.mainline.gguf through FromModelDir
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:96: ERROR: test case THREW exception: inkling2_loop: the GGUF config parsed (Inkling2LoopHfConfigFromGguf); the FORWARD is not implemented in this build and is owed to row NEW-CANDIDATE-PORTS (looped core layers 6-17 x 3 passes with per-pass KV/conv caches and gated message controllers — all port-row scope). Refused at the forward boundary — nothing ran.
+
+===============================================================================
+[doctest] test cases: 1 | 0 passed | 1 failed | 0 skipped
+[doctest] assertions: 1 | 1 passed | 0 failed |
+[doctest] Status: FAILURE!

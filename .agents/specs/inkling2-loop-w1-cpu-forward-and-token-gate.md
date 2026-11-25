@@ -60,6 +60,35 @@ OUT (owed): the Tenstorrent arm (W2), batched decode, the `is_varloop` serving o
 - **Forward-local state.** The block bank, the prelude state and the pass messages live in the forward call. The only per-request state is the slot caches.
 - **Prompt entry.** The gate feeds token ids, not text: `engine().generate(prompt_ids, …)` with a `std::vector<int32_t>`, as `tests/parity/test_olala_paged_engine.cpp:93` does.
 
+### Amendment 2026-11-25 — runner-constrained packed cache layout
+
+The Architecture map above fixes **48 slot-indexed caches** (24 physical layers
+plus one KV/conv state per extra loop pass). The runner cannot allocate that
+topology: `src/vllm/v1/worker/gpu/runner.cpp:445-455` (`GroupLayerMask`) requires
+every published `.layers.<N>.` name to resolve to a **distinct in-range layer
+index**, `config_.num_hidden_layers` is 24, and `:1470-1473` refuses a layer
+named by both an attention and a recurrent group. 48 slot names cannot resolve
+to 24 in-range indices. W1 therefore publishes ONE attention cache owned by
+layer 0, with `layers*passes*kv_heads` head planes, and ONE recurrent short-conv
+state owned by layer 1, with `layers*passes` channel blocks. Every loop slot
+still has its **own** K/V head planes and its **own** `shortconv-1` input
+history: the forward derives `packed = physical_layer*passes + pass` and uses
+that as a disjoint head-plane / channel-block offset. No two slots alias. A
+focused unit test pins this disjointness; if it cannot be kept, the layout is a
+`NEEDS_DECISION`, not a silent approximation of the spec.
+
+### Amendment 2026-11-25 — tokenizer pre `inkling2`
+
+The published GGUF carries `tokenizer.ggml.pre = "inkling2"`. The loader must
+construct a tokenizer before it can feed ids, so `src/vllm/tokenizer/tokenizer.cpp`
+maps that pre to `SplitPattern::kGpt4o` with `ignore_merges_ = true`, mirroring
+`llama.cpp abca69200 src/llama-vocab.cpp:2663-2667` (GPT4O pre-type, no BOS,
+`clean_spaces = false`). This mapping is outside the original dispatch scope but
+is required to load either arm. A focused test asserts the encoded ids of the
+oracle's raw and chat prompt texts equal the oracle's recorded `prompt_tokens`;
+a mismatch is a `NEEDS_DECISION` with the first differing index, never a regex
+tuned to match.
+
 ## Tests (TDD)
 
 1. **Red, reach.** `tests/parity/test_inkling2_loop_paged_engine.cpp` loads the pinned Q4_K_M through `LoadedEngine::FromModelDir` and generates from the first golden prompt. Before any forward code it fails with the existing forward refusal. Capture the red under `docs/bench-evidence/new-candidate-inkling2-w1-20261125/red.txt`.

@@ -45,7 +45,8 @@
 #include "vllm/model_executor/models/olala_gguf_config.h"  // olala GGUF arm (parse-only)
 #include "vllm/model_executor/models/olala_gguf_weights.h"  // olala W1 census (NEW-CANDIDATE-PORTS)
 #include "vllm/model_executor/models/hy_v4_flash_gguf_config.h"  // hy_v4_flash GGUF arm (parse-only)
-#include "vllm/model_executor/models/inkling2_loop_gguf_config.h"  // inkling2_loop GGUF arm (parse-only, W0)
+#include "vllm/model_executor/models/inkling2_loop.h"  // inkling2_loop W1 census/validation
+#include "vllm/model_executor/models/inkling2_loop_gguf_config.h"  // inkling2_loop GGUF arm
 #include "vllm/model_executor/models/maxwell_config.h"  // maxwell_moe config.json arm (parse-only)
 #include "vllm/model_executor/models/muse_glimmer_gguf_weights.h"  // muse-glimmer GGUF arm
 #include "vllm/model_executor/models/qwen4_exp_gguf_weights.h"  // qwen4exp GGUF arm
@@ -2925,12 +2926,11 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
       throw std::runtime_error(vllm::HyV4FlashForwardRefusal());
     }
     if (vllm::IsInkling2LoopGguf(gguf)) {
-      // NEW-CANDIDATE-PORTS W0: the builder above parsed the file (so the
-      // production entry point reaches it) and this is the forward boundary:
-      // the looped core (per-pass caches + gated message controllers) is owed
-      // to a later wave. Refuse HERE, before ModelRegistry::Resolve, so the
-      // message names the owning row instead of the registry's generic text.
-      throw std::runtime_error(vllm::Inkling2LoopForwardRefusal());
+      // NEW-CANDIDATE-PORTS W1: the census runs on the production path, before
+      // ModelRegistry::Resolve, so a malformed container or an unserved tensor
+      // type fails here BY NAME. The registered architecture then loads and
+      // the paged forward generates; the W0 refusal is gone.
+      vllm::ValidateInkling2LoopGguf(gguf, config);
     }
     // Resolve before tokenizer/weight work so unsupported architecture errors
     // are deterministic and match registry.py rather than being masked by a
