@@ -238,6 +238,12 @@ void Inkling2ConvStep(float* hist, float* out, const float* cur,
                       const float* weight, const float* dynamic,
                       int64_t channels, int64_t n_heads, int64_t n_conv,
                       int64_t stride) {
+  // Callers may pass the SAME buffer as cur and out (the post-conv steps do).
+  // Snapshot the input before writing out: the state store must hold cur, not
+  // the amplified (cur + conv) * scale result, or the recurrence diverges.
+  const std::vector<float> cur_copy(cur, cur + channels);
+  cur = cur_copy.data();
+
   // window[lag] = hist[lag] for lag < n_conv-1, else the current token.
   std::vector<float> window(static_cast<size_t>(n_conv * channels));
   for (int64_t lag = 0; lag < n_conv - 1; ++lag)
@@ -280,9 +286,9 @@ void Inkling2AttentionStep(float* out, const float* q,
                            const std::vector<const float*>& vals,
                            const float* bias, int64_t heads, int64_t kv_heads,
                            int64_t head_dim, int64_t n_kv, float scale) {
-  const int64_t n_kv_heads = kv_heads;
+  const int64_t group = heads / kv_heads;  // GQA: contiguous q-head groups
   for (int64_t h = 0; h < heads; ++h) {
-    const int64_t kh = h % n_kv_heads;
+    const int64_t kh = h / group;
     const float* qh = q + h * head_dim;
     std::vector<float> score(static_cast<size_t>(n_kv));
     float maxv = -std::numeric_limits<float>::infinity();

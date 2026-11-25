@@ -567,3 +567,56 @@ rc=1
 # took the max over keys only. Re-ran: raw first token still 191191 vs 152717.
 # No op has yet produced a numeric relative error table; first bad layer/op
 # remains unresolved. No tolerance or dtype tuning applied.
+
+# Cheap experiment (i) — length threshold, Q4_K_M, oracle via 8099 /completion
+# raw prompt with k prepended newline tokens (id 13), oracle first id stays
+# 152717 for every k:
+#   k=0,1,4,8,12,16 -> oracle [152717,152717,152717,152717,152717,152717]
+#   our first ids      [191191,152855,152855,152855,152855,1860]
+# No sharp tile threshold; one prepended token already changes our answer
+# while the oracle's does not.
+
+# Cheap experiment (ii) — step index versus length
+# prompts: shortest/longest chat prompt + first 1 or 2 oracle ids, plus the
+# longest + 8 prepended newlines. Oracle first ids:
+#   [200008,371,200008,371,200008,371]
+#   our first ids: [200008,89299,200008,89299,0,0]
+# With no filler the failure stays at the SECOND decode step (k=2) for lengths
+# 21/22 and 30/31; with prepended filler even k=1 is wrong. A wrong id with a
+# large positive logit (+20.6) looks like a read of memory never written.
+
+# Oracle tap instrument (OUTSIDE the repository, not committed)
+# scratch worktree: /tmp/llamacpp-inkling-tap at abca69200 (source worktree
+# /tmp/llamacpp-inkling-ref); build:
+#   cmake -S /tmp/llamacpp-inkling-tap -B /tmp/llamacpp-inkling-tap-build -G Ninja \
+#     -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF
+#   cmake --build /tmp/llamacpp-inkling-tap-build -j 16
+# Patch method copied from llama.cpp commits ed0efbfe7 / 6078a76c7 / 9ca7a0214:
+# taps copied INSIDE the graph with ggml_cpy into ggml_dup_tensor destinations,
+# cleared at loop-graph construction, dumped after graph_compute when
+# LLAMA_INKLING2_TAPS=1 into LLAMA_INKLING2_TAP_OUT.<nnnn>.bin (f32 records).
+# Verified: tap server on 8100 returns top id 152717 for the raw prompt and
+# 371 for prompt+first two oracle ids — identical to the committed goldens.
+# Only one server is left running (pid 129901, port 8100); the spare was
+# stopped by PID on the coordinator's housekeeping note.
+
+# Per-op f32 diff, layer 0, raw prompt last position (oracle file
+# ink2tap3.0003.bin, our env-gated VT_INKLING2_TAPS_OUT dump):
+#   q   rel 0.0067   k   rel 0.0065   v   rel 0.0049
+#   r   rel 0.0022   sinks rel 0.0005
+#   packed KV cache row == computed K/V exactly (0 difference)
+#   att_raw   rel 2.38 (before GQA fix) -> 1.59 (after GQA fix)
+#   wo_raw    rel 2.76 (before conv fix) -> 1.2
+#   attn_out  rel 2.2  -> 1.01
+#   ffn_norm  rel 1.59   moe rel 1.82   l_out rel 2.93
+# FIRST BAD OP: layer 0 attention output (att_raw). Upstream Q/K/V/R and sink
+# projections agree to <1%; the divergence begins in the attention step.
+# Two real defects fixed in that op during the audit:
+#   - ggml folds the zero sink into the softmax MAX (ggml-cpu/ops.cpp:6023-39)
+#   - GQA maps query heads to kv heads in contiguous groups h/(n_head/n_kv),
+#     not h % n_kv_heads
+# Another real defect fixed outside it: the post-conv was called in place
+# (cur == out), so the recurrent history stored the AMPLIFIED output and grew
+# exponentially (observed hist ±3000 by token 4); snapshotting cur fixed it.
+# Exact gate still RED after these fixes: raw first token 1860 vs 152717.
+# No tolerance or dtype tuning.

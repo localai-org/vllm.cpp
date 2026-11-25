@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <limits>
 #include <cstdio>
+#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -26,6 +27,26 @@
 
 namespace vllm {
 namespace {
+
+// Measurement-only tap writer (env-gated), matching the oracle tap binary
+// format from /tmp/llamacpp-inkling-tap: int32 layer, int32 name length,
+// name bytes, int64 count, f32 values.
+void TapWrite(const char* name, int64_t layer, const std::vector<float>& v) {
+  static FILE* f = [] {
+    const char* path = std::getenv("VT_INKLING2_TAPS_OUT");
+    return path != nullptr ? std::fopen(path, "wb") : nullptr;
+  }();
+  if (f == nullptr) return;
+  const int32_t il = static_cast<int32_t>(layer);
+  const int32_t len = static_cast<int32_t>(std::strlen(name));
+  const int64_t n = static_cast<int64_t>(v.size());
+  std::fwrite("INK2TAP1", 1, 8, f);
+  std::fwrite(&il, 4, 1, f);
+  std::fwrite(&len, 4, 1, f);
+  std::fwrite(name, 1, static_cast<size_t>(len), f);
+  std::fwrite(&n, 8, 1, f);
+  std::fwrite(v.data(), sizeof(float), v.size(), f);
+}
 
 void SlotLayout(const Inkling2LoopParams& p, int64_t slot, int64_t* phys,
                 int64_t* pass, int64_t* packed) {
@@ -230,6 +251,9 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
              "bounds (packed=" + std::to_string(packed) +
                  ", block_off=" + std::to_string(block_off) + ")");
     out.resize(static_cast<size_t>(nchan));
+    if (std::getenv("VT_INKLING2_TAPS_OUT") != nullptr && packed == 0 &&
+        block_off == 2 * kv_dim)
+      TapWrite("hist_post", 0, std::vector<float>(hist, hist + 3 * nchan));
     Inkling2ConvStep(hist, out.data(), cur.data(), weight.Ptr(), dynamic,
                      nchan, n_heads, conv, channels);
   };
@@ -269,6 +293,8 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       const int64_t heads = p.heads[static_cast<size_t>(ip)];
       const int64_t dh = p.head_dim;
       const std::vector<float> inp_sa = cur;
+      const bool dump = tt == T - 1 &&
+                        std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
 
       // ── AttnRes mix + optional gated cross-pass controller (inkling2.cpp:313-340)
       std::vector<float> in0 = cur, in1 = cur, in2 = cur;
@@ -393,16 +419,38 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         ++c;
       }
       std::vector<float> att(static_cast<size_t>(heads * dh));
+      if (dump) {
+        TapWrite("q", ip, q);
+        TapWrite("k", ip, k);
+        TapWrite("v", ip, v);
+        TapWrite("r", ip, r);
+        TapWrite("sinks", ip, sinks);
+        TapWrite("bias", ip, flat);
+        {
+          std::vector<float> kvk, kvv;
+          for (int64_t h = 0; h < kvheads; ++h) {
+            const float* kp = KvRow(kv, 0, *kv_bt, pos, head_off + h);
+            const float* vp = KvRow(kv, 1, *kv_bt, pos, head_off + h);
+            kvk.insert(kvk.end(), kp, kp + dh);
+            kvv.insert(kvv.end(), vp, vp + dh);
+          }
+          TapWrite("kv_k", ip, kvk);
+          TapWrite("kv_v", ip, kvv);
+        }
+      }
       Inkling2AttentionStep(att.data(), q.data(), keys, vals, flat.data(), heads,
                             kvheads, dh, static_cast<int64_t>(keys.size()),
                             1.0F / std::sqrt(static_cast<float>(dh)));
+      if (dump) TapWrite("att_raw", ip, att);
       std::vector<float> gateval(static_cast<size_t>(heads * dh));
       Inkling2MatVec(gateval.data(), b.wqkv_gate, in0.data());
       Sigmoid(gateval.data(), gateval.data(), heads * dh);
       for (size_t i = 0; i < att.size(); ++i) att[i] *= gateval[i];
       std::vector<float> wo(static_cast<size_t>(H));
       Inkling2MatVec(wo.data(), b.wo, att.data());
+      if (dump) TapWrite("wo_raw", ip, wo);
       conv_step(gst, packed,2 * kv_dim, wo, b.post_conv, nullptr, H, 1, wo);
+      if (dump) TapWrite("attn_out", ip, wo);
 
       if (ip % p.block_size == 0) bank_blocks.push_back(inp_sa);
       else for (int64_t i = 0; i < H; ++i) cur[static_cast<size_t>(i)] += wo[static_cast<size_t>(i)];
@@ -419,10 +467,13 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         ffn_mix = blended;
       }
       Inkling2RmsNorm(ffn_mix.data(), ffn_mix.data(), b.ffn_norm.Ptr(), 1, H, p.eps);
+      if (dump) TapWrite("ffn_norm", ip, ffn_mix);
       std::vector<float> moe(static_cast<size_t>(H));
       Inkling2Moe(moe.data(), ffn_mix.data(), b, p);
+      if (dump) TapWrite("moe", ip, moe);
       conv_step(gst, packed,2 * kv_dim + H, moe, b.ffn_post_conv, nullptr, H, 1, moe);
       for (int64_t i = 0; i < H; ++i) cur[static_cast<size_t>(i)] = ffn_inp[static_cast<size_t>(i)] + moe[static_cast<size_t>(i)];
+      if (dump) TapWrite("l_out", ip, cur);
     };
 
     for (int64_t ip = 0; ip < p.core_start; ++ip) {
