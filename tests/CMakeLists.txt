@@ -220,6 +220,14 @@ target_include_directories(test_kolibri11_gguf_guard PRIVATE ${CMAKE_SOURCE_DIR}
 # third layer kind. Parse/accounting/KV-group gates only; no token parity.
 vllm_cpp_add_test(test_kolibri11_u2 vllm/models/test_kolibri11_u2.cpp)
 target_include_directories(test_kolibri11_u2 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# Kolibri-1.1 U3: model-free NVFP4 round, routing score, top-k tie, mask and
+# block-pool gate. No GGUF load; the token gate is a later memory window.
+vllm_cpp_add_test(test_kolibri11_indexer vllm/models/test_kolibri11_indexer.cpp)
+target_include_directories(test_kolibri11_indexer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# Kolibri-1.1 U3 token-exact paged-engine gate against the pinned oracle
+# goldens. Model-loaded; wrapped by flock -w 7200 /tmp/bigmodel.lock.
+vllm_cpp_add_test(test_kolibri11_paged_engine parity/test_kolibri11_paged_engine.cpp)
+target_include_directories(test_kolibri11_paged_engine PRIVATE ${CMAKE_SOURCE_DIR}/src)
 vllm_cpp_add_test(test_kolibri1_decode_bench vllm/models/test_kolibri1_decode_bench.cpp)
 target_include_directories(test_kolibri1_decode_bench PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Kolibri-1 three-way numerics capture (row/kolibri-three-way): inert without

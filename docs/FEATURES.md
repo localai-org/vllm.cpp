@@ -232,6 +232,16 @@ speed-pending, which [BENCHMARKS.md](BENCHMARKS.md) tracks.
 
 <!-- supported-arch-table:end -->
 
+**Kolibri-1.1 (U3, staged):** the sparse indexed-attention plumbing — NVFP4
+round, the lightning-indexer routing score, top-2048 selection, the
+sink/recent candidate mask and the long-context block pool — is implemented as
+CPU model-free helpers and wired behind the still-active 1.1 forward refusal.
+No token parity is claimed yet: the token-exact gate against the pinned
+llama.cpp PR #32891 Q4_K_M goldens is a separate model-loaded step. The 1.1
+GGUF weight path still dequantizes eagerly to a ~149 GB bf16 master copy;
+dequantize-on-demand is owed. See the
+[U3 spec](../.agents/specs/kolibri-1-1-u3-indexed-attention.md).
+
 ### Standalone and non-registered lanes
 
 These run through dedicated forwards, not the `REGISTER_VLLM_MODEL` registry, so

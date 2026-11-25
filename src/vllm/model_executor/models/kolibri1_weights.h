@@ -131,6 +131,13 @@ struct Kolibri1LayerWeights {
 
   Kolibri1AttnWeights attn;
   Kolibri1MoeWeights moe;
+  // Kolibri-1.1 dense prefix (mlp_only_layers): one FFN instead of the MoE
+  // tower. Empty for 1.0 and for routed layers.
+  bool is_dense = false;
+  bool shares_kv = false;
+  Kolibri1Projection dense_gate;
+  Kolibri1Projection dense_up;
+  Kolibri1Projection dense_down;
 };
 
 struct Kolibri1Weights {
