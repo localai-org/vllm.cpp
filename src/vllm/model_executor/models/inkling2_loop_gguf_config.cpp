@@ -75,11 +75,11 @@ bool IsInkling2LoopGguf(const GgufFile& gguf) {
 
 std::string Inkling2LoopForwardRefusal() {
   return std::string(
-      "inkling2_loop: the GGUF config parsed (Inkling2LoopHfConfigFromGguf); "
-      "the FORWARD is not implemented in this build and is owed to row "
-      "NEW-CANDIDATE-PORTS (looped core layers 6-17 x 3 passes with per-pass "
-      "KV/conv caches and gated message controllers — all port-row scope). "
-      "Refused at the forward boundary — nothing ran.");
+      "inkling2_loop: the W0 forward-boundary refusal is retired by row "
+      "NEW-CANDIDATE-PORTS W1. The registered paged forward now generates "
+      "through ModelRegistry::Forward; a direct forward call without the "
+      "runner's KV and short-conv caches is refused by name at the forward "
+      "boundary — nothing ran without those caches.");
 }
 
 HfConfig Inkling2LoopHfConfigFromGguf(const GgufFile& gguf) {

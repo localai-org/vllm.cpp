@@ -1,0 +1,386 @@
+// vllm.cpp ORIGINAL — host f32 ops for the inkling2_loop CPU arm, row
+// NEW-CANDIDATE-PORTS W1. See inkling2_loop_ops.h for the oracle line anchors.
+#include "vllm/model_executor/models/inkling2_loop_ops.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <limits>
+#include <mutex>
+#include <queue>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+namespace vllm {
+namespace {
+
+// A bounded, persistent row pool. Workers block on a condition variable and a
+// caller blocks only on its own completion counter, so concurrent callers
+// cannot lose a dispatch. Intentionally leaked: tearing workers down at exit
+// would race with in-flight tasks.
+class RowPool {
+ public:
+  static RowPool& Get() {
+    static RowPool* pool = new RowPool();
+    return *pool;
+  }
+  void Run(int64_t rows, const std::function<void(int64_t, int64_t)>& body) {
+    if (rows <= 0) return;
+    if (workers_ <= 1 || rows < 32) {
+      body(0, rows);
+      return;
+    }
+    auto state = std::make_shared<State>();
+    const int64_t chunk = (rows + workers_ - 1) / workers_;
+    state->remaining.store(workers_ - 1, std::memory_order_relaxed);
+    for (int w = 1; w < workers_; ++w) {
+      const int64_t begin = w * chunk;
+      const int64_t end = std::min(begin + chunk, rows);
+      std::lock_guard<std::mutex> lk(mu_);
+      queue_.push([body, state, begin, end] {
+        if (begin < end) body(begin, end);
+        Ack(state);
+      });
+    }
+    body(0, std::min(chunk, rows));
+    cv_.notify_all();
+    std::unique_lock<std::mutex> lk(state->mu);
+    state->cv.wait(lk, [&state] {
+      return state->remaining.load(std::memory_order_acquire) == 0;
+    });
+  }
+
+ private:
+  struct State {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<int> remaining{0};
+  };
+  static void Ack(const std::shared_ptr<State>& s) {
+    if (s->remaining.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+      std::lock_guard<std::mutex> lk(s->mu);
+      s->cv.notify_all();
+    }
+  }
+  RowPool() {
+    int n = 32;
+    if (const char* e = std::getenv("VLLM_CPP_CPU_THREADS")) {
+      const long v = std::atol(e);
+      if (v > 0) n = static_cast<int>(v);
+    }
+    const long hw = static_cast<long>(std::thread::hardware_concurrency());
+    if (hw > 0 && n > hw) n = static_cast<int>(hw);
+    workers_ = std::max(1, n);
+    for (int w = 1; w < workers_; ++w)
+      std::thread([this] { Worker(); }).detach();
+  }
+  void Worker() {
+    while (true) {
+      std::function<void()> fn;
+      {
+        std::unique_lock<std::mutex> lk(mu_);
+        cv_.wait(lk, [this] { return !queue_.empty(); });
+        fn = std::move(queue_.front());
+        queue_.pop();
+      }
+      fn();
+    }
+  }
+  std::mutex mu_;
+  std::condition_variable cv_;
+  std::queue<std::function<void()>> queue_;
+  int workers_ = 1;
+};
+
+// ggml's f32 dot accumulates in double (ggml-cpu/vec.h: typedef double
+// ggml_float), so every reduction here does the same before the final cast.
+float Dot(const float* w, const float* x, int64_t n) {
+  double s = 0.0;
+  for (int64_t i = 0; i < n; ++i) s += static_cast<double>(w[i]) * x[i];
+  return static_cast<float>(s);
+}
+
+void MatVec(float* out, const Inkling2LoopTensor& w, const float* x) {
+  Inkling2MatVec(out, w, x);
+}
+
+}  // namespace
+
+void Inkling2MatVec(float* out, const Inkling2LoopTensor& w, const float* x) {
+  const int64_t rows = w.shape[0];
+  const int64_t cols = w.shape[1];
+  const float* p = w.Ptr();
+  RowPool::Get().Run(rows, [out, p, cols, x](int64_t a, int64_t b) {
+    for (int64_t j = a; j < b; ++j) out[j] = Dot(p + j * cols, x, cols);
+  });
+}
+
+void Inkling2RmsNorm(float* out, const float* x, const float* w, int64_t rows,
+                     int64_t dim, float eps) {
+  for (int64_t r = 0; r < rows; ++r) {
+    const float* xr = x + r * dim;
+    double sum = 0.0;
+    for (int64_t i = 0; i < dim; ++i)
+      sum += static_cast<double>(xr[i]) * xr[i];
+    const float rms = std::sqrt(static_cast<float>(sum / dim) + eps);
+    for (int64_t i = 0; i < dim; ++i) out[r * dim + i] = (xr[i] / rms) * w[i];
+  }
+}
+
+void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
+                     const float* last, const float* queries, int64_t queries_n,
+                     int64_t tokens, int64_t dim) {
+  const int64_t n = static_cast<int64_t>(sources.size()) + 1;
+  const float inv_scale = 1.0F / std::sqrt(static_cast<float>(dim));
+  // One normalized source row per (source, token). ggml_rms_norm with eps 1e-6
+  // and no weight: x / sqrt(mean(x^2) + 1e-6).
+  std::vector<float> norm(static_cast<size_t>(n * tokens * dim));
+  for (int64_t s = 0; s < n; ++s) {
+    const float* row = s < static_cast<int64_t>(sources.size())
+                           ? sources[static_cast<size_t>(s)]
+                           : last;
+    for (int64_t t = 0; t < tokens; ++t) {
+      const float* x = row + t * dim;
+      double sum = 0.0;
+      for (int64_t d = 0; d < dim; ++d)
+        sum += static_cast<double>(x[d]) * x[d];
+      const float rms = std::sqrt(static_cast<float>(sum / dim) + 1e-6F);
+      float* y = norm.data() + (s * tokens + t) * dim;
+      for (int64_t d = 0; d < dim; ++d) y[d] = x[d] / rms;
+    }
+  }
+  // out[q, t, d] = softmax_q,n(score) weighted sum of normalized sources.
+  std::vector<float> logits(static_cast<size_t>(n));
+  std::vector<float> probs(static_cast<size_t>(n));
+  for (int64_t q = 0; q < queries_n; ++q) {
+    const float* query = queries + q * dim;
+    for (int64_t t = 0; t < tokens; ++t) {
+      float maxv = -std::numeric_limits<float>::infinity();
+      for (int64_t s = 0; s < n; ++s) {
+        logits[static_cast<size_t>(s)] =
+            Dot(norm.data() + (s * tokens + t) * dim, query, dim) * inv_scale;
+        maxv = std::max(maxv, logits[static_cast<size_t>(s)]);
+      }
+      double z = 0.0;
+      for (int64_t s = 0; s < n; ++s)
+        z += std::exp(logits[static_cast<size_t>(s)] - maxv);
+      for (int64_t s = 0; s < n; ++s)
+        probs[static_cast<size_t>(s)] =
+            static_cast<float>(std::exp(logits[static_cast<size_t>(s)] - maxv) / z);
+      float* o = out + (q * tokens + t) * dim;
+      std::fill(o, o + dim, 0.0F);
+      for (int64_t s = 0; s < n; ++s) {
+        const float* y = norm.data() + (s * tokens + t) * dim;
+        const float ps = probs[static_cast<size_t>(s)];
+        for (int64_t d = 0; d < dim; ++d) o[d] += ps * y[d];
+      }
+    }
+  }
+}
+
+void Inkling2Control(float* out, const float* cur, const float* msg,
+                     const Inkling2LoopTensor& down,
+                     const Inkling2LoopTensor& gain,
+                     const Inkling2LoopTensor& forget, int64_t tokens,
+                     int64_t dim, int64_t rank) {
+  std::vector<float> pair(static_cast<size_t>(2 * dim));
+  std::vector<float> hidden(static_cast<size_t>(rank));
+  std::vector<float> g(static_cast<size_t>(dim));
+  std::vector<float> f(static_cast<size_t>(dim));
+  for (int64_t t = 0; t < tokens; ++t) {
+    const float* c = cur + t * dim;
+    const float* m = msg + t * dim;
+    // ggml_concat along dim 1, then rms_norm over the 2*dim row (eps 1e-6).
+    std::memcpy(pair.data(), c, sizeof(float) * static_cast<size_t>(dim));
+    std::memcpy(pair.data() + dim, m, sizeof(float) * static_cast<size_t>(dim));
+    double sum = 0.0;
+    for (int64_t i = 0; i < 2 * dim; ++i)
+      sum += static_cast<double>(pair[static_cast<size_t>(i)]) *
+             pair[static_cast<size_t>(i)];
+    const float rms = std::sqrt(static_cast<float>(sum / (2 * dim)) + 1e-6F);
+    for (int64_t i = 0; i < 2 * dim; ++i) pair[static_cast<size_t>(i)] /= rms;
+    MatVec(hidden.data(), down, pair.data());
+    MatVec(g.data(), gain, hidden.data());
+    MatVec(f.data(), forget, hidden.data());
+    float* o = out + t * dim;
+    for (int64_t i = 0; i < dim; ++i) {
+      o[i] = (c[i] - std::tanh(f[static_cast<size_t>(i)]) * c[i]) +
+             std::tanh(g[static_cast<size_t>(i)]) * m[i];
+    }
+  }
+}
+
+void Inkling2Clip(float* out, const float* x, const float* scale,
+                  int64_t rows, int64_t dim, float threshold) {
+  for (int64_t r = 0; r < rows; ++r) {
+    const float* xr = x + r * dim;
+    const float* sr = scale != nullptr ? scale + r * dim : nullptr;
+    double sum = 0.0;
+    for (int64_t d = 0; d < dim; ++d) {
+      const float v = sr != nullptr ? xr[d] * sr[d] : xr[d];
+      sum += static_cast<double>(v) * v;
+    }
+    const float norm = std::sqrt(static_cast<float>(sum));
+    const float factor = threshold / std::max(norm, threshold);
+    for (int64_t d = 0; d < dim; ++d) {
+      const float v = sr != nullptr ? xr[d] * sr[d] : xr[d];
+      out[r * dim + d] = v * factor;
+    }
+  }
+}
+
+void Inkling2ConvStep(float* hist, float* out, const float* cur,
+                      const float* weight, const float* dynamic,
+                      int64_t channels, int64_t n_heads, int64_t n_conv,
+                      int64_t stride) {
+  // window[lag] = hist[lag] for lag < n_conv-1, else the current token.
+  std::vector<float> window(static_cast<size_t>(n_conv * channels));
+  for (int64_t lag = 0; lag < n_conv - 1; ++lag)
+    std::memcpy(window.data() + lag * channels,
+                hist + lag * stride, sizeof(float) * static_cast<size_t>(channels));
+  std::memcpy(window.data() + (n_conv - 1) * channels, cur,
+              sizeof(float) * static_cast<size_t>(channels));
+  for (int64_t c = 0; c < channels; ++c) {
+    double sum = 0.0;
+    for (int64_t lag = 0; lag < n_conv; ++lag)
+      // GGUF dims [n_conv, channels] are stored reversed row-major
+      // [channels, n_conv]: element (channel c, tap lag) is c*n_conv + lag.
+      sum += static_cast<double>(window[static_cast<size_t>(lag * channels + c)]) *
+             weight[static_cast<size_t>(c * n_conv + lag)];
+    if (dynamic != nullptr) {
+      const int64_t head_dim_c = channels / n_heads;
+      const int64_t head = c / head_dim_c;
+      for (int64_t lag = 0; lag < n_conv; ++lag) {
+        sum += static_cast<double>(window[static_cast<size_t>(lag * channels + c)]) *
+               dynamic[static_cast<size_t>(lag * n_heads + head)];
+      }
+    }
+    out[c] = static_cast<float>(sum);
+  }
+  // ggml_scale(cur + out, 1/sqrt((dynamic ? 2 : 1)*n_conv + 1)).
+  const float scale =
+      1.0F / std::sqrt(static_cast<float>((dynamic != nullptr ? 2 : 1) * n_conv + 1));
+  for (int64_t c = 0; c < channels; ++c) out[c] = (cur[c] + out[c]) * scale;
+  // Roll the state: the last n_conv-1 inputs become the new history.
+  for (int64_t lag = 0; lag < n_conv - 2; ++lag)
+    std::memcpy(hist + lag * stride, hist + (lag + 1) * stride,
+                sizeof(float) * static_cast<size_t>(channels));
+  if (n_conv >= 2)
+    std::memcpy(hist + (n_conv - 2) * stride, cur,
+                sizeof(float) * static_cast<size_t>(channels));
+}
+
+void Inkling2AttentionStep(float* out, const float* q,
+                           const std::vector<const float*>& keys,
+                           const std::vector<const float*>& vals,
+                           const float* bias, int64_t heads, int64_t kv_heads,
+                           int64_t head_dim, int64_t n_kv, float scale) {
+  const int64_t n_kv_heads = kv_heads;
+  for (int64_t h = 0; h < heads; ++h) {
+    const int64_t kh = h % n_kv_heads;
+    const float* qh = q + h * head_dim;
+    std::vector<float> score(static_cast<size_t>(n_kv));
+    float maxv = -std::numeric_limits<float>::infinity();
+    for (int64_t j = 0; j < n_kv; ++j) {
+      double s = 0.0;
+      const float* k = keys[static_cast<size_t>(j)] + kh * head_dim;
+      for (int64_t d = 0; d < head_dim; ++d)
+        s += static_cast<double>(qh[d]) * k[d];
+      score[static_cast<size_t>(j)] =
+          (static_cast<float>(s) +
+           bias[(j * heads + h)]) * scale;
+      maxv = std::max(maxv, score[static_cast<size_t>(j)]);
+    }
+    double z = 1.0;  // the zero-logit sink
+    for (int64_t j = 0; j < n_kv; ++j)
+      z += std::exp(score[static_cast<size_t>(j)] - maxv);
+    float* oh = out + h * head_dim;
+    std::fill(oh, oh + head_dim, 0.0F);
+    for (int64_t j = 0; j < n_kv; ++j) {
+      const float p = static_cast<float>(
+          std::exp(score[static_cast<size_t>(j)] - maxv) / z);
+      const float* v = vals[static_cast<size_t>(j)] + kh * head_dim;
+      for (int64_t d = 0; d < head_dim; ++d) oh[d] += p * v[d];
+    }
+  }
+}
+
+void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
+                 const Inkling2LoopParams& p) {
+  const int64_t hidden = p.hidden;
+  const int64_t ne = p.experts;
+  const int64_t k = p.topk;
+  const int64_t inter = p.expert_ff;
+  std::vector<float> logits(static_cast<size_t>(ne));
+  std::vector<float> probs(static_cast<size_t>(ne));
+  std::vector<float> selection(static_cast<size_t>(ne));
+  MatVec(logits.data(), w.ffn_gate_inp, x);
+  for (int64_t e = 0; e < ne; ++e) {
+    probs[static_cast<size_t>(e)] =
+        1.0F / (1.0F + std::exp(-logits[static_cast<size_t>(e)]));
+    selection[static_cast<size_t>(e)] =
+        probs[static_cast<size_t>(e)] + w.exp_probs_b.Ptr()[e];
+  }
+  std::vector<int64_t> idx(static_cast<size_t>(ne));
+  for (int64_t e = 0; e < ne; ++e) idx[static_cast<size_t>(e)] = e;
+  std::partial_sort(idx.begin(), idx.begin() + static_cast<size_t>(k), idx.end(),
+                    [&](int64_t a, int64_t b) {
+                      if (selection[static_cast<size_t>(a)] ==
+                          selection[static_cast<size_t>(b)])
+                        return a < b;
+                      return selection[static_cast<size_t>(a)] >
+                             selection[static_cast<size_t>(b)];
+                    });
+  std::vector<float> weights(static_cast<size_t>(k));
+  double sum = 0.0;
+  for (int64_t j = 0; j < k; ++j) {
+    weights[static_cast<size_t>(j)] = probs[static_cast<size_t>(idx[static_cast<size_t>(j)])];
+    sum += weights[static_cast<size_t>(j)];
+  }
+  for (int64_t j = 0; j < k; ++j)
+    weights[static_cast<size_t>(j)] =
+        static_cast<float>(weights[static_cast<size_t>(j)] /
+                           (sum + 1e-20)) *
+        p.route_scale;
+
+  std::fill(out, out + hidden, 0.0F);
+  std::vector<float> gate(static_cast<size_t>(inter));
+  std::vector<float> up(static_cast<size_t>(inter));
+  std::vector<float> act(static_cast<size_t>(inter));
+  std::vector<float> down(static_cast<size_t>(hidden));
+  for (int64_t j = 0; j < k; ++j) {
+    const int64_t e = idx[static_cast<size_t>(j)];
+    const float* gu = w.gate_up_exps.Ptr() + (e * 2 * inter) * hidden;
+    const float* dw = w.down_exps.Ptr() + (e * hidden) * inter;
+    RowPool::Get().Run(inter, [&](int64_t a, int64_t b) {
+      for (int64_t i = a; i < b; ++i) {
+        gate[static_cast<size_t>(i)] = Dot(gu + i * hidden, x, hidden);
+        up[static_cast<size_t>(i)] = Dot(gu + (inter + i) * hidden, x, hidden);
+      }
+    });
+    // situ(gate, up) = beta*tanh(gate/beta)*sigmoid(gate) * lb*tanh(up/lb).
+    for (int64_t i = 0; i < inter; ++i) {
+      const float g = gate[static_cast<size_t>(i)];
+      const float u = up[static_cast<size_t>(i)];
+      float a = p.situ_beta * std::tanh(g / p.situ_beta) *
+                (1.0F / (1.0F + std::exp(-g)));
+      a *= p.situ_linear_beta > 0.0F
+               ? p.situ_linear_beta * std::tanh(u / p.situ_linear_beta)
+               : u;
+      act[static_cast<size_t>(i)] = a;
+    }
+    RowPool::Get().Run(hidden, [&](int64_t a, int64_t b) {
+      for (int64_t r = a; r < b; ++r)
+        down[static_cast<size_t>(r)] = Dot(dw + r * inter, act.data(), inter);
+    });
+    const float wt = weights[static_cast<size_t>(j)];
+    for (int64_t r = 0; r < hidden; ++r) out[r] += wt * down[static_cast<size_t>(r)];
+  }
+}
+
+}  // namespace vllm

@@ -287,7 +287,7 @@ TEST_CASE("FromModelDir rejects an unknown dense architecture before loading") {
       "'DeepseekV41ForCausalLM', 'DeepseekV4ForCausalLM', 'Dots3NoteForCausalLM', 'FlintForCausalLM', 'Gemma2ForCausalLM', 'Gemma3ForCausalLM', "
       "'Gemma4ForConditionalGeneration', 'Gemma4UnifiedForConditionalGeneration', 'GemmaForCausalLM', 'Glm4ForCausalLM', "
       "'Glm4MoeLiteForCausalLM', 'Glm5NextForConditionalGeneration', 'GlmMoeDsaForCausalLM', 'GraniteForCausalLM', "
-      "'InternLM2ForCausalLM', 'InternLM3ForCausalLM', 'KevModel', 'KimiK3ForConditionalGeneration', 'KimiLinearForCausalLM', "
+      "'Inkling2LoopForConditionalGeneration', 'InternLM2ForCausalLM', 'InternLM3ForCausalLM', 'KevModel', 'KimiK3ForConditionalGeneration', 'KimiLinearForCausalLM', "
       "'Kolibri1ForCausalLM', 'LagunaForCausalLM', 'LayaModel', 'LlamaForCausalLM', 'LlamaModel', 'MiMoV2ForCausalLM', 'MiniCPM3ForCausalLM', "
       "'MiniCPMForCausalLM', 'MistralForCausalLM', 'MuseGlimmerForCausalLM', 'MuseGlimmerForConditionalGeneration', "
       "'NemotronHForCausalLM', 'NemotronH_Nano_Omni_Reasoning_V3', 'NemotronH_Nano_VL_V2', 'NimbleModel', 'OPTForCausalLM', "

@@ -1,0 +1,521 @@
+# W1 focused evidence — 2026-11-25T14:25:05Z
+# Build: cmake -S /tmp/inkling2-w1 -B /tmp/build-inkling2-w1 -G Ninja -DCMAKE_BUILD_TYPE=Release -DVLLM_CPP_CUDA=OFF -DVLLM_CPP_TENSTORRENT=OFF
+# Fast gates: test_inkling2_loop_ops 6/6; test_inkling2_loop_tokenizer 1/1 (214 assertions); test_inkling2_loop_gguf 11/11; test_model_registry 24/24; test_model_loader_gguf 16/16; test_gguf 36/36
+# Paged gate, first oracle chat prompt (full 24-prompt run exceeds this session; it failed identically):
+# VLLM_CPP_CPU_THREADS=32 VLLM_INKLING2_LOOP_ARM=q4km VLLM_INKLING2_LOOP_Q4KM_GOLDEN=/tmp/opencode/chat-only.json numactl --interleave=all ./test_inkling2_loop_paged_engine
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/parity/test_inkling2_loop_paged_engine.cpp:96:
+TEST CASE:  inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:122: MESSAGE: inkling2_loop: loading /tmp/inkling-ref/Inkling-2-Mini-UD-Q4_K_M.mainline.gguf through FromModelDir
+
+engine: device placement: --fit resolved NO placement: the device memory budget is UNKNOWN (the platform reports no total), so there is nothing to fit against; placing nothing rather than placing everything against a budget of zero
+vllm.cpp: Asynchronous scheduling is enabled (max_concurrent_batches=2)
+./tests/parity/test_inkling2_loop_paged_engine.cpp:124: MESSAGE: inkling2_loop: loaded; starting generation
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:133: MESSAGE: inkling2_loop: generate chat prompt 'The capital of France is'
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 200001 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 0
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 200008 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 1
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 371 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 2
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 150409 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 3
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 171960 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 4
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 25 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 5
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 196980 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 6
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 371 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 7
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 151451 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 8
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 149879 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 9
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 151194 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 10
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 149884 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 11
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 200689 == 1 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 12
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 13 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 13
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150078 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 14
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149884 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 15
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149878 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 16
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150744 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 17
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 151231 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 18
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 1355 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 19
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150377 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 20
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 13 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 21
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149917 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 22
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 151451 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 23
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149879 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 24
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 151194 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 25
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149884 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 26
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 152717 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 27
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 13 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 28
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149904 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 29
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150201 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 30
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150893 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 31
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 152721 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 32
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149880 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 33
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149911 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 34
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 4123 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 35
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 386 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 36
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 13 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 37
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150166 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 38
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150261 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 39
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149887 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 40
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 152804 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 41
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 155456 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 42
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 154762 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 43
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 13 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 44
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 174520 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 45
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150400 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 46
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150893 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 47
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149884 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 48
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150239 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 49
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149876 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 50
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150893 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 51
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 11 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 52
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 159072 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 53
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149899 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 54
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149878 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 55
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 150921 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 56
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 156021 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 57
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 13 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 58
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 200010 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 59
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 200001 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 60
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 200004 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 61
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 371 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 62
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 151451 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 63
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149879 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 64
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 151194 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 65
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 149884 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 66
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 152717 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 67
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 13 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 68
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 200010 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 69
+          ignore_eos := false
+
+./tests/parity/test_inkling2_loop_paged_engine.cpp:90: ERROR: CHECK( got[j] == want[j] ) is NOT correct!
+  values: CHECK( 0 == 200006 )
+  logged: mode := chat
+          entry.at("user_prompt").get<std::string>() := The capital of France is
+          j := 70
+          ignore_eos := false
+
+===============================================================================
+[doctest] test cases:  1 | 0 passed |  1 failed | 0 skipped
+[doctest] assertions: 77 | 6 passed | 71 failed |
+[doctest] Status: FAILURE!
+rc=1

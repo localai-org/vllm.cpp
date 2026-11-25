@@ -1,0 +1,474 @@
+// vllm.cpp ORIGINAL — the `inkling2_loop` one-sequence CPU paged forward, row
+// NEW-CANDIDATE-PORTS W1. Production path: ModelRegistry::Forward →
+// ForwardInkling2LoopForConditionalGeneration → this file. The per-layer graph
+// is llama.cpp abca69200 inkling2.cpp:290-470; the loop visit order is
+// inkling2-loop.cpp:76-123. All arithmetic is host f32, the oracle's compute
+// type; the runner-owned caches hold f32 K/V and short-conv state so a
+// quantized cache cannot introduce a near-tie drift.
+#include "vllm/model_executor/models/inkling2_loop_paged.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "vllm/model_executor/models/inkling2_loop_ops.h"
+#include "vllm/model_executor/models/qwen3_5_common.h"  // HostLogits
+#include "vllm/v1/attention/backend.h"
+#include "vllm/v1/attention/backends/gdn_attn.h"
+#include "vt/dtype.h"
+
+
+namespace vllm {
+namespace {
+
+void SlotLayout(const Inkling2LoopParams& p, int64_t slot, int64_t* phys,
+                int64_t* pass, int64_t* packed) {
+  *phys = p.layer_phys(slot);
+  *pass = slot < p.layers
+              ? 0
+              : 1 + (slot - p.layers) / (p.core_end - p.core_start);
+  *packed = *phys * p.passes + *pass;
+}
+
+// A f32 paged K/V plane: [blocks, 2, block_size, heads, head_size]. The page
+// carries `passes` head planes per physical layer; pass p reads heads
+// [p*kv_heads, (p+1)*kv_heads).
+const float* KvRow(const PagedKvCache& kv, int which,
+                   const std::vector<int32_t>& bt, int64_t pos,
+                   int64_t head_offset) {
+  const int64_t bs = kv.block_size, h = kv.num_kv_heads, d = kv.head_size;
+  const int64_t block = bt[static_cast<size_t>(pos / bs)];
+  const int64_t off = pos % bs;
+  return reinterpret_cast<const float*>(kv.data) +
+         static_cast<size_t>(which * bs * h * d + block * 2 * bs * h * d +
+                             off * h * d + head_offset * d);
+}
+
+float* KvRowMut(PagedKvCache& kv, int which, const std::vector<int32_t>& bt,
+                int64_t pos, int64_t head_offset) {
+  return const_cast<float*>(KvRow(kv, which, bt, pos, head_offset));
+}
+
+// One request's short-conv state row. `offset` is in channel units and
+// already includes the pass*channels base.
+float* ConvRow(GdnStateCache& g, int64_t slot, int64_t packed, int64_t block_off,
+               int64_t conv, int64_t channels) {
+  // State layout [request slot, packed (layer,pass), tap, channel], so a slot's
+  // [tap, channel] block is contiguous with `channels` stride, which is what
+  // Inkling2ConvStep reads.
+  const vt::Tensor& t = g.states[0];
+  int64_t row = 1;
+  for (int i = 1; i < t.rank; ++i) row *= t.shape[i];
+  // block_off is a CHANNEL offset inside the packed slot's [tap, channels]
+  // block, not a tap stride. Adding it once puts hist[lag*channels + c] on
+  // element (tap lag, channel block_off + c).
+  return static_cast<float*>(t.data) + static_cast<size_t>(slot * row) +
+         static_cast<size_t>(packed * (conv - 1) * channels) +
+         static_cast<size_t>(block_off);
+}
+
+void Sigmoid(float* out, const float* x, int64_t n) {
+  for (int64_t i = 0; i < n; ++i)
+    out[i] = 1.0F / (1.0F + std::exp(-x[i]));
+}
+
+}  // namespace
+
+void Inkling2LoopSlotLayout(const Inkling2LoopParams& p, int64_t slot,
+                            int64_t* phys, int64_t* pass, int64_t* packed) {
+  SlotLayout(p, slot, phys, pass, packed);
+}
+
+ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
+                                       const Inkling2LoopParams& p,
+                                       const ModelForwardInput& input) {
+  const int64_t H = p.hidden;
+  const int64_t T = static_cast<int64_t>(input.token_ids.size());
+  VT_CHECK(T > 0, "inkling2_loop paged forward: empty token sequence");
+  VT_CHECK(input.num_reqs <= 1,
+           "inkling2_loop paged forward: BATCHED decode is not ported — a "
+           "multi-request step would be decoded as one causal sequence; "
+           "refusing by name");
+  VT_CHECK(static_cast<int64_t>(input.positions.size()) == T,
+           "inkling2_loop paged forward: incomplete attention metadata");
+  VT_CHECK(input.attn_kv.size() == 1 && input.gdn_state.size() == 1,
+           "inkling2_loop paged forward: the runner supplied a cache set that "
+           "does not match the single packed KV / short-conv group");
+
+  const int64_t conv = p.shortconv;
+  const int64_t kvheads = p.kv_heads[0];
+  const int64_t kv_dim = kvheads * p.head_dim;
+  const int64_t channels = 2 * kv_dim + 2 * H;
+
+  const MultiKvCacheIndex* mk = input.multi_kv;
+  VT_CHECK(mk != nullptr && mk->group_ids != nullptr &&
+               mk->layer_names != nullptr,
+           "inkling2_loop paged forward: no by-name cache channel — this model "
+           "publishes two groups and cannot address its pages without it");
+  int64_t kv_group = -1, conv_group = -1;
+  for (size_t i = 0; i < mk->layer_names->size(); ++i) {
+    const std::string name((*mk->layer_names)[i]);
+    if (kv_group < 0 && name == Inkling2LoopKvName(0))
+      kv_group = (*mk->group_ids)[i];
+    if (conv_group < 0 && name == Inkling2LoopConvName(1))
+      conv_group = (*mk->group_ids)[i];
+  }
+  if (kv_group < 0 || conv_group < 0) {
+    std::string seen;
+    for (size_t i = 0; i < mk->layer_names->size() && i < 8; ++i)
+      seen += "[" + (*mk->layer_names)[i] + "->" +
+              std::to_string((*mk->group_ids)[i]) + "] ";
+    VT_CHECK(false,
+             "inkling2_loop paged forward: could not resolve the published KV "
+             "and short-conv groups by name; saw " + seen);
+  }
+  VT_CHECK(kv_group != conv_group,
+           "inkling2_loop paged forward: the KV and short-conv groups collapsed "
+           "to the same group id");
+  int kv_cols = 0, conv_cols = 0;
+  const std::vector<int32_t>* kv_bt = mk->BlockTableForGroup(kv_group, &kv_cols);
+  const std::vector<int32_t>* conv_bt =
+      mk->BlockTableForGroup(conv_group, &conv_cols);
+  VT_CHECK(kv_bt != nullptr && kv_cols > 0 && conv_bt != nullptr && conv_cols > 0,
+           "inkling2_loop paged forward: the engine gathered no block table for "
+           "a published group");
+  // Both groups publish the same physical layer names, so their block tables
+  // are identical; the KV table is the one the attention gather uses.
+  for (const PagedKvCache& kv : input.attn_kv) {
+    VT_CHECK(kv.data != nullptr && kv.block_size > 0 &&
+                 kv.dtype == vt::DType::kF32 &&
+                 kv.num_kv_heads == p.layers * p.passes * kvheads &&
+                 kv.head_size == p.head_dim,
+             "inkling2_loop paged forward: a paged KV cache has the wrong "
+             "geometry or is not f32");
+  }
+
+  int64_t state_slot = -1;
+  if (input.gdn_meta.non_spec_state_indices_tensor.has_value() &&
+      !input.gdn_meta.non_spec_state_indices_tensor->empty())
+    state_slot = (*input.gdn_meta.non_spec_state_indices_tensor)[0];
+  VT_CHECK(state_slot >= 0,
+           "inkling2_loop paged forward: no recurrent state index in the GDN "
+           "metadata — the runner did not wire the short-conv group");
+
+  bool fresh = false;
+  int64_t max_pos = 0;
+  for (const int32_t pos : input.positions) {
+    if (pos == 0) fresh = true;
+    max_pos = std::max(max_pos, static_cast<int64_t>(pos));
+  }
+  VT_CHECK(max_pos < p.n_swa,
+           "inkling2_loop paged forward: sequence length past the sliding "
+           "window is not ported (the window-slide page recycle is owed)");
+
+  for (const GdnStateCache& g : input.gdn_state) {
+    VT_CHECK(g.states.size() >= 1 && g.states[0].data != nullptr &&
+                 g.states[0].dtype == vt::DType::kF32 &&
+                 g.states[0].device.type == vt::DeviceType::kCPU,
+             "inkling2_loop paged forward: the short-conv state must be a "
+             "single f32 row on a host-addressable device");
+    const vt::Tensor& t = g.states[0];
+    int64_t row = 1;
+    for (int i = 1; i < t.rank; ++i) row *= t.shape[i];
+    VT_CHECK(row >= p.layers * p.passes * channels * (conv - 1),
+             "inkling2_loop paged forward: short-conv state row is too narrow "
+             "for all loop passes of K, V, attention output and FFN output");
+    VT_CHECK(state_slot < t.shape[0],
+             "inkling2_loop paged forward: state slot out of range");
+    if (fresh)
+      std::memset(ConvRow(const_cast<GdnStateCache&>(g), state_slot, 0, 0, conv,
+                          channels), 0,
+                  static_cast<size_t>(row) * sizeof(float));
+  }
+
+  std::vector<int32_t> gather = input.logits_indices;
+  if (gather.empty()) {
+    gather.resize(static_cast<size_t>(T));
+    for (int64_t t = 0; t < T; ++t) gather[static_cast<size_t>(t)] = static_cast<int32_t>(t);
+  }
+  std::vector<float> hiddens(static_cast<size_t>(T) * static_cast<size_t>(H));
+
+  const auto mix = [&](const std::vector<std::vector<float>>& blocks,
+                       const std::vector<float>& cur,
+                       const Inkling2LoopTensor& query, int64_t nq,
+                       std::vector<float>& out) {
+    std::vector<const float*> sources;
+    for (auto it = blocks.rbegin(); it != blocks.rend(); ++it)
+      sources.push_back(it->data());
+    out.resize(static_cast<size_t>(nq * H));
+    Inkling2AttnRes(out.data(), sources, cur.data(), query.Ptr(), nq, 1, H);
+  };
+
+  const auto conv_step = [&](GdnStateCache& g, int64_t packed, int64_t block_off,
+                             const std::vector<float>& cur,
+                             const Inkling2LoopTensor& weight,
+                             const float* dynamic, int64_t nchan,
+                             int64_t n_heads, std::vector<float>& out) {
+    float* hist = ConvRow(g, state_slot, packed, block_off, conv, channels);
+    const vt::Tensor& ht = g.states[0];
+    int64_t hrow = 1;
+    for (int i = 1; i < ht.rank; ++i) hrow *= ht.shape[i];
+    float* hbase = static_cast<float*>(ht.data);
+    VT_CHECK(hist >= hbase &&
+                 hist + (conv - 1) * channels <=
+                     hbase + static_cast<size_t>(ht.shape[0]) * hrow,
+             "inkling2_loop paged forward: short-conv state window out of "
+             "bounds (packed=" + std::to_string(packed) +
+                 ", block_off=" + std::to_string(block_off) + ")");
+    out.resize(static_cast<size_t>(nchan));
+    Inkling2ConvStep(hist, out.data(), cur.data(), weight.Ptr(), dynamic,
+                     nchan, n_heads, conv, channels);
+  };
+
+  for (int64_t tt = 0; tt < T; ++tt) {
+    const int64_t pos = static_cast<int64_t>(input.positions[static_cast<size_t>(tt)]);
+    const int32_t token = input.token_ids[static_cast<size_t>(tt)];
+    VT_CHECK(token >= 0 && token < p.vocab_padded,
+             "inkling2_loop paged forward: prompt token id out of range");
+    std::vector<float> x(static_cast<size_t>(H));
+    // token_embd.weight is row-major [padded vocab, hidden]: the row stride is
+    // the hidden width, not the vocabulary count.
+    const float* emb = w.embed.Ptr() + static_cast<size_t>(token) * static_cast<size_t>(H);
+    std::memcpy(x.data(), emb, static_cast<size_t>(H) * sizeof(float));
+    Inkling2RmsNorm(x.data(), x.data(), w.tok_norm.Ptr(), 1, H, p.eps);
+    const float tau = 1.0F + p.log_alpha *
+                      std::log(std::max(1.0F, static_cast<float>(pos + 1) /
+                                                     static_cast<float>(p.log_floor)));
+
+    std::vector<std::vector<float>> blocks;
+    std::vector<std::vector<float>> prelude_blocks;
+    std::vector<float> prelude_out;
+
+    // `slot` is llama.cpp's expanded cache-slot index. Physical weights and
+    // the runner's per-layer page are shared; the pass index selects a head
+    // plane in that page and a channel block in that layer's conv state.
+    const auto layer = [&](int64_t ip, int64_t slot, std::vector<float>& cur,
+                           std::vector<std::vector<float>>& bank_blocks,
+                           const std::vector<float>* messages) {
+      int64_t phys = 0, pass = 0, packed = 0;
+      Inkling2LoopSlotLayout(p, slot, &phys, &pass, &packed);
+      const Inkling2LoopLayerWeights& b = w.layers[static_cast<size_t>(phys)];
+      PagedKvCache& kv = input.attn_kv[0];
+      GdnStateCache& gst = input.gdn_state[0];
+      const int64_t head_off = packed * kvheads;
+      const bool swa = p.swa(ip);
+      const int64_t heads = p.heads[static_cast<size_t>(ip)];
+      const int64_t dh = p.head_dim;
+      const std::vector<float> inp_sa = cur;
+
+      // ── AttnRes mix + optional gated cross-pass controller (inkling2.cpp:313-340)
+      std::vector<float> in0 = cur, in1 = cur, in2 = cur;
+      std::vector<float> mixed;
+      if (ip > 0) {
+        // Sliding-window layers store ONE query as a rank-1 [hidden] tensor;
+        // full layers store three as [hidden, 3].
+        const int64_t nq = b.attn_res_query.shape.size() == 1
+                               ? 1
+                               : b.attn_res_query.Dim(1);
+        mix(bank_blocks, cur, b.attn_res_query, nq, mixed);
+        if (swa) in0 = in1 = in2 = std::vector<float>(mixed.begin(), mixed.begin() + H);
+        else {
+          in0.assign(mixed.begin(), mixed.begin() + H);
+          in1.assign(mixed.begin() + H, mixed.begin() + 2 * H);
+          in2.assign(mixed.begin() + 2 * H, mixed.begin() + 3 * H);
+        }
+      }
+      if (messages != nullptr) {
+        for (int64_t j = 0; j < 3; ++j) {
+          std::vector<float> out(H);
+          const float* msg = messages->data() + static_cast<size_t>(j * H);
+          Inkling2Control(out.data(), (j == 0 ? in0 : j == 1 ? in1 : in2).data(),
+                          msg, b.ctrl_down[j], b.ctrl_gain[j], b.ctrl_forget[j],
+                          1, H, p.gate_rank);
+          if (j == 0) in0 = out;
+          else if (j == 1) in1 = out;
+          else in2 = out;
+        }
+      }
+      if (swa && messages != nullptr) {
+        Inkling2RmsNorm(in0.data(), in0.data(), b.attn_norm.Ptr(), 1, H, p.eps);
+        Inkling2RmsNorm(in1.data(), in1.data(), b.attn_norm.Ptr(), 1, H, p.eps);
+        Inkling2RmsNorm(in2.data(), in2.data(), b.attn_norm.Ptr(), 1, H, p.eps);
+      } else if (swa) {
+        Inkling2RmsNorm(in0.data(), in0.data(), b.attn_norm.Ptr(), 1, H, p.eps);
+        in1 = in0;
+        in2 = in0;
+      } else {
+        Inkling2RmsNorm(in0.data(), in0.data(), b.q_inp_norm.Ptr(), 1, H, p.eps);
+        Inkling2RmsNorm(in1.data(), in1.data(), b.k_inp_norm.Ptr(), 1, H, p.eps);
+        Inkling2RmsNorm(in2.data(), in2.data(), b.v_inp_norm.Ptr(), 1, H, p.eps);
+      }
+
+      // ── attention projections, short conv, clipping (inkling2.cpp:342-364)
+      std::vector<float> q(static_cast<size_t>(heads * dh));
+      std::vector<float> k(static_cast<size_t>(kvheads * dh));
+      std::vector<float> v(static_cast<size_t>(kvheads * dh));
+      std::vector<float> r(static_cast<size_t>(p.n_rel * heads));
+      Inkling2MatVec(q.data(), b.wq, in0.data());
+      Inkling2MatVec(k.data(), b.wk, in1.data());
+      Inkling2MatVec(v.data(), b.wv, in2.data());
+      Inkling2MatVec(r.data(), b.rel, in0.data());
+      std::vector<float> dyn(static_cast<size_t>(conv * kvheads));
+      if (!swa) {
+        Inkling2MatVec(dyn.data(), b.k_conv_proj, in1.data());
+        conv_step(gst, packed,0, k, b.k_conv, dyn.data(), kvheads * dh, kvheads, k);
+        Inkling2MatVec(dyn.data(), b.v_conv_proj, in2.data());
+        conv_step(gst, packed,kv_dim, v, b.v_conv, dyn.data(), kvheads * dh, kvheads, v);
+      } else {
+        conv_step(gst, packed,0, k, b.k_conv, nullptr, kvheads * dh, kvheads, k);
+        conv_step(gst, packed,kv_dim, v, b.v_conv, nullptr, kvheads * dh, kvheads, v);
+      }
+      Inkling2Clip(q.data(), q.data(), b.q_clip.Ptr(), heads, dh, p.qk_clip);
+      Inkling2Clip(k.data(), k.data(), nullptr, kvheads, dh, p.qk_clip);
+      const std::vector<float> ones(static_cast<size_t>(dh), 1.0F);
+      for (int64_t h = 0; h < kvheads; ++h)
+        Inkling2RmsNorm(v.data() + h * dh, v.data() + h * dh, ones.data(), 1,
+                        dh, p.eps);
+      Inkling2Clip(r.data(), r.data(), b.rel_clip.Ptr(), heads, p.n_rel,
+                   p.rel_clip);
+      if (!swa) {
+        for (float& f : q) f *= tau;
+        for (float& f : r) f *= tau;
+      }
+
+      // ── paged K/V store and causal gather (inkling2.cpp:366-394)
+      VT_CHECK(pos / kv.block_size < kv_cols &&
+                   (*kv_bt)[static_cast<size_t>(pos / kv.block_size)] <
+                       kv.num_blocks,
+               "inkling2_loop paged forward: KV block table has no page for "
+               "position " + std::to_string(pos));
+      const float* kbase = reinterpret_cast<const float*>(kv.data);
+      const int64_t kspan = kv.num_blocks * 2 * kv.block_size *
+                            kv.num_kv_heads * kv.head_size;
+      for (int64_t h = 0; h < kvheads; ++h) {
+        float* kp = KvRowMut(kv, 0, *kv_bt, pos, head_off + h);
+        float* vp = KvRowMut(kv, 1, *kv_bt, pos, head_off + h);
+        VT_CHECK(kp >= kbase && vp + dh <= kbase + kspan,
+                 "inkling2_loop paged forward: KV page write out of bounds");
+        std::memcpy(kp, k.data() + h * dh, static_cast<size_t>(dh) * sizeof(float));
+        std::memcpy(vp, v.data() + h * dh, static_cast<size_t>(dh) * sizeof(float));
+      }
+      // Per-head sink logits are a projection of the (mixed, controlled,
+      // normalized) attention input, not a stored weight (inkling2.cpp:371).
+      std::vector<float> sinks(static_cast<size_t>(heads));
+      Inkling2MatVec(sinks.data(), b.sink_proj, in0.data());
+      const int64_t extent = swa ? p.n_swa : p.n_extent;
+      std::vector<const float*> keys, vals;
+      for (int64_t j = 0; j <= pos; ++j) {
+        if (pos - j >= extent) continue;
+        keys.push_back(KvRow(kv, 0, *kv_bt, j, head_off));
+        vals.push_back(KvRow(kv, 1, *kv_bt, j, head_off));
+      }
+      // Gathered relative bias, minus the sink logit, in the compacted key
+      // order. llama.cpp gathers R @ attn_rel_bias^T by distance then folds
+      // the sink in before the softmax scale (inkling2.cpp:373-394).
+      std::vector<float> flat(static_cast<size_t>(keys.size() * heads));
+      for (int64_t j = 0, c = 0; j <= pos; ++j) {
+        if (pos - j >= extent) continue;
+        for (int64_t h = 0; h < heads; ++h) {
+          double s = 0.0;
+          for (int64_t rr = 0; rr < p.n_rel; ++rr)
+            // GGUF dims [n_rel, extent] are reversed row-major [extent, n_rel].
+            s += static_cast<double>(b.rel_bias.Ptr()[(pos - j) * p.n_rel + rr]) *
+                 r[static_cast<size_t>(rr * heads + h)];
+          flat[static_cast<size_t>(c * heads + h)] =
+              static_cast<float>(s) - sinks[static_cast<size_t>(h)];
+        }
+        ++c;
+      }
+      std::vector<float> att(static_cast<size_t>(heads * dh));
+      Inkling2AttentionStep(att.data(), q.data(), keys, vals, flat.data(), heads,
+                            kvheads, dh, static_cast<int64_t>(keys.size()),
+                            1.0F / std::sqrt(static_cast<float>(dh)));
+      std::vector<float> gateval(static_cast<size_t>(heads * dh));
+      Inkling2MatVec(gateval.data(), b.wqkv_gate, in0.data());
+      Sigmoid(gateval.data(), gateval.data(), heads * dh);
+      for (size_t i = 0; i < att.size(); ++i) att[i] *= gateval[i];
+      std::vector<float> wo(static_cast<size_t>(H));
+      Inkling2MatVec(wo.data(), b.wo, att.data());
+      conv_step(gst, packed,2 * kv_dim, wo, b.post_conv, nullptr, H, 1, wo);
+
+      if (ip % p.block_size == 0) bank_blocks.push_back(inp_sa);
+      else for (int64_t i = 0; i < H; ++i) cur[static_cast<size_t>(i)] += wo[static_cast<size_t>(i)];
+
+      // ── MoE with its residual (inkling2.cpp:408-437)
+      const std::vector<float> ffn_inp = cur;
+      std::vector<float> ffn_mix;
+      mix(bank_blocks, cur, b.ffn_res_query, 1, ffn_mix);
+      if (messages != nullptr) {
+        std::vector<float> blended(H);
+        Inkling2Control(blended.data(), ffn_mix.data(),
+                        messages->data() + 3 * H, b.ctrl_down[3],
+                        b.ctrl_gain[3], b.ctrl_forget[3], 1, H, p.gate_rank);
+        ffn_mix = blended;
+      }
+      Inkling2RmsNorm(ffn_mix.data(), ffn_mix.data(), b.ffn_norm.Ptr(), 1, H, p.eps);
+      std::vector<float> moe(static_cast<size_t>(H));
+      Inkling2Moe(moe.data(), ffn_mix.data(), b, p);
+      conv_step(gst, packed,2 * kv_dim + H, moe, b.ffn_post_conv, nullptr, H, 1, moe);
+      for (int64_t i = 0; i < H; ++i) cur[static_cast<size_t>(i)] = ffn_inp[static_cast<size_t>(i)] + moe[static_cast<size_t>(i)];
+    };
+
+    for (int64_t ip = 0; ip < p.core_start; ++ip) {
+      layer(ip, ip, x, blocks, nullptr);
+      if (ip == p.core_start - 1) {
+        prelude_out = x;
+        prelude_blocks = blocks;
+      }
+    }
+    for (int64_t pass = 0; pass < p.passes; ++pass) {
+      std::vector<const float*> bank;
+      std::vector<float> bank_out;
+      if (pass > 0) {
+        for (size_t i = prelude_blocks.size() + 1; i < blocks.size(); ++i)
+          bank.push_back(blocks[i].data());
+        std::reverse(bank.begin(), bank.end());
+        bank_out = x;
+        x = prelude_out;
+        blocks = prelude_blocks;
+      }
+      for (int64_t ip = p.core_start; ip < p.core_end; ++ip) {
+        const int64_t slot = pass == 0
+                                 ? ip
+                                 : p.layers + (pass - 1) * (p.core_end - p.core_start) +
+                                       (ip - p.core_start);
+        std::vector<float> messages;
+        if (pass > 0) {
+          messages.resize(static_cast<size_t>(4 * H));
+          Inkling2AttnRes(messages.data(), bank, bank_out.data(),
+                          w.layers[static_cast<size_t>(ip)].msg_query.Ptr(),
+                          4, 1, H);
+        }
+        layer(ip, slot, x, blocks, pass > 0 ? &messages : nullptr);
+      }
+    }
+    for (int64_t ip = p.core_end; ip < p.layers; ++ip) layer(ip, ip, x, blocks, nullptr);
+
+    std::vector<float> out_mix;
+    mix(blocks, x, w.output_res_query, 1, out_mix);
+    std::vector<float> normed(static_cast<size_t>(H));
+    Inkling2RmsNorm(normed.data(), out_mix.data(), w.output_norm.Ptr(), 1, H, p.eps);
+    std::memcpy(hiddens.data() + static_cast<size_t>(tt * H), normed.data(),
+                static_cast<size_t>(H) * sizeof(float));
+  }
+
+  std::vector<float> logits(static_cast<size_t>(gather.size()) *
+                            static_cast<size_t>(p.vocab));
+  for (size_t r = 0; r < gather.size(); ++r) {
+    VT_CHECK(gather[r] >= 0 && gather[r] < T,
+             "inkling2_loop paged forward: a logits index is out of range");
+    std::vector<float> full(static_cast<size_t>(p.vocab_padded));
+    Inkling2MatVec(full.data(), w.head, hiddens.data() + static_cast<size_t>(gather[r]) * static_cast<size_t>(H));
+    if (p.softcap != 0.0F)
+      for (float& f : full) f = p.softcap * std::tanh(f / p.softcap);
+    std::memcpy(logits.data() + r * static_cast<size_t>(p.vocab), full.data(),
+                static_cast<size_t>(p.vocab) * sizeof(float));
+  }
+  return HostLogits(std::move(logits), p.vocab);
+}
+
+}  // namespace vllm

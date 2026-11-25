@@ -1,0 +1,150 @@
+// vllm.cpp ORIGINAL — the `inkling2_loop` W1 exact token gate, row
+// NEW-CANDIDATE-PORTS. No upstream mirror: the pinned vLLM cannot run this
+// architecture (inkling2-vllm-pin-advance.md, gateable = no); the runnable
+// oracle is llama.cpp abca69200, whose id captures are the committed goldens.
+//
+// Drives the REAL pinned GGUFs through the production path
+// (LoadedEngine::FromModelDir → scheduler → ModelRegistry::Forward →
+// Inkling2LoopPagedForward → on-device/host sampler) and requires greedy
+// token-for-token parity with the oracle capture, for both mainline-layout
+// arms, all four modes and all six prompts. Prompt entry is by token id: the
+// chat template is already applied in the golden, so no text is fed here.
+//
+// Opt-in: both artifacts are ~16-23 GB and are mounted only on the gate host.
+// With neither present the test exits 77 (ctest Skipped).
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "vllm/entrypoints/model_loader.h"
+#include "vllm/sampling_params.h"
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+namespace {
+
+struct Arm {
+  const char* env_model;
+  const char* default_model;
+  const char* env_golden;
+  const char* default_golden;
+};
+
+#ifndef PARITY_GOLDENS_DIR
+#define PARITY_GOLDENS_DIR "tests/parity/goldens"
+#endif
+
+constexpr Arm kArms[] = {
+    {"VLLM_INKLING2_LOOP_Q4KM",
+     "/tmp/inkling-ref/Inkling-2-Mini-UD-Q4_K_M.mainline.gguf",
+     "VLLM_INKLING2_LOOP_Q4KM_GOLDEN",
+     PARITY_GOLDENS_DIR "/inkling2_loop_gguf_q4km/llamacpp-abca69200.json"},
+    {"VLLM_INKLING2_LOOP_Q8KXL",
+     "/tmp/inkling-ref/Inkling-2-Mini-UD-Q8_K_XL.mainline.gguf",
+     "VLLM_INKLING2_LOOP_Q8KXL_GOLDEN",
+     PARITY_GOLDENS_DIR "/inkling2_loop_gguf_q8kxl/llamacpp-abca69200.json"},
+};
+
+std::string EnvOr(const char* name, const char* fallback) {
+  const char* v = std::getenv(name);
+  return v != nullptr && v[0] != '\0' ? std::string(v) : std::string(fallback);
+}
+
+vllm::SamplingParams Greedy(int max_tokens, bool ignore_eos) {
+  vllm::SamplingParams sp;
+  sp.temperature = 0.0;
+  sp.max_tokens = max_tokens;
+  sp.ignore_eos = ignore_eos;
+  sp.PostInit();
+  return sp;
+}
+
+// The golden's last field marks the EOS-honouring modes. Those runs are
+// compared as a prefix up to the recorded stop; ignore_eos runs are compared
+// for their full length. An EOS run is allowed to continue past the capture
+// (an earlier rerun reached 128 with the same prefix), never to stop short.
+void CheckRun(const std::vector<int32_t>& got, const json& entry,
+              bool ignore_eos) {
+  const std::vector<int32_t> want =
+      entry.at("gen_tokens").get<std::vector<int32_t>>();
+  REQUIRE(!want.empty());
+  if (ignore_eos) {
+    CHECK(got.size() == want.size());
+  } else {
+    CHECK(got.size() >= want.size());
+  }
+  const size_t n = ignore_eos ? want.size()
+                              : (got.size() < want.size() ? got.size()
+                                                          : want.size());
+  for (size_t j = 0; j < n; ++j) {
+    CAPTURE(j);
+    CAPTURE(ignore_eos);
+    CHECK(got[j] == want[j]);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200") {
+  // Each arm dequantizes ~100 GB to host f32 and stays resident, so ctest runs
+  // them as two processes: VLLM_INKLING2_LOOP_ARM selects q4km or q8kxl.
+  const std::string which = EnvOr("VLLM_INKLING2_LOOP_ARM", "q4km");
+  bool any_available = false;
+  for (const Arm& arm : kArms) {
+    const bool is_q4km = std::string(arm.env_model) == "VLLM_INKLING2_LOOP_Q4KM";
+    if ((which == "q4km") != is_q4km) continue;
+    const std::string model = EnvOr(arm.env_model, arm.default_model);
+    const std::string golden = EnvOr(arm.env_golden, arm.default_golden);
+    if (!fs::exists(model) || !fs::exists(golden)) {
+      MESSAGE("SKIP arm " << model << ": model or golden absent");
+      continue;
+    }
+    any_available = true;
+
+    std::ifstream in(golden);
+    REQUIRE(in.good());
+    json doc;
+    in >> doc;
+    const json& modes = doc.at("modes");
+
+    vllm::entrypoints::EngineParams ep;
+    ep.device = vllm::Device::kCPU;
+    ep.max_model_len = 512;
+    ep.max_num_seqs = 1;
+    MESSAGE("inkling2_loop: loading " << model << " through FromModelDir");
+    auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
+    MESSAGE("inkling2_loop: loaded; starting generation");
+
+    for (auto it = modes.begin(); it != modes.end(); ++it) {
+      const std::string mode = it.key();
+      const bool ignore_eos = mode.find("ignore_eos") != std::string::npos;
+      for (const json& entry : it.value()) {
+        const std::vector<int32_t> prompt =
+            entry.at("prompt_tokens").get<std::vector<int32_t>>();
+        REQUIRE(!prompt.empty());
+        MESSAGE("inkling2_loop: generate " << mode << " prompt '"
+                                            << entry.at("user_prompt").get<std::string>()
+                                            << "'");
+        const vllm::RequestOutput out = loaded->engine().generate(
+            prompt, Greedy(128, ignore_eos), "inkling2-loop-gate-" + mode);
+        REQUIRE(out.finished);
+        REQUIRE(out.outputs.size() == 1);
+        CAPTURE(mode);
+        CAPTURE(entry.at("user_prompt").get<std::string>());
+        CheckRun(out.outputs[0].token_ids, entry, ignore_eos);
+      }
+    }
+  }
+  if (!any_available) {
+    MESSAGE("SKIP: no inkling2_loop mainline arm or golden is mounted");
+    std::exit(77);
+  }
+}
