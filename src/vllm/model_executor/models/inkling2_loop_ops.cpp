@@ -296,7 +296,11 @@ void Inkling2AttentionStep(float* out, const float* q,
            bias[(j * heads + h)]) * scale;
       maxv = std::max(maxv, score[static_cast<size_t>(j)]);
     }
-    double z = 1.0;  // the zero-logit sink
+    // ggml's soft_max with a zero sink folds it into BOTH the max and the
+    // sum (ggml-cpu/ops.cpp:6023-6039). Omitting it from the max changes the
+    // sink weight whenever every score is negative — a common case here.
+    maxv = std::max(maxv, 0.0F);
+    double z = std::exp(-maxv);  // the zero-logit sink
     for (int64_t j = 0; j < n_kv; ++j)
       z += std::exp(score[static_cast<size_t>(j)] - maxv);
     float* oh = out + h * head_dim;

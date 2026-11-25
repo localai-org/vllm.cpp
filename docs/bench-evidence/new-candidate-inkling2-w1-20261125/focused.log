@@ -541,3 +541,29 @@ rc=1
 # forward's logits, not the sampler or the KV/conv state persistence: the packed
 # K/V row and conv state match exactly between the forced-prefill and decode
 # paths at the shared position.
+
+# Cross-prompt first-divergence map (12 prompts, 8 greedy tokens, Q4_K_M)
+# raw prompts 0..5 (prompt lengths 5,10,10,9,14,7): first divergence j=0 for all six
+# chat prompts 6..11 (lengths 20,25,25,24,29,22): first divergence j=2 for all six,
+#   with the SAME wrong id 89299 against oracle id 371
+# The chat failure is independent of prompt text and length; a pure conv-history
+# or relative-distance-index hypothesis is therefore weakened. Full output:
+# /tmp/opencode/divmap.log (session-local, not tracked).
+
+# Per-op static audit against llama.cpp abca69200 (inkling2.cpp:290-470):
+# (a) NVFP4 expert decode: ggml quants.c:592-615 uses UE4M3 scales and 2x E2M1
+#     lut; this tree's kE2M1Lut holds true E2M1 and F8E4M3ToF32 holds the raw
+#     UE4M3, so the two 0.5 factors cancel. Per-expert scale applied on all 3
+#     passes from the sidecar. No mismatch found by inspection.
+# (b) AttnRes mix: normalized-source order, eps 1e-6, query dot and 1/sqrt(D)
+#     softmax scale match inkling2.cpp:176-205.
+# (c) relative bias gather and tau: feature index corrected to h*n_rel+rel;
+#     bias table indexed [extent, n_rel]; tau applied to Q and R only on full
+#     layers after clipping. Match.
+# (d) post-conv: residual + conv scaled by 1/sqrt(c*n_conv+1), tap stride is
+#     the packed channel width. Match.
+# FIX applied during the audit: ggml's soft_max folds the zero sink into the
+# softmax MAX as well as the sum (ggml-cpu/ops.cpp:6023-6039); the op previously
+# took the max over keys only. Re-ran: raw first token still 191191 vs 152717.
+# No op has yet produced a numeric relative error table; first bad layer/op
+# remains unresolved. No tolerance or dtype tuning applied.

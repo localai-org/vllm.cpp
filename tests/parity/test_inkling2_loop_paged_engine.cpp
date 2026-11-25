@@ -145,6 +145,52 @@ TEST_CASE("inkling2_loop decode state agrees with a teacher-forced prefix") {
   }
 }
 
+TEST_CASE("inkling2_loop first-divergence map across all oracle prompts") {
+  // Cheap length/position diagnostic: 8 greedy tokens from each of the 12
+  // oracle prompts, reporting the first index whose id differs. Never changes
+  // the gate itself; it only maps where the forward defect first appears.
+  const std::string model = EnvOr("VLLM_INKLING2_LOOP_Q4KM",
+      "/tmp/inkling-ref/Inkling-2-Mini-UD-Q4_K_M.mainline.gguf");
+  const std::string default_golden = std::string(PARITY_GOLDENS_DIR) +
+      "/inkling2_loop_gguf_q4km/llamacpp-abca69200.json";
+  const std::string golden_path =
+      EnvOr("VLLM_INKLING2_LOOP_Q4KM_GOLDEN", default_golden.c_str());
+  if (!fs::exists(model) || !fs::exists(golden_path)) {
+    MESSAGE("SKIP: inkling2_loop model or golden absent");
+    std::exit(77);
+  }
+  std::ifstream in(golden_path);
+  REQUIRE(in.good());
+  json doc;
+  in >> doc;
+  vllm::entrypoints::EngineParams ep;
+  ep.device = vllm::Device::kCPU;
+  ep.max_model_len = 512;
+  ep.max_num_seqs = 1;
+  auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
+  int prompts = 0;
+  for (const char* mode : {"raw", "chat"}) {
+    for (const json& entry : doc.at("modes").at(mode)) {
+      const std::vector<int32_t> prompt =
+          entry.at("prompt_tokens").get<std::vector<int32_t>>();
+      const std::vector<int32_t> want =
+          entry.at("gen_tokens").get<std::vector<int32_t>>();
+      const vllm::RequestOutput out = loaded->engine().generate(
+          prompt, Greedy(8, true), "inkling2-divergence-map");
+      REQUIRE(out.outputs.size() == 1);
+      const auto& got = out.outputs[0].token_ids;
+      size_t first = got.size();
+      for (size_t j = 0; j < got.size() && j < want.size(); ++j)
+        if (got[j] != want[j]) { first = j; break; }
+      MESSAGE(mode << " prompt#" << prompts << " prompt_len=" << prompt.size()
+                   << " first_divergence=" << first
+                   << " (got=" << (first < got.size() ? got[first] : -1)
+                   << " want=" << (first < want.size() ? want[first] : -1) << ")");
+      ++prompts;
+    }
+  }
+}
+
 TEST_CASE("inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200") {
   // Each arm dequantizes ~100 GB to host f32 and stays resident, so ctest runs
   // them as two processes: VLLM_INKLING2_LOOP_ARM selects q4km or q8kxl.
