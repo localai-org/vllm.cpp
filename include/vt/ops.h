@@ -2082,6 +2082,7 @@ struct PagedAttentionArgs {
   // softmax (the output is renormalised over the real keys only). This mirrors
   // the gpt-oss sink mechanism. nullptr => no sink (every model before MiMoV2).
   const Tensor* attn_sink = nullptr;
+
   // ADDITIVE ggml-flash-order arm (KERNEL-ATTN-PAGED shared-seam unit, issue
   // ISSUE-LOCAL-01M8MYQZRAX0KV2SV497RT2MRR): when true the CPU kernel computes
   // attention in ggml CPU flash_attn_ext's accumulation order
@@ -2099,6 +2100,15 @@ struct PagedAttentionArgs {
   // key loop (ops.cpp:9038-9053), which is a different order from the seeded
   // two-pass sink handling — the arm reorders it faithfully.
   bool ggml_flash_order = false;
+
+  // OPTIONAL Kolibri-1.1 U3 kept-token mask. Host-resident f32 [total_q,
+  // sparse_mask_n_kv], 0.0 for kept keys and a negative value (-inf) for
+  // dropped keys, indexed by the QUERY row's global index t and the absolute
+  // key position j. nullptr (every caller before U3) leaves the kernel's
+  // masking and reduction order byte-identical. The CPU kernel is the only
+  // backend that honors it. U3 is CPU-only; no other backend sets the field.
+  const float* sparse_keep_mask = nullptr;
+  int64_t sparse_mask_n_kv = 0;
 };
 
 // Arguments for vt::MlaDecodeAttention (MLA campaign W4). Mirrors the scalar

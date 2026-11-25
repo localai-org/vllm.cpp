@@ -223,6 +223,16 @@ void PagedAttentionKernel(Queue&, Tensor& out, const Tensor& query, const Tensor
   // bit-identical to the pre-sink kernel.
   const float* sink_p =
       args.attn_sink != nullptr ? args.attn_sink->Ptr<float>() : nullptr;
+  // Kolibri-1.1 U3 optional kept-token mask. Absent, `keep` is the constant
+  // true and every loop below is byte-identical to the pre-U3 kernel.
+  const float* keep_p = args.sparse_keep_mask;
+  const int64_t keep_n = args.sparse_mask_n_kv;
+  if (keep_p != nullptr)
+    VT_CHECK(keep_n > 0,
+             "paged_attention: sparse_mask_n_kv must be positive when a kept-token mask is set");
+  const auto keep = [keep_p, keep_n](int64_t t, int64_t j) {
+    return keep_p == nullptr || keep_p[t * keep_n + j] >= 0.0f;
+  };
 
   const int32_t* qsl = query_start_loc.Ptr<int32_t>();
   const int32_t* slens = seq_lens.Ptr<int32_t>();
@@ -549,6 +559,7 @@ using vt::cpu::PagedAttnKDotBfDot;
               }
               dot *= scale;
               if (softcap > 0.0f) dot = softcap * std::tanh(dot / softcap);
+              if (!keep(t, j)) dot = -std::numeric_limits<float>::infinity();
               probs[static_cast<size_t>(j - jmin)] = dot;
               if (dot > m) m = dot;
             }
@@ -607,6 +618,7 @@ using vt::cpu::PagedAttnKDotBfDot;
             }
             dot *= scale;
             if (softcap > 0.0f) dot = softcap * std::tanh(dot / softcap);
+            if (!keep(t, j)) dot = -std::numeric_limits<float>::infinity();
             probs[static_cast<size_t>(j - jmin)] = dot;
             if (dot > m) m = dot;
             }
