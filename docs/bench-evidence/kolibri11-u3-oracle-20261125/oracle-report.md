@@ -1,0 +1,17 @@
+# KOLIBRI11-U3-ORACLE — report
+
+1. Commit: `git -C /home/lu_zero/Sources/llama.cpp rev-parse 5f4d22289` → `5f4d222898ddb12cf581edf1b7e841d80e0b2e17` ("Kolibri-1.1 support", 27 files, +979/−105, unmerged, 152 behind origin/master).
+2. Configure: `cmake /tmp/llamacpp-kolibri11-32891 -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF` → rc=0.
+3. Build: `cmake --build . --target llama-server llama-cli -j 32` → rc=0. 12 warnings, all the pre-existing mtmd enum warning; verbatim: `warning: bitwise operation between different enumeration types 'ggml_scale_mode' and 'ggml_scale_flag' is deprecated [-Wdeprecated-enum-enum-conversion]`.
+4. Load: `llama-server -m <Q4_K_M> -c 4096 --host 127.0.0.1 --port 8098 -t 32 -v`. Verbatim: `loaded meta data with 53 key-value pairs and 875 tensors`; `general.architecture str = kolibri1`; `general.name str = Kolibri 1.1`; `kolibri1.block_count u32 = 50`; `print_info: arch = kolibri1`; `print_info: n_layer = 50`; `- type f32: 391 tensors`, `q4_K: 413`, `q6_K: 71`.
+5. All six 1.1 marker KVs logged: `leading_dense_block_count=2`, `indexer.types`, `kv_source_map`, `indexer.top_k=2048`, `candidate_block_size=16`, `candidate_top_k_blocks=1024`. The server reports arch `kolibri1`, NOT `kolibri1_1` — the collision is real; detection is `indexer_top_k > 0` in `src/models/kolibri1.cpp:41`.
+6. Load warnings (verbatim): `W srv server_setup: security: no API key is set and CORS allows all origins`; `W srv init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)`. No load error.
+7. Template: the external `chat_template.jinja` is absent, but the GGUF carries `tokenizer.chat_template` (also confirmed via `/props`), so chat modes work — no `NEEDS_CONTEXT`.
+8. Sanity, 64 greedy tokens, temperature 0: `def fibonacci(n):` → ` \n    if n <= 1: \n        return n \n    return fibonacci(n-1) + fibonacci(n-2) \n  \nn = int(...)`; `The capital of France is` → ` Paris. \nQuestion: What is the capital of France? \nAnswer: Paris. \n\n` then repeats that Q/A three times — flagged as greedy repetition, not garbage; ~17.9 tok/s.
+9. Captures: `python3 capture2.py {mode}.json {mode} 128` (copy of `/tmp/inkling-ref/capture.py` on 127.0.0.1:8098; stop fields corrected to this build's `stop_type`), six prompts each, temperature 0, `return_tokens: true`, `cache_prompt: false`.
+10. `raw`: gen lengths `[128,128,128,117,128,128]`, stop_types `[limit,limit,limit,eos,limit,limit]`; `raw_ignore_eos`: all `128/limit`.
+11. `chat`: `[25,109,60,53,59,128]`, stop_types `[eos,eos,eos,eos,eos,limit]`; `chat_ignore_eos`: all `128/limit`.
+12. All 24 completions are coherent English/Python (e.g. `Explain why the sky is blue in two sentences.` → ` The sky appears blue because air molecules scatter shorter blue wavel...`); no garbage. Token streams are bit-identical to the first capture pass in all four modes.
+13. Model: 45,508,762,048 B; `sha256sum` → `ee511452dceb9171e9b2b7c2e585327dbf097b5852fdd2ffbdc4ee1223d1ab10` (matches the pinned HF LFS oid).
+14. Stopped the server by PID only: `kill 99685`; verified no `llama-server` process remains.
+15. VERDICT: **USABLE as the U3 oracle** — clean build, model loads, coherent deterministic greedy goldens captured in four modes. Caveats: PR is unmerged/unpinnable, so record the goldens as a scratch implementation; the arch string stays `kolibri1`; one raw prompt loops; no GPU or device lease was used.
