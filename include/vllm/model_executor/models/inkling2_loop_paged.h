@@ -9,6 +9,12 @@
 
 namespace vllm {
 
+// Serve one [padded vocab] logit row: copy the unpadded scores (with the
+// oracle's softcap) and make every padding slot -inf so a greedy sampler over
+// config.vocab_size can never return an id the oracle does not score.
+void Inkling2LoopServeLogits(float* out, const float* scores, int64_t vocab,
+                             int64_t vocab_padded, float softcap);
+
 // Derive a loop cache slot's (physical layer, pass, packed cache offset).
 // The packed offset selects a disjoint KV head plane and short-conv channel
 // block inside the single published cache; the forward and its disjointness

@@ -43,6 +43,25 @@ Inkling2LoopTensor Tensor(std::vector<int64_t> shape, const std::vector<float>& 
 
 }  // namespace
 
+TEST_CASE("inkling2_loop served logits cannot sample a padded id") {
+  // The runner samples over config.vocab_size (the padded GGUF width). A
+  // temperature-0 step must return the argmax of the ORACLE's unpadded vocab,
+  // never a padded slot holding stale row bytes.
+  constexpr int64_t vocab = 8, padded = 12;
+  float scores[padded] = {0.0F, 1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F, 7.0F,
+                          1e30F, 1e30F, 1e30F, 1e30F};
+  float served[padded];
+  vllm::Inkling2LoopServeLogits(served, scores, vocab, padded, 0.0F);
+  for (int64_t i = vocab; i < padded; ++i)
+    CHECK(served[static_cast<size_t>(i)] ==
+          -std::numeric_limits<float>::infinity());
+  int64_t best = 0;
+  for (int64_t i = 1; i < padded; ++i)
+    if (served[static_cast<size_t>(i)] > served[static_cast<size_t>(best)])
+      best = i;
+  CHECK(best == 7);
+}
+
 TEST_CASE("inkling2_loop packed cache slots never alias") {
   // The runner only publishes 24 in-range layer names, so the 48 loop slots
   // are packed into disjoint head planes and short-conv channel blocks of one

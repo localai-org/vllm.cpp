@@ -519,3 +519,25 @@ vllm.cpp: Asynchronous scheduling is enabled (max_concurrent_batches=2)
 [doctest] assertions: 77 | 6 passed | 71 failed |
 [doctest] Status: FAILURE!
 rc=1
+
+# Follow-up 2026-11-25 (coordinator decision: sampler first, then decode state)
+# Defect 2(a) FOUND: the runner samples over config.vocab_size = 201024 (padded),
+# but the forward served only 200058 logits, so the sampler read padding garbage
+# and returned ids above the unpadded vocab (e.g. 200689). Fix: serve the full
+# padded row with the padding set to -inf. Unit test
+# "inkling2_loop served logits cannot sample a padded id" passes (194717 total
+# assertions in test_inkling2_loop_ops).
+# Defect 2(b): teacher-forcing test added to test_inkling2_loop_paged_engine;
+# for k=1 and k=2 the next token from prompt+oracle prefix equals the plain
+# generation's k-th token. It PASSES after 2(a). It is a consistency gate, not
+# oracle correctness.
+# Exact gate still RED: raw first prompt diverges at j=0 (got 191191, want
+# 152717); chat first prompt matches j=0,1 (200001, 200008) then diverges at
+# j=2 (got 89299, want 371). Oracle /completion on 127.0.0.1:8099 with
+# n_predict=1, temperature=0, n_probs=20, cache_prompt=false, prompt=oracle
+# prompt_tokens + generated ids[:2] ranks 371 first at logprob -0.00358, second
+# 1003 at -5.690 — a 5.7-logit gap, not a near-tie. Our softmax at that step
+# ranks 89299 at 20.6 and 371 at -5.58 (prob ~5e-12). The divergence is in the
+# forward's logits, not the sampler or the KV/conv state persistence: the packed
+# K/V row and conv state match exactly between the forced-prefill and decode
+# paths at the shared position.

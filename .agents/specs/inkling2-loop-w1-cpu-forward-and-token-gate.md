@@ -128,6 +128,18 @@ Stop with `NEEDS_DECISION` if the mainline arms carry a tensor or KV that neithe
 - DSpark and the MTP head; the vision tower; HF safetensors loading.
 - The vLLM pin advance and the GPU gateability probe, both recorded in `inkling2-vllm-pin-advance.md` under `## Owed`.
 - The root fork-layout arms (`arch inkling2`).
+- **Dequantize on demand for the expert weights, gated on the same goldens** —
+  tracked as `ISSUE-LOCAL-01M89VPD6BYJNCQA3NQNV34F9D`. W1 keeps the GGUF
+  tensors as resident f32 masters: the checkpoint has about 26B parameters,
+  its experts are stored at 4-6 bits, and only about 6 percent of experts
+  (top-8 of 128) are touched per token, so the masters move far more bytes
+  than the compute needs. Measured peak RSS on UD-Q4_K_M is about 106.7 GB
+  (anon-rss 106699264 kB at the kernel OOM of a non-interleaved run); the
+  UD-Q8_K_XL arm was not loaded in that process. The route is to keep the
+  weights memory-mapped and dequantize rows on use from the stored types
+  (NVFP4 with per-expert F32 scale, Q8_0, Q5_K, F32, BF16); bf16 masters are
+  rejected for this CPU arm. Not implemented in W1 — correctness first, and
+  the gate recipe stays `numactl --interleave=all`, one arm per process.
 
 ## Now
 
