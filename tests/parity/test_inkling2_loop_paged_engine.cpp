@@ -191,6 +191,38 @@ TEST_CASE("inkling2_loop first-divergence map across all oracle prompts") {
   }
 }
 
+TEST_CASE("inkling2_loop diagnostic first-token probe") {
+  // Measurement-only: env VLLM_INKLING2_DIAG_PROMPTS names a JSON array of
+  // token-id arrays; emit one greedy token per prompt. Never changes a gate.
+  const char* spec = std::getenv("VLLM_INKLING2_DIAG_PROMPTS");
+  if (spec == nullptr || spec[0] == '\0') {
+    MESSAGE("SKIP: no VLLM_INKLING2_DIAG_PROMPTS");
+    return;
+  }
+  const std::string model = EnvOr("VLLM_INKLING2_LOOP_Q4KM",
+      "/tmp/inkling-ref/Inkling-2-Mini-UD-Q4_K_M.mainline.gguf");
+  if (!fs::exists(model)) std::exit(77);
+  std::ifstream in(spec);
+  REQUIRE(in.good());
+  json prompts;
+  in >> prompts;
+  vllm::entrypoints::EngineParams ep;
+  ep.device = vllm::Device::kCPU;
+  ep.max_model_len = 512;
+  ep.max_num_seqs = 1;
+  auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
+  int i = 0;
+  for (const json& ids : prompts) {
+    const std::vector<int32_t> prompt = ids.get<std::vector<int32_t>>();
+    const vllm::RequestOutput out = loaded->engine().generate(
+        prompt, Greedy(1, true), "inkling2-diag-" + std::to_string(i));
+    REQUIRE(out.outputs.size() == 1);
+    MESSAGE("DIAG prompt#" << i << " len=" << prompt.size() << " first="
+                           << out.outputs[0].token_ids[0]);
+    ++i;
+  }
+}
+
 TEST_CASE("inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200") {
   // Each arm dequantizes ~100 GB to host f32 and stays resident, so ctest runs
   // them as two processes: VLLM_INKLING2_LOOP_ARM selects q4km or q8kxl.
