@@ -224,20 +224,41 @@ std::vector<Kolibri1Tensor> EnumerateKolibri1GgufTensors(
     out.push_back({Blk(l, "ffn_norm.weight"), "layer"});
     out.push_back({Blk(l, "post_ffw_norm.weight"), "layer"});
     out.push_back({Blk(l, "attn_q_norm.weight"), "layer"});
-    out.push_back({Blk(l, "attn_k_norm.weight"), "layer"});
+    // Kolibri-1.1: shared-KV layers carry only wq; the converter drops
+    // k/v/k_norm. Dense-prefix layers replace the expert tower with one FFN.
+    const bool shared_kv = p.KvSourceLayer(l) != l;
+    if (!shared_kv) out.push_back({Blk(l, "attn_k_norm.weight"), "layer"});
     out.push_back({Blk(l, "attn_q.weight"), "layer"});
-    out.push_back({Blk(l, "attn_k.weight"), "layer"});
-    out.push_back({Blk(l, "attn_v.weight"), "layer"});
+    if (!shared_kv) out.push_back({Blk(l, "attn_k.weight"), "layer"});
+    if (!shared_kv) out.push_back({Blk(l, "attn_v.weight"), "layer"});
     out.push_back({Blk(l, "attn_output.weight"), "layer"});
-    out.push_back({Blk(l, "ffn_gate_inp.weight"), "layer"});
-    out.push_back({Blk(l, "exp_probs_b.bias"), "layer"});
-    out.push_back({Blk(l, "ffn_gate_exps.weight"), "layer"});
-    out.push_back({Blk(l, "ffn_up_exps.weight"), "layer"});
-    out.push_back({Blk(l, "ffn_down_exps.weight"), "layer"});
-    out.push_back({Blk(l, "ffn_gate_shexp.weight"), "layer"});
-    out.push_back({Blk(l, "ffn_up_shexp.weight"), "layer"});
-    out.push_back({Blk(l, "ffn_down_shexp.weight"), "layer"});
+    if (p.IsDenseLayer(l)) {
+      out.push_back({Blk(l, "ffn_gate.weight"), "layer"});
+      out.push_back({Blk(l, "ffn_up.weight"), "layer"});
+      out.push_back({Blk(l, "ffn_down.weight"), "layer"});
+    } else {
+      out.push_back({Blk(l, "ffn_gate_inp.weight"), "layer"});
+      out.push_back({Blk(l, "exp_probs_b.bias"), "layer"});
+      out.push_back({Blk(l, "ffn_gate_exps.weight"), "layer"});
+      out.push_back({Blk(l, "ffn_up_exps.weight"), "layer"});
+      out.push_back({Blk(l, "ffn_down_exps.weight"), "layer"});
+      out.push_back({Blk(l, "ffn_gate_shexp.weight"), "layer"});
+      out.push_back({Blk(l, "ffn_up_shexp.weight"), "layer"});
+      out.push_back({Blk(l, "ffn_down_shexp.weight"), "layer"});
+    }
   }
+  return out;
+}
+
+// Kolibri-1.1 U3: read an integer/bool array KV into int64 values. Absent =>
+// empty (the 1.0 path stays byte-identical).
+std::vector<int64_t> OptIntArray(const GgufFile& g, const std::string& key) {
+  std::vector<int64_t> out;
+  const GgufValue* v = g.FindKv(key);
+  if (v == nullptr) return out;
+  VT_CHECK(v->TypeId() == kGgufArray, "kolibri1 gguf: " + key + " must be an array");
+  for (const GgufValue& e : std::get<GgufArray>(v->v).elems)
+    out.push_back(KvInt(e, key));
   return out;
 }
 
@@ -245,7 +266,8 @@ HfConfig Kolibri1HfConfigFromGguf(const GgufFile& gguf) {
   VT_CHECK(IsKolibri1Gguf(gguf),
            "kolibri1 gguf: general.architecture must be '" +
                std::string(kKolibri1GgufArch) + "'");
-  RefuseKolibri11MarkerKvs(gguf);
+  const bool is_11 = gguf.FindKv("kolibri1.attention.indexer.top_k") != nullptr;
+  if (!is_11) RefuseKolibri11MarkerKvs(gguf);
   const std::string p = "kolibri1.";
 
   HfConfig c;
@@ -303,13 +325,43 @@ HfConfig Kolibri1HfConfigFromGguf(const GgufFile& gguf) {
   VT_CHECK(static_cast<int64_t>(arr.elems.size()) == c.num_hidden_layers,
            "kolibri1 gguf: sliding_window_pattern length must equal "
            "block_count");
+  const std::vector<int64_t> indexer_types =
+      is_11 ? OptIntArray(gguf, p + "attention.indexer.types")
+            : std::vector<int64_t>{};
   nlohmann::json layer_types = nlohmann::json::array();
-  for (const GgufValue& e : arr.elems) {
-    layer_types.push_back(KvInt(e, "sliding_window_pattern") != 0
-                              ? "sliding_attention"
-                              : "full_attention");
+  nlohmann::json index_layers = nlohmann::json::array();
+  for (int64_t i = 0; i < c.num_hidden_layers; ++i) {
+    const bool indexed = i < static_cast<int64_t>(indexer_types.size()) &&
+                         indexer_types[static_cast<size_t>(i)] != 0;
+    if (indexed) {
+      layer_types.push_back("indexed_attention");
+      index_layers.push_back(i);
+    } else {
+      layer_types.push_back(KvInt(arr.elems[static_cast<size_t>(i)],
+                                  "sliding_window_pattern") != 0
+                                ? "sliding_attention"
+                                : "full_attention");
+    }
   }
   raw["layer_types"] = std::move(layer_types);
+
+  if (is_11) {
+    raw["index_layers"] = std::move(index_layers);
+    raw["kv_source_layers"] = OptIntArray(gguf, p + "attention.kv_source_map");
+    raw["indexer_top_k"] = ReqInt(gguf, p + "attention.indexer.top_k");
+    raw["indexer_candidate_block_size"] =
+        ReqInt(gguf, p + "attention.indexer.candidate_block_size");
+    raw["indexer_candidate_top_k_blocks"] =
+        ReqInt(gguf, p + "attention.indexer.candidate_top_k_blocks");
+    raw["indexer_types"] = indexer_types;
+    const int64_t dense = ReqInt(gguf, p + "leading_dense_block_count");
+    raw["leading_dense_block_count"] = dense;
+    nlohmann::json mlp_only = nlohmann::json::array();
+    for (int64_t i = 0; i < dense; ++i) mlp_only.push_back(i);
+    raw["mlp_only_layers"] = std::move(mlp_only);
+    raw["mlp_only_intermediate_size"] = ReqInt(gguf, p + "feed_forward_length");
+    raw["kv_cache_qat"] = true;
+  }
 
   c.raw = std::move(raw);
   return c;
@@ -317,7 +369,6 @@ HfConfig Kolibri1HfConfigFromGguf(const GgufFile& gguf) {
 
 Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
                                      const HfConfig& config) {
-  RefuseKolibri11MarkerKvs(gguf);
   VT_CHECK(IsKolibri1Gguf(gguf),
            "kolibri1 gguf: general.architecture must be '" +
                std::string(kKolibri1GgufArch) + "'");
@@ -362,6 +413,8 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
   for (int64_t l = 0; l < p.num_hidden_layers; ++l) {
     Kolibri1LayerWeights& lw = w.layers[static_cast<size_t>(l)];
     lw.is_sliding = p.IsSlidingLayer(l);
+    lw.is_dense = p.IsDenseLayer(l);
+    lw.shares_kv = p.KvSourceLayer(l) != l;
     lw.input_layernorm = OwnNormBf16(gguf, Blk(l, "attn_norm.weight"), h);
     // The sandwich's four gammas under the converter's own names: attn_norm ->
     // input_layernorm, post_attention_norm -> post_attn_norm, ffn_norm ->
@@ -374,15 +427,26 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
     lw.post_ffn_norm = OwnNormBf16(gguf, Blk(l, "post_ffw_norm.weight"), h);
 
     lw.attn.q_proj = OwnProjectionBf16(gguf, Blk(l, "attn_q.weight"), q, h);
-    lw.attn.k_proj = OwnProjectionBf16(gguf, Blk(l, "attn_k.weight"), kv, h);
-    lw.attn.v_proj = OwnProjectionBf16(gguf, Blk(l, "attn_v.weight"), kv, h);
+    if (!lw.shares_kv) {
+      lw.attn.k_proj = OwnProjectionBf16(gguf, Blk(l, "attn_k.weight"), kv, h);
+      lw.attn.v_proj = OwnProjectionBf16(gguf, Blk(l, "attn_v.weight"), kv, h);
+      lw.attn.k_norm = OwnNormBf16(gguf, Blk(l, "attn_k_norm.weight"),
+                                   p.head_dim);
+    }
     lw.attn.o_proj =
         OwnProjectionBf16(gguf, Blk(l, "attn_output.weight"), h, q);
     lw.attn.q_norm = OwnNormBf16(gguf, Blk(l, "attn_q_norm.weight"),
                                  p.head_dim);
-    lw.attn.k_norm = OwnNormBf16(gguf, Blk(l, "attn_k_norm.weight"),
-                                 p.head_dim);
 
+    if (lw.is_dense) {
+      // Kolibri-1.1 dense prefix: one FFN, no expert tower.
+      const std::string dg = Blk(l, "ffn_gate.weight");
+      const std::string du = Blk(l, "ffn_up.weight");
+      const std::string dd = Blk(l, "ffn_down.weight");
+      lw.dense_gate.bf16 = OwnBf16(gguf, dg, gguf.Get(dg).shape);
+      lw.dense_up.bf16 = OwnBf16(gguf, du, gguf.Get(du).shape);
+      lw.dense_down.bf16 = OwnBf16(gguf, dd, gguf.Get(dd).shape);
+    } else {
     // Router gate [num_experts, hidden], verbatim (the reader's row-major
     // [out, in] IS LinearBTRaw's orientation).
     lw.moe.router_gate =
@@ -424,6 +488,7 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
         OwnProjectionBf16(gguf, Blk(l, "ffn_up_shexp.weight"), inter, h);
     lw.moe.shared_experts.down_proj =
         OwnProjectionBf16(gguf, Blk(l, "ffn_down_shexp.weight"), h, inter);
+    }
   }
   return w;
 }

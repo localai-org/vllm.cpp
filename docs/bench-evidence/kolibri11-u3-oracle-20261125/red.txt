@@ -1,0 +1,14 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/parity/test_kolibri11_paged_engine.cpp:42:
+TEST CASE:  kolibri11_u3: paged-engine greedy tokens match the oracle goldens
+
+./tests/parity/test_kolibri11_paged_engine.cpp:60: MESSAGE: loading the engine via FromModelDir(/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf)...
+
+./tests/parity/test_kolibri11_paged_engine.cpp:42: ERROR: test case THREW exception: kolibri1 gguf: metadata key 'kolibri1.attention.indexer.top_k' belongs to Kolibri-1.1; kolibri1_1 support is missing (row MODEL-TEXT-kolibri-1-1-kolibri1-1-for-causal-lm)
+
+===============================================================================
+[doctest] test cases: 1 | 0 passed | 1 failed | 0 skipped
+[doctest] assertions: 0 | 0 passed | 0 failed |
+[doctest] Status: FAILURE!

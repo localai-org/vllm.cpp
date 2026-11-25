@@ -1058,6 +1058,16 @@ The registry also dispatches to a Tenstorrent forward with streamed experts.
 See the [Tenstorrent measurements and remaining gaps](gap-kolibri1-tt-captured-decode.md).
 GGUF loading and other device forwards, including CUDA, are refused.
 
+Kolibri-1.1 (`Kolibri1_1ForCausalLM`, GGUF `general.architecture` still
+`kolibri1`) adds the sparse indexed-attention plumbing in U3: the NVFP4 round,
+routing score, top-2048 selection, candidate/sink/recent mask and block pool
+are present as CPU helpers and wired behind the still-active 1.1 forward
+refusal. The token-exact gate against the pinned oracle goldens is not yet
+claimed. Loading the 45.5 GB Q4_K_M 1.1 GGUF currently materializes a ~149 GB
+bf16 weight master copy through the existing eager GGUF weight path;
+dequantize-on-demand is owed. Model-loaded runs are serialized with
+`flock -w 7200 /tmp/bigmodel.lock`.
+
 The recorded CPU gate matched 141 of 145 argmax positions against a
 PyTorch transcription of the author's plugin. Four differences were accepted
 near-ties. Four of eight prompts matched token-for-token through the full

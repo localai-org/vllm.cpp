@@ -11,6 +11,7 @@
 // of the same row.
 
 #include "vllm/model_executor/models/kolibri1.h"
+#include "vllm/model_executor/models/kolibri1_sparse.h"  // U3 pinned constants
 #include "vllm/model_executor/models/kolibri1_dequant_cache.h"  // BumpModelGeneration
 #include "vllm/model_executor/models/kolibri1_forward.h"
 #include "vllm/model_executor/models/kolibri1_gguf_weights.h"  // the GGUF arm
@@ -138,6 +139,34 @@ Kolibri1Params ParseKolibri1Params(const HfConfig& config) {
     VT_CHECK(p.mlp_only_intermediate_size > 0,
              "kolibri1: mlp_only_intermediate_size must be positive when "
              "mlp_only_layers is present");
+  }
+
+  // U3: the 1.1 sparse shape is pinned by the oracle PR #32891 converter.
+  // All fields are absent for 1.0, so this block is diff-inert there.
+  p.indexer_top_k = GetInt(raw, "indexer_top_k", 0);
+  p.indexer_block_size = GetInt(raw, "indexer_candidate_block_size", 0);
+  p.indexer_num_blocks = GetInt(raw, "indexer_candidate_top_k_blocks", 0);
+  p.leading_dense_block_count = GetInt(raw, "leading_dense_block_count", 0);
+  p.kv_cache_qat = GetBool(raw, "kv_cache_qat", false);
+  p.indexer_types = GetIntArray(raw, "indexer_types");
+  if (p.indexer_top_k > 0 || !p.indexer_types.empty()) {
+    VT_CHECK(p.indexer_top_k == 2048,
+             "kolibri1: indexer_top_k must be 2048 (oracle PR #32891)");
+    VT_CHECK(p.indexer_block_size == 16,
+             "kolibri1: indexer_candidate_block_size must be 16 (oracle PR #32891)");
+    VT_CHECK(p.indexer_num_blocks == 1024,
+             "kolibri1: indexer_candidate_top_k_blocks must be 1024 (oracle PR #32891)");
+    VT_CHECK(p.leading_dense_block_count == 2,
+             "kolibri1: leading_dense_block_count must be 2 (oracle PR #32891)");
+    VT_CHECK(p.kv_cache_qat,
+             "kolibri1: kv_cache_qat must be true for indexed_attention (oracle PR #32891)");
+    VT_CHECK(kolibri11::kSparseSink == 8 && kolibri11::kSparseRecent == 128,
+             "kolibri1: sink/recent must be 8/128 (oracle PR #32891)");
+    VT_CHECK(static_cast<int64_t>(p.indexer_types.size()) == layers,
+             "kolibri1: indexer_types length must equal num_hidden_layers");
+    for (int64_t t : p.indexer_types)
+      VT_CHECK(t == 0 || t == 1,
+               "kolibri1: indexer_types entry must be 0 or 1");
   }
 
   // RoPE (R2): the checkpoint ships a flat rope_theta; the plugin reads the
@@ -414,15 +443,10 @@ void PrepareKolibri1ForCausalLM(LoadedModel& model, const HfConfig& config,
   (void)m.tt_context(queue);
 }
 
-void RefuseKolibri11SparseForward(const Kolibri1Params& p) {
-  if (!p.index_layers.empty()) {
-    throw std::runtime_error(
-        "Kolibri1ForCausalLM: indexed_attention (Kolibri-1.1) forward is not "
-        "implemented; the sparse mask and NVFP4 KV cache are owed to U3 "
-        "(row MODEL-TEXT-kolibri-1-1-kolibri1-1-for-causal-lm). U2 parsed the "
-        "config, tensor map and KV groups only");
-  }
-}
+// U3 landed the indexed-attention forward. The named refusal is retired; the
+// registry keeps the function as a documented no-op so no other call site can
+// silently reintroduce a 1.1 refusal.
+void RefuseKolibri11SparseForward(const Kolibri1Params&) {}
 
 ForwardLogits ForwardKolibri1ForCausalLM(LoadedModel& model,
                                          const ModelForwardInput& input) {

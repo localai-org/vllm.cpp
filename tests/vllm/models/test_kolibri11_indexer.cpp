@@ -1,0 +1,201 @@
+// Kolibri-1.1 U3 model-free gate (issue ISSUE-LOCAL-01M89VXP4MQ8C9PWDZ36N3YC38).
+// Spec .agents/specs/kolibri-1-1-u3-indexed-attention.md. These tests exercise
+// the NVFP4 round, the routing score, the top-k tie rule, the candidate/sink/
+// recent mask and the long-context block pool without loading the 45.5 GB
+// GGUF. The token gate waits for a granted memory window.
+#include "vllm/model_executor/models/kolibri1_sparse.h"
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include "vllm/model_executor/models/kolibri1.h"
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+using namespace vllm;
+using namespace vllm::kolibri11;
+
+namespace {
+
+bool Close(float a, float b, float eps = 1e-5F) { return std::fabs(a - b) <= eps; }
+
+}  // namespace
+
+TEST_CASE("kolibri11_u3: NVFP4 round is ties-to-even and saturates at 6") {
+  // Group of 16. amax = 7 -> scale = e4m3(7/6) = 1.125.
+  float in[16] = {0.25F, 0.75F, 1.25F, 1.75F, 2.5F, 3.5F, 5.0F, 7.0F,
+                  -0.25F, -0.75F, -1.25F, -1.75F, -2.5F, -3.5F, -5.0F, -7.0F};
+  float out[16] = {};
+  RoundNvfp4(in, out, 16);
+  const float want[16] = {0.0F, 0.5625F, 1.125F, 1.6875F, 2.25F, 3.375F, 4.5F, 6.75F,
+                          -0.0F, -0.5625F, -1.125F, -1.6875F, -2.25F, -3.375F, -4.5F, -6.75F};
+  for (int i = 0; i < 16; ++i) {
+    CAPTURE(i);
+    CHECK(Close(out[i], want[i]));
+  }
+
+  // Ties: with scale = 1 (amax = 6) the E2M1 boundaries land exactly on the
+  // input. 0.75 rounds UP to 1.0; 0.25 rounds DOWN to 0.0 (oracle round_e2m1).
+  float tie[16] = {};
+  tie[0] = 0.75F;
+  tie[1] = 0.25F;
+  tie[2] = 1.25F;
+  tie[3] = 6.0F;
+  float tout[16] = {};
+  RoundNvfp4(tie, tout, 16);
+  CHECK(Close(tout[0], 1.0F));
+  CHECK(Close(tout[1], 0.0F));
+  CHECK(Close(tout[2], 1.0F));
+  CHECK(Close(tout[3], 6.0F));
+
+  // Saturation: amax = 100 -> scale = e4m3(100/6) = 16, x/scale = 6.25 -> 6.
+  float big[16] = {};
+  big[0] = 100.0F;
+  float bout[16] = {};
+  RoundNvfp4(big, bout, 16);
+  CHECK(Close(bout[0], 96.0F));
+}
+
+TEST_CASE("kolibri11_u3: indexer score matches a small f32 reference") {
+  // Two routing heads, head_dim 4, one query, three keys.
+  const float q[8] = {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F};
+  const float k[12] = {2.0F, 0.0F, 0.0F, 0.0F,   // key 0 -> h0 dot 2, h1 0
+                       0.0F, 3.0F, 0.0F, 0.0F,   // key 1 -> h0 0, h1 3
+                       -1.0F, -1.0F, 0.0F, 0.0F};  // key 2 -> ReLU -> 0
+  float score[3] = {};
+  IndexerScores(q, k, 1, 2, 4, 3, score);
+  const float inv = 1.0F / (2.0F * std::sqrt(4.0F));  // 1/4
+  CHECK(Close(score[0], 2.0F * inv));
+  CHECK(Close(score[1], 3.0F * inv));
+  CHECK(Close(score[2], 0.0F));
+}
+
+TEST_CASE("kolibri11_u3: top-k ties resolve to the lower index") {
+  const float scores[6] = {1.0F, 3.0F, 2.0F, 3.0F, 2.0F, 0.0F};
+  const auto idx = TopKIndices(scores, 6, 3);
+  REQUIRE(idx.size() == 3);
+  // 3.0 at 1 and 3 -> lower first; 2.0 at 2 and 4 -> lower first.
+  // Emission is ascending: {1, 2, 3}.
+  CHECK(idx[0] == 1);
+  CHECK(idx[1] == 2);
+  CHECK(idx[2] == 3);
+}
+
+TEST_CASE("kolibri11_u3: mask keeps sink, recent and selected candidates") {
+  const int64_t n_kv = 512;
+  float row[512];
+  // Query at position 300: sink 0..7, recent 173..300, candidates in [8,172].
+  const std::vector<int64_t> selected = {10, 50, 172, 200, 400};
+  BuildSparseMaskRow(row, n_kv, 300, selected);
+  for (int64_t j = 0; j < kSparseSink; ++j) CHECK(row[j] == 0.0F);
+  CHECK(row[10] == 0.0F);
+  CHECK(row[50] == 0.0F);
+  CHECK(row[172] == 0.0F);
+  CHECK(row[173] == 0.0F);
+  CHECK(row[200] == 0.0F);  // inside the recent window [173, 300]
+  CHECK(row[300] == 0.0F);
+  // 150 is in the candidate window but was not selected; 400 is outside.
+  CHECK(std::isinf(row[150]));
+  CHECK(row[150] < 0.0F);
+  CHECK(std::isinf(row[400]));
+  CHECK(row[8] < 0.0F);
+  CHECK(row[301] < 0.0F);
+  CHECK(row[511] < 0.0F);
+}
+
+TEST_CASE("kolibri11_u3: sparse config fields parse and validate by name") {
+  HfConfig c;
+  c.model_type = "kolibri1";
+  c.architectures = {"Kolibri1ForCausalLM"};
+  c.hidden_size = 2560;
+  c.num_hidden_layers = 50;
+  c.num_attention_heads = 48;
+  c.num_key_value_heads = 4;
+  c.vocab_size = 128000;
+  nlohmann::json j = nlohmann::json::object();
+  j["head_dim"] = 128;
+  j["sliding_window"] = 513;
+  j["rope_theta"] = 10000.0;
+  j["rms_norm_eps"] = 1e-6;
+  j["num_experts"] = 384;
+  j["num_experts_per_tok"] = 6;
+  j["moe_intermediate_size"] = 512;
+  j["shared_expert_intermediate_size"] = 512;
+  nlohmann::json kinds = nlohmann::json::array();
+  nlohmann::json types = nlohmann::json::array();
+  for (int i = 0; i < 50; ++i) {
+    kinds.push_back(i % 5 == 4 ? "indexed_attention" : "sliding_attention");
+    types.push_back(i % 5 == 4 ? 1 : 0);
+  }
+  j["layer_types"] = kinds;
+  j["index_layers"] = {4, 14, 19, 29};
+  j["indexer_top_k"] = 2048;
+  j["indexer_candidate_block_size"] = 16;
+  j["indexer_candidate_top_k_blocks"] = 1024;
+  j["leading_dense_block_count"] = 2;
+  j["kv_cache_qat"] = true;
+  j["indexer_types"] = types;
+  c.raw = j;
+
+  const auto p = ParseKolibri1Params(c);
+  CHECK(p.indexer_top_k == 2048);
+  CHECK(p.indexer_block_size == 16);
+  CHECK(p.indexer_num_blocks == 1024);
+  CHECK(p.leading_dense_block_count == 2);
+  CHECK(p.kv_cache_qat);
+  CHECK(p.IsIndexerFull(4));
+  CHECK_FALSE(p.IsIndexerFull(0));
+
+  // 1.0 stays byte-neutral: no sparse fields, no refusal.
+  nlohmann::json j10 = j;
+  j10.erase("indexer_top_k");
+  j10.erase("indexer_types");
+  j10.erase("kv_cache_qat");
+  j10.erase("index_layers");
+  j10["layer_types"] = nlohmann::json::array();
+  for (int i = 0; i < 50; ++i) j10["layer_types"].push_back("sliding_attention");
+  HfConfig c10 = c;
+  c10.raw = j10;
+  const auto p10 = ParseKolibri1Params(c10);
+  CHECK(p10.indexer_top_k == 0);
+  CHECK_FALSE(p10.kv_cache_qat);
+  CHECK(p10.indexer_types.empty());
+
+  // Named refusals for each pinned value.
+  auto bad = c;
+  bad.raw["indexer_top_k"] = 1024;
+  CHECK_THROWS_WITH(ParseKolibri1Params(bad), doctest::Contains("indexer_top_k must be 2048"));
+  bad = c;
+  bad.raw["indexer_candidate_block_size"] = 32;
+  CHECK_THROWS_WITH(ParseKolibri1Params(bad), doctest::Contains("indexer_candidate_block_size must be 16"));
+  bad = c;
+  bad.raw["indexer_candidate_top_k_blocks"] = 512;
+  CHECK_THROWS_WITH(ParseKolibri1Params(bad), doctest::Contains("indexer_candidate_top_k_blocks must be 1024"));
+  bad = c;
+  bad.raw["kv_cache_qat"] = false;
+  CHECK_THROWS_WITH(ParseKolibri1Params(bad), doctest::Contains("kv_cache_qat must be true"));
+}
+
+TEST_CASE("kolibri11_u3: block pool activates past 16384 with 1024 blocks") {
+  CHECK(PoolBlockCount(16000) == 0);
+  CHECK(PoolBlockCount(16384) == 0);
+  CHECK(PoolBlockCount(16385) == 1024);
+  CHECK(PoolBlockCount(20000) == 1250);
+  CHECK(PoolBlockCount(1000000) == 62500);
+  // The top-k selection, unlike the allocation, is capped at 1024.
+  CHECK(PoolSelectCount(16385) == 1024);
+  CHECK(PoolSelectCount(20000) == 1024);
+  CHECK(PoolSelectCount(1000000) == 1024);
+  std::vector<int64_t> starts, ends;
+  const int64_t n = PoolBlockRanges(20000, starts, ends);
+  CHECK(n == 1250);
+  REQUIRE(starts.size() == 1250);
+  CHECK(starts[0] == 0);
+  CHECK(ends[0] == 15);
+  CHECK(starts[1249] == 19984);
+  CHECK(ends[1249] == 19999);
+}

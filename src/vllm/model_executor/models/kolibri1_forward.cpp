@@ -29,6 +29,7 @@
 // Dequant is the standard w = fp8(w) * scale_inv[n/block_n, k/block_k] grid.
 
 #include "vllm/model_executor/models/kolibri1_forward.h"
+#include "vllm/model_executor/models/kolibri1_sparse.h"  // U3 sparse helpers
 
 #include <chrono>
 #include <cstdio>
@@ -547,8 +548,94 @@ int64_t BTOutN(const Kolibri1Projection& w) {
   return w.IsBf16() ? w.bf16.shape[0] : w.fp8_block.n;
 }
 
+// Round a bf16 K/V tensor to NVFP4-representable values in place on CPU.
+// The rounded value is an E2M1 level times an E4M3 scale, exact in bf16.
+void RoundKvNvfp4Bf16(const Tensor& t, int64_t n) {
+  auto* p = t.Ptr<uint16_t>();
+  std::vector<float> f(static_cast<size_t>(n));
+  for (int64_t i = 0; i < n; ++i)
+    f[static_cast<size_t>(i)] = vt::BF16ToF32(p[i]);
+  vllm::kolibri11::RoundNvfp4(f.data(), f.data(), n);
+  for (int64_t i = 0; i < n; ++i)
+    p[i] = vt::F32ToBF16(f[static_cast<size_t>(i)]);
+}
+
+// Kolibri-1.1 U3: build the kept-token mask for one indexed layer from the
+// rounded routing keys in the cache. CPU-only; the forward still refuses a 1.1
+// model until the token gate window opens, so this path is staged wiring.
+// Returns a row-major [t, n_kv] f32 mask (0 kept, -inf dropped).
+std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
+                                       const Tensor& positions,
+                                       const int32_t* seq_lens, int64_t t,
+                                       const Kolibri1Params& p) {
+  using namespace vllm::kolibri11;
+  const int64_t hq = p.num_attention_heads;
+  const int64_t hkv = p.num_key_value_heads;
+  const int64_t dh = p.head_dim;
+  const int64_t n_route = hq / hkv;
+  const int64_t n_kv = seq_lens != nullptr ? seq_lens[0] : 0;
+  if (n_kv <= 0) return {};
+  const int64_t bs = k_cache.shape[1];
+  const int64_t kc_blk = k_cache.stride[0], kc_pg = k_cache.stride[1],
+                kc_hd = k_cache.stride[2];
+  VT_CHECK(k_cache.dtype == DType::kBF16,
+           "kolibri1: U3 sparse mask requires a bf16 K cache");
+
+  // Routing key: first KV head of every cached position, rounded to NVFP4.
+  std::vector<float> k_route(static_cast<size_t>(n_kv * dh));
+  const auto* kb = static_cast<const uint16_t*>(k_cache.data);
+  for (int64_t s = 0; s < n_kv; ++s) {
+    const int64_t base = (s / bs) * kc_blk + (s % bs) * kc_pg;
+    for (int64_t e = 0; e < dh; ++e) {
+      const uint16_t bits = kb[base + kc_hd + e];
+      const uint32_t u = static_cast<uint32_t>(bits) << 16;
+      float f;
+      std::memcpy(&f, &u, sizeof(f));
+      k_route[static_cast<size_t>(s * dh + e)] = f;
+    }
+  }
+  RoundNvfp4(k_route.data(), k_route.data(), n_kv * dh);
+
+  // Routing queries: first n_route heads of every query token, rounded.
+  std::vector<float> q_route(static_cast<size_t>(t * n_route * dh));
+  const auto* qb = static_cast<const uint16_t*>(q3.data);
+  const int64_t qh_stride = q3.stride[1], q_stride = q3.stride[0];
+  for (int64_t i = 0; i < t; ++i)
+    for (int64_t h = 0; h < n_route; ++h)
+      for (int64_t e = 0; e < dh; ++e) {
+        const uint16_t bits = qb[i * q_stride + h * qh_stride + e];
+        const uint32_t u = static_cast<uint32_t>(bits) << 16;
+        float f;
+        std::memcpy(&f, &u, sizeof(f));
+        q_route[static_cast<size_t>((i * n_route + h) * dh + e)] = f;
+      }
+  RoundNvfp4(q_route.data(), q_route.data(), t * n_route * dh);
+
+  std::vector<float> score(static_cast<size_t>(t * n_kv));
+  IndexerScores(q_route.data(), k_route.data(), t, n_route, dh, n_kv, score.data());
+  const int64_t topk = std::min<int64_t>(kSparseTopK, n_kv);
+  const auto* pos = positions.Ptr<int32_t>();
+  std::vector<float> mask(static_cast<size_t>(t * n_kv),
+                          -std::numeric_limits<float>::infinity());
+  for (int64_t i = 0; i < t; ++i) {
+    const int64_t pos_i = pos[i];
+    // The oracle passes cand=[sink, p-recent] into the indexer, so
+    // non-candidate scores are -inf BEFORE top-k. Filtering after top-k
+    // would keep fewer than 2048 candidates and change the attention.
+    float* row_s = score.data() + i * n_kv;
+    for (int64_t s = 0; s < n_kv; ++s)
+      if (s < kSparseSink || s > pos_i - kSparseRecent)
+        row_s[s] = -std::numeric_limits<float>::infinity();
+    const auto idx = TopKIndices(row_s, n_kv, topk);
+    std::vector<int64_t> selected(idx.begin(), idx.end());
+    BuildSparseMaskRow(mask.data() + i * n_kv, n_kv, pos_i, selected);
+  }
+  return mask;
+}
+
 DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p,
-                    bool is_sliding, const Tensor& dhn, const Tensor& positions,
+                    bool is_sliding, bool is_indexed, bool shares_kv,
+                    const Tensor& dhn, const Tensor& positions,
                     const dense_attn::StepInputs& si, const PagedKvCache& kv,
                     int64_t t) {
   const int64_t hq = p.num_attention_heads;
@@ -566,20 +653,29 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   DBuf v(d, DType::kBF16, {t, BTOutN(w.v_proj)});
   if (!BatchGemvOn()) {
     q = LinearBT(d, dhn, w.q_proj, t, DType::kBF16, "attn_q");
-    k = LinearBT(d, dhn, w.k_proj, t, DType::kBF16, "attn_k");
-    v = LinearBT(d, dhn, w.v_proj, t, DType::kBF16, "attn_v");
+    // Shared-KV layers carry no k/v projection; their K/V comes from the
+    // source layer in the shared KV-cache group.
+    if (!shares_kv) {
+      k = LinearBT(d, dhn, w.k_proj, t, DType::kBF16, "attn_k");
+      v = LinearBT(d, dhn, w.v_proj, t, DType::kBF16, "attn_v");
+    }
   } else {
     std::vector<ResolvedBT> wq, wk, wv;
     wq.push_back(ResolveBT(d, w.q_proj));
-    wk.push_back(ResolveBT(d, w.k_proj));
-    wv.push_back(ResolveBT(d, w.v_proj));
     Tensor qt = q.t(), kt = k.t(), vt_t = v.t(), x = dhn;
-    std::vector<vt::MatmulBTJob> jobs{
-        {&qt, &x, &wq[0].wt}, {&kt, &x, &wk[0].wt}, {&vt_t, &x, &wv[0].wt}};
-    const uint64_t elems = static_cast<uint64_t>(t) *
-                           (BTOutN(w.q_proj) + BTOutN(w.k_proj) +
-                            BTOutN(w.v_proj)) *
-                           BTOutN(w.q_proj);  // K == Hq*Dh for all three
+    std::vector<vt::MatmulBTJob> jobs{{&qt, &x, &wq[0].wt}};
+    uint64_t elems = static_cast<uint64_t>(t) * BTOutN(w.q_proj) *
+                     BTOutN(w.q_proj);
+    if (!shares_kv) {
+      // A shared-KV layer has no k/v weights and no k/v jobs.
+      wk.push_back(ResolveBT(d, w.k_proj));
+      wv.push_back(ResolveBT(d, w.v_proj));
+      jobs.push_back({&kt, &x, &wk[0].wt});
+      jobs.push_back({&vt_t, &x, &wv[0].wt});
+      elems = static_cast<uint64_t>(t) *
+              (BTOutN(w.q_proj) + BTOutN(w.k_proj) + BTOutN(w.v_proj)) *
+              BTOutN(w.q_proj);
+    }
     gemvprof::Call gc("attn_qkv", elems);
     vt::MatmulBTBatch(d.q, jobs.data(), static_cast<int64_t>(jobs.size()));
   }
@@ -589,7 +685,7 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   // per-head gamma — every head shares one gamma vector.
   Tensor q3 = Reshape(q.t(), {t, hq, dh});
   Tensor k3 = Reshape(k.t(), {t, hkv, dh});
-  Tensor v3 = Reshape(v.t(), {t, hkv, dh});
+  Tensor v3 = shares_kv ? Tensor{} : Reshape(v.t(), {t, hkv, dh});
   // qn/kn OWN the storage q3/k3 are re-pointed at below: RoPE (:260) and the
   // KV-cache write both read it, so the DBufs must live in THIS scope, not
   // the inner one. A DBuf destroyed at a closing brace returns its block to
@@ -602,14 +698,16 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   DBuf kn(d, DType::kBF16, {t * hkv, dh});
   {
     Tensor qh = Reshape(q.t(), {t * hq, dh});
-    Tensor kh = Reshape(k.t(), {t * hkv, dh});
     Tensor qw = ResidentWeight(d, w.q_norm);
-    Tensor kw = ResidentWeight(d, w.k_norm);
     prof::Scope prof("norms");
     vt::RmsNorm(d.q, qn.t(), qh, qw, vt::RmsNormArgs{static_cast<float>(p.rms_norm_eps), false});
-    vt::RmsNorm(d.q, kn.t(), kh, kw, vt::RmsNormArgs{static_cast<float>(p.rms_norm_eps), false});
     q3 = Reshape(qn.t(), {t, hq, dh});
-    k3 = Reshape(kn.t(), {t, hkv, dh});
+    if (!shares_kv) {
+      Tensor kh = Reshape(k.t(), {t * hkv, dh});
+      Tensor kw = ResidentWeight(d, w.k_norm);
+      vt::RmsNorm(d.q, kn.t(), kh, kw, vt::RmsNormArgs{static_cast<float>(p.rms_norm_eps), false});
+      k3 = Reshape(kn.t(), {t, hkv, dh});
+    }
   }
 
   // RNoPE (:81-95): RoPE on the SLIDING layers only; full-attention layers
@@ -641,8 +739,29 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
       pa.window_size = std::nullopt;  // full attention, RNoPE or not
     }
     dense_attn::ApplyKvCacheQuant(pa, kv);
-    dense_attn::WriteKvCache(d.q, kv, k3, v3, k_cache, v_cache,
-                             si.slot_mapping.t());
+    if (!shares_kv) {
+      if (is_indexed) {
+        // The cache holds NVFP4-rounded K/V on sparse layers (oracle
+        // build_attn_sparse: round before cpy_k/cpy_v).
+        RoundKvNvfp4Bf16(k3, t * hkv * dh);
+        RoundKvNvfp4Bf16(v3, t * hkv * dh);
+      }
+      dense_attn::WriteKvCache(d.q, kv, k3, v3, k_cache, v_cache,
+                               si.slot_mapping.t());
+    }
+    // U3 sparse path: the kept-token mask is computed from the ROUNDED keys
+    // in the cache and carried into the CPU paged kernel. The whole 1.1
+    // forward is still refused by name at the registry boundary until the
+    // token gate window opens; this is staged wiring, not a live path.
+    std::vector<float> sparse_mask;
+    if (is_indexed) {
+      sparse_mask = Kolibri11SparseMask(k_cache, q3, positions,
+                                        si.seq_lens.t().Ptr<int32_t>(), t, p);
+      if (!sparse_mask.empty()) {
+        pa.sparse_keep_mask = sparse_mask.data();
+        pa.sparse_mask_n_kv = si.seq_lens.t().Ptr<int32_t>()[0];
+      }
+    }
     vt::PagedAttention(d.q, attn.t(), q3, k_cache, v_cache,
                        si.block_table.t(), si.seq_lens.t(),
                        si.query_start_loc.t(), pa);
@@ -665,6 +784,17 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     std::fprintf(stderr, "[STAGE][CPU] pa_out sum=%.6f first=%.6f\n", s, val(bf[0]));
   }
   return LinearBT(d, o_in, w.o_proj, t, DType::kBF16, "attn_o");  // [T, H]
+}
+
+// Kolibri-1.1 dense-prefix FFN (mlp_only_layers): one unsplit gate/up/down,
+// SiLU-and-mul, in place of the MoE tower. The GGUF names ffn_gate/up/down.
+DBuf DenseBlock(Dev d, const Kolibri1LayerWeights& lw, const Tensor& x,
+                int64_t t) {
+  DBuf g = LinearBT(d, x, lw.dense_gate, t, DType::kBF16, "dense_gate");
+  DBuf u = LinearBT(d, x, lw.dense_up, t, DType::kBF16, "dense_up");
+  DBuf a(d, DType::kBF16, {t, BTOutN(lw.dense_up)});
+  vt::MoeSiluMul(d.q, a.t(), g.t(), u.t());
+  return LinearBT(d, a.t(), lw.dense_down, t, DType::kBF16, "dense_down");
 }
 
 // ── MoE block (kolibri1.py:126-207) ─────────────────────────────────────────
@@ -1307,8 +1437,9 @@ ForwardLogits ForwardKolibri1Forward(
           reinterpret_cast<const uint16_t*>(dhn.t().data) + hn);
       g_kolibri1_dbg_dhn_layer = l;
     }
-    DBuf attn = AttentionBlock(d, lw.attn, p, lw.is_sliding, dhn.t(),
-                               si.positions.t(), si, *kv_ptr, t);
+    DBuf attn = AttentionBlock(d, lw.attn, p, lw.is_sliding, p.IsIndexedLayer(l),
+                               lw.shares_kv, dhn.t(), si.positions.t(), si,
+                               *kv_ptr, t);
     StageDump("attn", l, attn, d);
     DBuf attn_n(d, DType::kBF16, {t, h});
     Tensor w_pa = ResidentWeight(d, lw.post_attn_norm, {h});
@@ -1335,8 +1466,9 @@ ForwardLogits ForwardKolibri1Forward(
     }
     StageDump("dh2", l, dh2, d);
 
-    // MoE on EVERY layer -> post_ffn_norm (no residual).
-    DBuf moe = MoeBlock(d, lw.moe, p, dh2.t(), t, l);
+    // Kolibri-1.1 dense prefix replaces the MoE tower on mlp_only_layers.
+    DBuf moe = lw.is_dense ? DenseBlock(d, lw, dh2.t(), t)
+                           : MoeBlock(d, lw.moe, p, dh2.t(), t, l);
     StageDump("moe", l, moe, d);
     DBuf moe_n(d, DType::kBF16, {t, h});
     Tensor w_pf = ResidentWeight(d, lw.post_ffn_norm, {h});
