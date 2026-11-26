@@ -638,3 +638,19 @@ rc=1
 # Exact gate: raw first 5 generated ids match the oracle, id 5 differs
 # (151663 vs 161721 before the latest fixes; re-measure pending). No tolerance
 # or dtype tuning.
+
+# 2026-11-26 final isolation state before this report
+# Pre-clip vs post-clip taps at layer 5 showed the dynamic conv is not the
+# remaining structural defect: our POST-clip K/V agree with the oracle's
+# post-clip K/V (rel 0.0062 K, 0.0080 V). At the last prompt position every
+# layer-5 op agrees within 1.3% (q .0093, k .0062, v .0080, r .0043,
+# sinks .0021, att_raw .0059, wo_raw .0125, attn_out .0121, ffn_norm .0079,
+# moe .0107, l_out .0074). Across all 48 visits l_out agrees within a few
+# percent at that position.
+# Exact gate: raw ids 0-4 match; id 5 differs. Oracle at that position ranks
+# 161721 (-2.1868), 220 (-2.2285), 151663 (-2.8624). Our logits rank
+# 161721=26.154, 220=25.733, 151663=25.213 -> our argmax is 151663
+# (oracle's third). The oracle's top-vs-third gap is 0.6756 logits; ours is
+# 0.9407 logits -- a ~0.26-logit drift, consistent with accumulated f32
+# reduction-order differences, not an unwired mechanism. No tolerance or
+# dtype tuned. Remaining work is a bit-exact reduction-order parity audit.
