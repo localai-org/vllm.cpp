@@ -682,3 +682,19 @@ rc=1
 # comparison is inconclusive because the env dump also records decode steps
 # with divergent state; a per-step tagged dump is needed before concluding.
 # No tolerance or dtype change.
+
+# 2026-11-26 tagged tap: bank question SETTLED
+# Fresh single-request taps, pass-1 records selected explicitly:
+#   oracle bank (il=24) == oracle block_push at ip=12 pass 0 EXACTLY (0 diff)
+#   our bank (pass 1) == our block_push at ip=12 pass 0 EXACTLY (0 diff)
+#   our bank == oracle bank: rel 0.0193; bank_out rel 0.0196
+# So the bank selection and contents are correct. The coordinator's suspect
+# (wrong value pushed at the ip=12 boundary) is disproved.
+# Remaining puzzle: loop_msg differs (rel 1.49) even though its inputs agree.
+# A Python recomputation of our mix from OUR bank/bank_out reproduces OUR
+# loop_msg to 5e-8; a recomputation from the ORACLE's bank/bank_out and the
+# GGUF msg_query does NOT reproduce the oracle's loop_msg (rel ~1.49 for
+# both scale=1/sqrt(D) and scale=1). So our reading of ggml_mul_mat's output
+# element order for mix [n_embd, n_queries, n_tokens] is likely wrong; that
+# must be resolved against the oracle tensor layout before changing code.
+# No tolerance or dtype change.
