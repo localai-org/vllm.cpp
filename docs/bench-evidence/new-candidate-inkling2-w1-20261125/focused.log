@@ -815,3 +815,14 @@ rc=1
 # exact gate still red at raw j=5 (151663 vs 161721) - those tail layers are
 # not reached by the first divergence, so attention score arithmetic remains
 # the next item. No tolerance or dtype change.
+
+# 2026-11-26 attention score tap attempt
+# Added env-gated W1SCORES/W1PROBS prints on our side (VT_INKLING2_ATTN_TAP)
+# and taps on the oracle's build_attn_mha kq/softmax tensors. The oracle tap
+# did not fire: inkling2's build_attn call resolves to a different overload
+# than the no-cache build_attn_mha where the taps were inserted. The tap
+# binary still reproduced the committed raw goldens before this attempt.
+# No arithmetic was changed from this inconclusive probe. Next step is to
+# place the oracle taps in the overload actually used by inkling2, then
+# compare the 8 scores and 8 exponentials directly at the failing position.
+# No tolerance or dtype change; gate still red at raw j=5.
