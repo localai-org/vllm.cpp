@@ -654,3 +654,19 @@ rc=1
 # 0.9407 logits -- a ~0.26-logit drift, consistent with accumulated f32
 # reduction-order differences, not an unwired mechanism. No tolerance or
 # dtype tuned. Remaining work is a bit-exact reduction-order parity audit.
+
+# 2026-11-26 decisive contradiction check (coordinator instruction 1)
+# Reproduced in the SAME gate binary: at the failing decode position our logits
+# are 151663=26.709, 220=26.084, 161721=25.103, argmax 151663, sampled 151663.
+# The oracle ranks 161721 (-2.1868), 220 (-2.2285), 151663 (-2.8624).
+# The earlier 161721-first dump was from a stale binary/conv layout; gate and
+# diag configurations agree. So the audit index is the true first divergence.
+#
+# Tap comparison at that exact decode position (oracle file ink2tap7.0007,
+# last prefill token; our VT_INKLING2_TAPS_OUT dump):
+# visits 0-17 (prelude layers 0-5, three passes of 6-17) AGREE within 5%;
+# visit 18 (il=24, first core layer 6 of pass 1) first diverges at rel 0.38,
+# and every later loop-pass visit diverges (0.35-0.70). So the remaining defect
+# is in the LOOP-PASS state: per-pass bank/message mix or controller, not the
+# dot reduction order. No reduction-order or softmax change was made on the
+# basis of stale data; no tolerance/dtype change.
