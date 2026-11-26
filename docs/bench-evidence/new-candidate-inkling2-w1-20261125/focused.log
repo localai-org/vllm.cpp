@@ -826,3 +826,32 @@ rc=1
 # place the oracle taps in the overload actually used by inkling2, then
 # compare the 8 scores and 8 exponentials directly at the failing position.
 # No tolerance or dtype change; gate still red at raw j=5.
+
+# 2026-11-26 first mismatching component: attention kernel type
+# Passive taps on the confirmed executing ISWA overload
+# (llm_graph_input_mem_hybrid_iswa_rel) show at p9/il=0 that mask_bias,
+# mask_row (captured before the F16 cast) and our kq_b are byte-identical:
+# first 8 values -4.61571, -4.63158, -4.64570, -4.55945, -4.56687,
+# -4.52856, -4.40893, -4.25249 on both sides; no extra mask cells for
+# valid keys. So scale placement/gather/sink/mask are not the mismatch.
+# The overload sets cparams.flash_attn true: after the bias add the mask is
+# cast to GGML_TYPE_F16 and the attention runs through ggml_flash_attn_ext,
+# which is why the soft_max_ext op I tried to tap never executes. Our op
+# uses an explicit f32 softmax with a separate sink. That structural kernel
+# difference is the remaining att_raw divergence (rel 2.9e-4).
+# The cb_eval callback I implemented perturbed the oracle (top changed to
+# 64257, golden violation) and was reverted; the golden was re-verified at
+# 161721 with passive taps before trusting the dump. No arithmetic changed.
+
+# 2026-11-26 ggml flash-attention mirror (in progress)
+# Our attention op now mirrors ggml_compute_forward_flash_attn_ext_f16_one_chunk
+# (ggml-cpu/ops.cpp:8970): F16-rounded mask, scale applied inside the kernel,
+# online softmax with running max/denominator and V rescale, zero-logit sink
+# after the key loop, F32 V mad. att_raw rel improved 2.86e-4 -> 1.89e-4.
+# A graph-level ggml flash_attn_ext harness built from the pinned tap build,
+# fed the same q/k/v/mask taps, reproduces OUR output, not the oracle's
+# att_raw; the offline K/V reconstruction is invalid because per-position K/V
+# were captured in separate requests with different batch groupings, so the
+# Q8_0 activation quantization differs. Gate remains red at raw j=5.
+# Hazard recorded: cb_eval returning true perturbed the oracle (top 64257);
+# always verify goldens with taps enabled AND disabled.
