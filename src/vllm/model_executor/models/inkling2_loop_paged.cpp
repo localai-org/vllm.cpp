@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "vllm/model_executor/models/inkling2_loop_ops.h"
+#include "vllm/model_executor/models/inkling2_ggml_dots.h"
 #include "vllm/model_executor/models/qwen3_5_common.h"  // HostLogits
 #include "vllm/v1/attention/backend.h"
 #include "vllm/v1/attention/backends/gdn_attn.h"
@@ -417,8 +418,14 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         float* vp = KvRowMut(kv, 1, *kv_bt, pos, head_off + h);
         VT_CHECK(kp >= kbase && vp + dh <= kbase + kspan,
                  "inkling2_loop paged forward: KV page write out of bounds");
-        std::memcpy(kp, k.data() + h * dh, static_cast<size_t>(dh) * sizeof(float));
-        std::memcpy(vp, v.data() + h * dh, static_cast<size_t>(dh) * sizeof(float));
+        // The oracle's KV cache is F16 (llama-context.cpp:4441-4442) and the
+        // flash kernel reads the F16-rounded rows, not the F32 projections.
+        for (int64_t d = 0; d < dh; ++d) {
+          kp[d] = inkling2_dots::F32FromF16(
+              inkling2_dots::F16FromF32(k[static_cast<size_t>(h * dh + d)]));
+          vp[d] = inkling2_dots::F32FromF16(
+              inkling2_dots::F16FromF32(v[static_cast<size_t>(h * dh + d)]));
+        }
       }
       // Per-head sink logits are a projection of the (mixed, controlled,
       // normalized) attention input, not a stored weight (inkling2.cpp:371).
