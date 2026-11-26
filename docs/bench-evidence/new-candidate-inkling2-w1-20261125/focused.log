@@ -698,3 +698,19 @@ rc=1
 # element order for mix [n_embd, n_queries, n_tokens] is likely wrong; that
 # must be resolved against the oracle tensor layout before changing code.
 # No tolerance or dtype change.
+
+# 2026-11-26 layout probe result and fix (coordinator authorized)
+# Oracle loop_msg tensor ne = [4, 2304, n_tokens, 1]: the QUERY axis is fastest.
+# Our Inkling2AttnRes wrote [query][hidden] (q*dim+d) and the paged forward read
+# query rows with q*H strides. Both were changed to query-fastest (q + d*n_queries)
+# via GatherQuery; the upstream unit test was updated to the same layout.
+# Verified after the fix: our loop_msg vs oracle loop_msg at the failing decode
+# position is rel 0.0176 (was 1.49). Unit test test_inkling2_loop_ops 194717/194717.
+#
+# Residual exactness: per-visit l_out comparison at the failing position now
+# shows visit 0 max-abs 0.033, visit 1 0.085, visit 2 0.508 (mean 0.049), and
+# later visits up to 13.9. The first numeric difference is therefore early
+# (pass 0, physical layer 2), not late. Given Q/K/V taps at layer 0 agreed to
+# <1%, the residual is consistent with quantized-matmul arithmetic order
+# (ggml's int-dot + f16 scale vs dequantize-then-f32-dot). No tolerance/dtype
+# change; gate still diverges at raw id 5 (151663 vs 161721).

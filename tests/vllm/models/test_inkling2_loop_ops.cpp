@@ -156,12 +156,12 @@ TEST_CASE("inkling2_loop attn_res matches softmax mix then norm") {
       for (int64_t q = 0; q < nq; ++q) {
         double sq = 0.0;
         for (int64_t d = 0; d < dim; ++d)
-          sq += static_cast<double>(got[static_cast<size_t>(q * dim + d)]) *
-                got[static_cast<size_t>(q * dim + d)];
+          sq += static_cast<double>(got[static_cast<size_t>(q + d * nq)]) *
+                got[static_cast<size_t>(q + d * nq)];
         const float rms = std::sqrt(static_cast<float>(sq / dim) + 1e-6F);
         for (int64_t d = 0; d < dim; ++d)
-          got[static_cast<size_t>(q * dim + d)] =
-              (got[static_cast<size_t>(q * dim + d)] / rms) *
+          got[static_cast<size_t>(q + d * nq)] =
+              (got[static_cast<size_t>(q + d * nq)] / rms) *
               norm_w[static_cast<size_t>(q * dim + d)];
       }
     }
@@ -224,7 +224,7 @@ TEST_CASE("inkling2_loop attn_res matches softmax mix then norm") {
           const float rms = std::sqrt(static_cast<float>(sq / dim) + 1e-6F);
           want = (want / rms) * norm_w[static_cast<size_t>(q * dim + d)];
         }
-        CHECK(Close(got[static_cast<size_t>(q * dim + d)], want, atol, rtol));
+        CHECK(Close(got[static_cast<size_t>(q + d * nq)], want, atol, rtol));
       }
     }
   }
