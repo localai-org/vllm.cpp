@@ -423,7 +423,16 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
   Kolibri1Weights w;
   w.params = p;
 
-  w.embed_tokens = OwnBf16(gguf, "token_embd.weight", {v, h});
+  if (g_u3_keep_quant) {
+    // Mirrors the llama.cpp PR #32891 f32 graph: the quant gather decodes
+    // each embedding row to f32 at use, no bf16 master copy.
+    const GgufTensorInfo& et = gguf.Get("token_embd.weight");
+    w.embed_tokens = vllm::OwnGgufQuantBlocks(
+        et, v, h, 0, nullptr, false, false, false,
+        GgufTensorRole::kEmbeddingTable);
+  } else {
+    w.embed_tokens = OwnBf16(gguf, "token_embd.weight", {v, h});
+  }
   // Tie is read off the file (llama.cpp's writer omits output.weight exactly
   // when the head is tied); the parser refuses a tied head on this
   // architecture, so an omitting file fails there with its own message.
