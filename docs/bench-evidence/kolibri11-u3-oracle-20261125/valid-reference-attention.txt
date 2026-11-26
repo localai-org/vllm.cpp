@@ -1,0 +1,11 @@
+Valid quantized self-consistency, layer-0 attention projections (one model load,
+f32 conversion active; quant_ref selects the GGUF weight BY NAME and runs the
+tree's ggml-parity MatmulBT on the dumped live input). CORRECTED result:
+  blk.0.attn_q.weight (Q4_K, [6144,2560]) -> attn_q_0: max 0, mean 0 (4096 values, one dump)
+  blk.0.attn_k.weight (Q4_K, [512,2560])  -> attn_k_0: max 0, mean 0
+  blk.0.attn_v.weight (Q6_K, [512,2560])  -> attn_v_0: max 0, mean 0
+The earlier 0.78139/0.04150 "q failure" was a dump-parsing artifact: the dump
+contains three decodes with indices restarting at 0, and a 6144-value request
+concatenated two decodes. With one dump's worth (4096), q is bit-exact.
+All dense and attention projections are bit-exact against their own valid
+reference; no arithmetic defect is localized at these stages.

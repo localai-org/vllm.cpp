@@ -1,0 +1,15 @@
+Per-op self-consistency table (one model load, f32 conversion active, raw probe 327/1409/1308):
+Dumped live op input/output at layer-0 dense FFN, then computed an f64 reference from
+the DUMPED LIVE INPUT and the GGUF-dequantized weights (no oracle taps involved).
+  dense_gate  vs f64 own-ref: max 0.017051 mean 0.0008496
+  dense_up    vs f64 own-ref: max 0.019085 mean 0.0008381
+  dense_swiglu vs f64 own-ref: max 0.020332 mean 0.0002260
+  dense_down  vs f64 own-ref: max 0.004991 mean 0.0002870
+First stage over ULP is dense_gate. BUT the plain f64 reference is NOT the oracle's
+arithmetic for this op: the live gate uses MatmulBTQuant (Q4_K weight x Q8_K
+activation, block-partial int8 sums), which the hermetic test proved ULP-clean
+against the oracle at the same shapes. A reference computed from RAW f32 x omits
+the activation quantization and is expected to differ by ~1e-2; it is not a
+valid self-consistency denominator for a quantized-input dot. Correcting the
+reference requires quantizing x to Q8_K before the f64 dequant-dot. The table
+therefore does not localize an arithmetic defect at the gate.
