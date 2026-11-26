@@ -159,6 +159,10 @@ Inkling2LoopTensor Scalar(const GgufFile& g, const std::string& name) {
   if (t.ggml_type == 8) {
     out.q8_raw.assign(t.data, t.data + static_cast<size_t>(n / 32 * 34));
   }
+  if (t.ggml_type == 30) {
+    out.bf16_raw.resize(static_cast<size_t>(n));
+    std::memcpy(out.bf16_raw.data(), t.data, sizeof(uint16_t) * static_cast<size_t>(n));
+  }
   return out;
 }
 
@@ -175,6 +179,10 @@ Inkling2LoopTensor Matrix(const GgufFile& g, const std::string& name) {
   std::memcpy(out.data.data(), v.data(), sizeof(float) * static_cast<size_t>(n));
   if (t.ggml_type == 8) {
     out.q8_raw.assign(t.data, t.data + static_cast<size_t>(n / 32 * 34));
+  }
+  if (t.ggml_type == 30) {
+    out.bf16_raw.resize(static_cast<size_t>(n));
+    std::memcpy(out.bf16_raw.data(), t.data, sizeof(uint16_t) * static_cast<size_t>(n));
   }
   return out;
 }
