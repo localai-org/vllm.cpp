@@ -193,5 +193,37 @@ inline float DotNvfp4Q8_0(const uint8_t* w, const uint8_t* qx, int64_t n) {
 #pragma GCC pop_options
 #endif
 
+
+// ggml-cpu.c:404-408: BF16 weights take a BF16 activation (vec_dot_type
+// BF16). ggml_cpu_fp32_to_bf16 rounds to nearest even with the tie going to
+// the even low bit; ggml_vec_dot_bf16 widens both halves to f32 and
+// accumulates in ggml_float (double on this build).
+inline uint16_t F32ToBf16Bits(float f) {
+  uint32_t u = 0;
+  std::memcpy(&u, &f, sizeof(u));
+  const uint32_t r = u + 0x7FFFU + ((u >> 16) & 1U);
+  return static_cast<uint16_t>(r >> 16);
+}
+
+inline float Bf16BitsToF32(uint16_t b) {
+  const uint32_t u = static_cast<uint32_t>(b) << 16;
+  float f = 0.0F;
+  std::memcpy(&f, &u, sizeof(f));
+  return f;
+}
+
+inline void QuantizeRowBf16(const float* x, int64_t n, uint16_t* out) {
+  for (int64_t i = 0; i < n; ++i)
+    out[static_cast<size_t>(i)] = F32ToBf16Bits(x[static_cast<size_t>(i)]);
+}
+
+inline float DotBf16(const uint16_t* w, const uint16_t* x, int64_t n) {
+  double s = 0.0;
+  for (int64_t i = 0; i < n; ++i)
+    s += static_cast<double>(Bf16BitsToF32(w[static_cast<size_t>(i)])) *
+         Bf16BitsToF32(x[static_cast<size_t>(i)]);
+  return static_cast<float>(s);
+}
+
 }  // namespace inkling2_dots
 }  // namespace vllm

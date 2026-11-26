@@ -368,6 +368,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         Inkling2RmsNorm(in2.data(), in2.data(), b.v_inp_norm.Ptr(), 1, H, p.eps);
       }
 
+      if (dump) TapWrite("attn_in", ip, in0);
       // ── attention projections, short conv, clipping (inkling2.cpp:342-364)
       std::vector<float> q(static_cast<size_t>(heads * dh));
       std::vector<float> k(static_cast<size_t>(kvheads * dh));

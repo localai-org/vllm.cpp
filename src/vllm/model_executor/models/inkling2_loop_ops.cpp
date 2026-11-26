@@ -131,6 +131,19 @@ void Inkling2MatVec(float* out, const Inkling2LoopTensor& w, const float* x) {
     });
     return;
   }
+  if (!w.bf16_raw.empty()) {
+    // ggml's BF16 vec_dot_type is BF16: the F32 activation is rounded to
+    // BF16 before the dot. Skipping that step shifts the sink logits by
+    // ~5e-4 relative even with bit-identical input and weights.
+    std::vector<uint16_t> qx(static_cast<size_t>(cols));
+    inkling2_dots::QuantizeRowBf16(x, cols, qx.data());
+    RowPool::Get().Run(rows, [out, &w, cols, &qx](int64_t a, int64_t b) {
+      for (int64_t j = a; j < b; ++j)
+        out[j] = inkling2_dots::DotBf16(
+            w.bf16_raw.data() + static_cast<size_t>(j * cols), qx.data(), cols);
+    });
+    return;
+  }
   const float* p = w.Ptr();
   RowPool::Get().Run(rows, [out, p, cols, x](int64_t a, int64_t b) {
     for (int64_t j = a; j < b; ++j) out[j] = Dot(p + j * cols, x, cols);

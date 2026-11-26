@@ -771,3 +771,34 @@ rc=1
 # q/k/v/r match to 1e-7. The next divergence is the attention score/bias
 # path (kq_b gather and sink subtraction), not the projections.
 # No tolerance or dtype change; no push.
+
+# 2026-11-26 tagged single-request oracle dump (coordinator authorized)
+# Instrument outside the repo; verified the tagged binary still reproduces the
+# committed raw goldens (first 8 tokens) before trusting the dump. llama-server
+# -b 2 -ub 1 yields one-token graphs; records tagged with token id, position,
+# il, ip, pass, visit. Two prompt sizes: 10-token failing prompt and 3-token
+# prompt; K/V and kq_b captured per position.
+# First mismatch with tags, position 9 (token 13), il=0:
+#   attn_in rel 6.8e-08; q 1.0e-07; k 1.0e-07; v 8.8e-08; r 6.9e-08.
+#   The kq_b layout is [head, key-index] (24 heads x 256 slots), NOT
+#   [key-index, head]; with that layout our bias agrees to rel 6.4e-04,
+#   the entire residual tracking the sinks difference. Rel-table row and
+#   sentinel were dumped; 8 valid keys (SWA extent 8), key order oldest-first.
+#   sinks rel 5.0e-04 with IDENTICAL input attn_in and the same GGUF BF16
+#   sink_proj weights: a plain dequant-to-f32 dot reproduces OUR value to
+#   4e-08 but not the oracle's. F16 rounding of the BF16 weights, f32 vs
+#   double accumulation and an (dot+bias)*scale ordering were each tested
+#   and rejected. The sink projection's ggml precision/accumulation policy
+#   is the next thing to pin before touching attention arithmetic.
+# No tolerance or dtype change; gate still red at raw j=5.
+
+# 2026-11-26 BF16 activation quantization (first tagged-dump mismatch fixed)
+# ggml-cpu.c:404-408 gives BF16 weights vec_dot_type BF16: the F32 activation
+# is rounded to BF16 before the dot. Our dequant-to-f32 path used the full
+# activation, which shifted sinks by rel 5.0e-04 with identical input/weights.
+# Added F32->BF16 round-nearest-even activation quantization and a BF16 dot
+# over the packed weights; reproved bit-exactly against the pinned ggml BF16
+# traits (golden pinned in the unit test, 194722/194722 assertions).
+# After the fix: sinks match the oracle BIT-FOR-BIT (rel 0), att_raw rel
+# 0.000286 (was 0.0010), moe rel 0.0066, l_out rel 0.0052 at il=0.
+# Gate still red at raw j=5 (151663 vs 161721); no tolerance or dtype change.
