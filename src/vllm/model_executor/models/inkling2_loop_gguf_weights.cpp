@@ -151,10 +151,14 @@ Inkling2LoopTensor Scalar(const GgufFile& g, const std::string& name) {
   const int64_t n = Numel(t);
   Inkling2LoopTensor out;
   out.shape = t.shape;
+  out.ggml_type = t.ggml_type;
   out.data.resize(static_cast<size_t>(n));
   std::vector<float> v = DequantGgufRowToF32(t.ggml_type, t.data, n);
   FiniteOrThrow(name, v);
   std::memcpy(out.data.data(), v.data(), sizeof(float) * static_cast<size_t>(n));
+  if (t.ggml_type == 8) {
+    out.q8_raw.assign(t.data, t.data + static_cast<size_t>(n / 32 * 34));
+  }
   return out;
 }
 
@@ -164,10 +168,14 @@ Inkling2LoopTensor Matrix(const GgufFile& g, const std::string& name) {
   const int64_t n = Numel(t);
   Inkling2LoopTensor out;
   out.shape = t.shape;
+  out.ggml_type = t.ggml_type;
   out.data.resize(static_cast<size_t>(n));
   std::vector<float> v = DequantGgufRowToF32(t.ggml_type, t.data, n);
   FiniteOrThrow(name, v);
   std::memcpy(out.data.data(), v.data(), sizeof(float) * static_cast<size_t>(n));
+  if (t.ggml_type == 8) {
+    out.q8_raw.assign(t.data, t.data + static_cast<size_t>(n / 32 * 34));
+  }
   return out;
 }
 
@@ -194,8 +202,11 @@ Inkling2LoopTensor Experts(const GgufFile& g, const std::string& stem,
       nvfp4 ? reinterpret_cast<const float*>(sc->data) : nullptr;
   Inkling2LoopTensor out;
   out.shape = {p.experts, rows, cols};
+  out.ggml_type = t.ggml_type;
   out.data.resize(static_cast<size_t>(p.experts * rows * cols));
   if (t.ggml_type == 40) {
+    out.nvfp4_raw.assign(t.data, t.data + t.nbytes);
+    out.nvfp4_scale.assign(scales, scales + p.experts);
     const int64_t block_bytes = GgmlTraits(40).block_bytes;
     const int64_t block_elems = GgmlTraits(40).block_elems;
     const int64_t row_bytes = (cols / block_elems) * block_bytes;
