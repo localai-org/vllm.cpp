@@ -101,6 +101,22 @@ softmax-order and f32-promotion mirroring cannot close that gap. The developer
 approved the enlargement on 2026-11-26 ("It is fine to enlarge it"), recorded
 here by the coordinator.
 
+The oracle executes inkling2 attention through `ggml_flash_attn_ext`
+(`cparams.flash_attn` is true for this model): its mask is F16, the scale is
+applied inside the kernel, and its online softmax keeps a running max and
+denominator, rescaling the accumulated V on each new maximum, with the sink as
+a zero-logit cell applied after the key loop. The CPU arm mirrors that kernel
+for these shapes; the earlier explicit-f32-softmax-with-separate-sink op is
+replaced on this path. It is model-local, so no downstream consumer of the old
+op is affected.
+
+**Capture hazard.** Q8_0 activation quantization is context-dependent: oracle
+taps captured in separate requests with different batch groupings cannot be
+combined or compared with single-request runs. Every oracle tap used for a
+bit-proof must come from a single-request capture matching the gate's request
+shape, and the tapped binary must reproduce the goldens with taps both enabled
+and disabled (a cb_eval callback that returns true perturbs the oracle).
+
 **Rule (proven twice in this row).** At every ggml matmul the activation is
 quantized to the WEIGHT's `vec_dot_type` before the dot
 (`ggml-cpu.c:1380-1408`), not left as f32 and not converted to the weight's
