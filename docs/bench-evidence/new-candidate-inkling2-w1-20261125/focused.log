@@ -855,3 +855,11 @@ rc=1
 # Q8_0 activation quantization differs. Gate remains red at raw j=5.
 # Hazard recorded: cb_eval returning true perturbed the oracle (top 64257);
 # always verify goldens with taps enabled AND disabled.
+
+# 2026-11-26 single-request capture attempt (blocked)
+# cache_prompt=true with growing prefixes produced no graph compute for
+# prefixes beyond 2 tokens (cache hit, no new dump records); forcing
+# -b 1 -ub 1 -n 1 aborts llama-server at context init. So a valid single-request
+# per-position K/V capture for the failing index is not available with the
+# current server knob set. Three-way bit-proof is therefore blocked; the flash
+# mirror stands as a structural fix but is NOT claimed bit-exact.
