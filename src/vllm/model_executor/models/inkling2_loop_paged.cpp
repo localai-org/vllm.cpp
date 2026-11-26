@@ -289,6 +289,15 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       PagedKvCache& kv = input.attn_kv[0];
       GdnStateCache& gst = input.gdn_state[0];
       const int64_t head_off = packed * kvheads;
+      if (std::getenv("VT_INKLING2_SLOT_PROBE") != nullptr && ip == p.core_start)
+        std::fprintf(stderr,
+                     "W1SLOT visit_ip=%lld slot=%lld phys=%lld pass=%lld packed=%lld "
+                     "bank=%zu kv_head_off=%lld conv_chan_off=%lld\n",
+                     static_cast<long long>(ip), static_cast<long long>(slot),
+                     static_cast<long long>(phys), static_cast<long long>(pass),
+                     static_cast<long long>(packed), bank_blocks.size(),
+                     static_cast<long long>(head_off),
+                     static_cast<long long>(packed * channels));
       const bool swa = p.swa(ip);
       const int64_t heads = p.heads[static_cast<size_t>(ip)];
       const int64_t dh = p.head_dim;
@@ -463,6 +472,8 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       // residual stream (the input is pushed to the bank); elsewhere the
       // attention output is added to the input. Never keep the input itself.
       if (ip % p.block_size == 0) {
+        if (tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr)
+          TapWrite("block_push", ip, inp_sa);
         bank_blocks.push_back(inp_sa);
         cur = wo;
       } else {
@@ -507,10 +518,15 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
     for (int64_t pass = 0; pass < p.passes; ++pass) {
       std::vector<const float*> bank;
       std::vector<float> bank_out;
+      // The bank must OWN its contents: `blocks` is replaced by
+      // `prelude_blocks` below, so pointers into its elements dangle.
+      // llama.cpp's bank copies ggml tensor pointers, which stay valid.
+      std::vector<std::vector<float>> bank_storage;
       if (pass > 0) {
         for (size_t i = prelude_blocks.size() + 1; i < blocks.size(); ++i)
-          bank.push_back(blocks[i].data());
-        std::reverse(bank.begin(), bank.end());
+          bank_storage.push_back(blocks[i]);
+        std::reverse(bank_storage.begin(), bank_storage.end());
+        for (const auto& b : bank_storage) bank.push_back(b.data());
         bank_out = x;
         x = prelude_out;
         blocks = prelude_blocks;
@@ -526,6 +542,11 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
           Inkling2AttnRes(messages.data(), bank, bank_out.data(),
                           w.layers[static_cast<size_t>(ip)].msg_query.Ptr(),
                           4, 1, H);
+          if (tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr) {
+            TapWrite("loop_msg", ip, messages);
+            for (const float* b : bank) TapWrite("bank", ip, std::vector<float>(b, b + H));
+            TapWrite("bank_out", ip, bank_out);
+          }
         }
         layer(ip, slot, x, blocks, pass > 0 ? &messages : nullptr);
       }
@@ -558,6 +579,16 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                    hiddens.data() + static_cast<size_t>(gather[r]) * static_cast<size_t>(H));
     Inkling2LoopServeLogits(row, scores.data(), p.vocab, p.vocab_padded,
                             p.softcap);
+  }
+  if (std::getenv("VT_INKLING2_DUMP_LOGITS") != nullptr && !logits.empty()) {
+    int best = 0;
+    for (int i = 1; i < static_cast<int>(logits.size()); ++i)
+      if (logits[static_cast<size_t>(i)] > logits[static_cast<size_t>(best)]) best = i;
+    std::fprintf(stderr, "W1LOG argmax=%d v=%g l161721=%g l220=%g l151663=%g\n",
+                 best, logits[static_cast<size_t>(best)],
+                 logits.size() > 161721 ? logits[161721] : 0.0F,
+                 logits.size() > 220 ? logits[220] : 0.0F,
+                 logits.size() > 151663 ? logits[151663] : 0.0F);
   }
   return HostLogits(std::move(logits), p.vocab_padded);
 }
