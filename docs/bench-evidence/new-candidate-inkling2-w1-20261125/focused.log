@@ -802,3 +802,16 @@ rc=1
 # After the fix: sinks match the oracle BIT-FOR-BIT (rel 0), att_raw rel
 # 0.000286 (was 0.0010), moe rel 0.0066, l_out rel 0.0052 at il=0.
 # Gate still red at raw j=5 (151663 vs 161721); no tolerance or dtype change.
+
+# 2026-11-26 Q5_K / Q8_K kernel (census layers 20-23 gate/up)
+# Classic traps resolved by differential debugging against ggml compiled from
+# the tap build: block_q5_K is d(2)+dmin(2)+scales(12)+qh(32)+qs(128) = 176
+# bytes (not 64); nearest_int uses the 2^23 magic-add with a fused multiply;
+# the dmin correction subtracts via Q8_K bsums; the 8 partial sums use fma.
+# Proof: 0 mismatches in 1500 random vectors, including x1000 magnitudes,
+# for both quantize_row_q8_K_ref and ggml_vec_dot_q5_K_q8_K_generic; golden
+# pinned in the unit test (194724/194724 assertions).
+# Wired Q5_K gate/up and Q8_0 down experts for layers 20-23. Unit green;
+# exact gate still red at raw j=5 (151663 vs 161721) - those tail layers are
+# not reached by the first divergence, so attention score arithmetic remains
+# the next item. No tolerance or dtype change.

@@ -101,6 +101,18 @@ softmax-order and f32-promotion mirroring cannot close that gap. The developer
 approved the enlargement on 2026-11-26 ("It is fine to enlarge it"), recorded
 here by the coordinator.
 
+**Rule (proven twice in this row).** At every ggml matmul the activation is
+quantized to the WEIGHT's `vec_dot_type` before the dot
+(`ggml-cpu.c:1380-1408`), not left as f32 and not converted to the weight's
+storage type by assumption. The two established entries are Q8_0 weights ->
+Q8_0 activations (`quantize_row_q8_0`, aarch64 ties-to-even) and BF16 weights
+-> BF16 activations (`ggml_cpu_fp32_to_bf16`); the latter was the first tagged
+mismatch and is bit-proven. Every remaining type in the census is checked
+against the same rule, with the acceptance bar: bit-proof against the ggml
+reference compiled from the pinned oracle tap build, then per-op taps at ULP,
+then the exact gate. The rule is shared with the sibling lane, which reaches
+it from Q4_K weights -> Q8_K activations.
+
 Scope: enumerate the types actually present in the two mainline arms and
 mirror each type's ggml arithmetic, starting with Q8_0 projections; prove each
 kernel bit-exact against the reference function compiled from the pinned oracle

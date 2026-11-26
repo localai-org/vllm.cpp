@@ -226,6 +226,8 @@ Inkling2LoopTensor Experts(const GgufFile& g, const std::string& stem,
                   sizeof(float) * static_cast<size_t>(rows * cols));
     }
   } else {
+    if (t.ggml_type == 13) out.q5k_raw.assign(t.data, t.data + t.nbytes);
+    if (t.ggml_type == 8) out.q8_raw.assign(t.data, t.data + t.nbytes);
     std::vector<float> v =
         DequantGgufRowToF32(t.ggml_type, t.data, p.experts * rows * cols);
     std::memcpy(out.data.data(), v.data(),

@@ -406,6 +406,15 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
   // after the dot; resident f32 masters cannot match this arithmetic.
   const bool nvfp4 = !w.gate_up_exps.nvfp4_raw.empty() &&
                      !w.down_exps.nvfp4_raw.empty();
+  const bool q5k = !w.gate_up_exps.q5k_raw.empty();
+  const bool down_q8 = !w.down_exps.q8_raw.empty();
+  const int64_t q5_row_bytes = hidden / inkling2_dots::kQK8K *
+                               inkling2_dots::kQ5KBlockBytes;
+  const int64_t q8_row_bytes = inter / inkling2_dots::kQ8_0Group *
+                               inkling2_dots::kQ8_0BlockBytes;
+  std::vector<uint8_t> qx_k(static_cast<size_t>(hidden / inkling2_dots::kQK8K *
+                                                inkling2_dots::kQ8KBlockBytes));
+  if (q5k) inkling2_dots::QuantizeRowQ8_K(x, hidden, qx_k.data());
   const int64_t gu_row_bytes = hidden / inkling2_dots::kNvfp4Group *
                                inkling2_dots::kNvfp4BlockBytes;
   const int64_t dw_row_bytes = inter / inkling2_dots::kNvfp4Group *
@@ -428,6 +437,12 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
               inkling2_dots::DotNvfp4Q8_0(raw, qx.data(), hidden) * sc;
           up[static_cast<size_t>(i)] =
               inkling2_dots::DotNvfp4Q8_0(raw_up, qx.data(), hidden) * sc;
+        } else if (q5k) {
+          const uint8_t* raw = w.gate_up_exps.q5k_raw.data() +
+              static_cast<size_t>((e * 2 * inter + i) * q5_row_bytes);
+          const uint8_t* raw_up = raw + static_cast<size_t>(inter * q5_row_bytes);
+          gate[static_cast<size_t>(i)] = inkling2_dots::DotQ5_KQ8_K(raw, qx_k.data(), hidden);
+          up[static_cast<size_t>(i)] = inkling2_dots::DotQ5_KQ8_K(raw_up, qx_k.data(), hidden);
         } else {
           gate[static_cast<size_t>(i)] = Dot(gu + i * hidden, x, hidden);
           up[static_cast<size_t>(i)] = Dot(gu + (inter + i) * hidden, x, hidden);
@@ -447,7 +462,7 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
     }
     std::vector<uint8_t> qact(static_cast<size_t>(inter / inkling2_dots::kQ8_0Group *
                                                   inkling2_dots::kQ8_0BlockBytes));
-    if (nvfp4) inkling2_dots::QuantizeRowQ8_0(act.data(), inter, qact.data());
+    if (nvfp4 || down_q8) inkling2_dots::QuantizeRowQ8_0(act.data(), inter, qact.data());
     RowPool::Get().Run(hidden, [&](int64_t a, int64_t b) {
       for (int64_t r = a; r < b; ++r) {
         if (nvfp4) {
@@ -456,6 +471,10 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
           const float sc = w.down_exps.nvfp4_scale[static_cast<size_t>(e)];
           down[static_cast<size_t>(r)] =
               inkling2_dots::DotNvfp4Q8_0(raw, qact.data(), inter) * sc;
+        } else if (down_q8) {
+          const uint8_t* raw = w.down_exps.q8_raw.data() +
+              static_cast<size_t>((e * hidden + r) * q8_row_bytes);
+          down[static_cast<size_t>(r)] = inkling2_dots::DotQ8_0(raw, qact.data(), inter);
         } else {
           down[static_cast<size_t>(r)] = Dot(dw + r * inter, act.data(), inter);
         }
