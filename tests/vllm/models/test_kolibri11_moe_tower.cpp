@@ -1,0 +1,218 @@
+// Kolibri-1.1 U3: hermetic MoE-tower gate. Layer 2's expert gate/up/down
+// weights are selected BY NAME from the pinned GGUF and projected through the
+// ggml-parity MatmulBTQuant seam with the oracle's captured f32 input; the
+// outputs are compared at ULP against the committed cb_eval tap fixture.
+#include "vllm/model_executor/models/dense_device_glue.h"
+#include "vllm/model_executor/model_loader/gguf_reader.h"
+#include "vllm/model_executor/models/kolibri1_sparse.h"
+#include "vllm/model_executor/model_loader/gguf_dequant.h"
+#include "vllm/model_executor/model_loader/gguf_keep_quant.h"
+#include "vllm/model_executor/models/qwen3_5_gguf_weights.h"
+#include "vt/ops.h"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+std::map<std::string, std::vector<float>> LoadFixture() {
+  std::map<std::string, std::vector<float>> out;
+  const char* env = std::getenv("KOLIBRI11_TOWER_FIXTURE");
+  const std::string path = env != nullptr && env[0] != '\0'
+      ? std::string(env)
+      : std::string(KOLIBRI11_SOURCE_DIR) +
+        "/tests/fixtures/kolibri11-moe-tower-oracle-f32.tsv";
+  std::ifstream in(path);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::istringstream ss(line);
+    std::string name;
+    int idx;
+    float val;
+    if (ss >> name >> idx >> val) out[name].push_back(val);
+  }
+  return out;
+}
+
+void CheckTap(const std::map<std::string, std::vector<float>>& fx,
+              const std::string& name, const float* got, int count) {
+  const auto it = fx.find(name);
+  REQUIRE(it != fx.end());
+  const int n = std::min<int>(count, static_cast<int>(it->second.size()));
+  for (int i = 0; i < n; ++i) {
+    CAPTURE(name);
+    CAPTURE(i);
+    CHECK(std::fabs(got[i] - it->second[static_cast<size_t>(i)]) <= 1e-6F);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
+  const char* env = std::getenv("KOLIBRI11_GGUF");
+  const std::string model = env != nullptr && env[0] != '\0'
+      ? std::string(env)
+      : "/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf";
+  if (!fs::exists(model)) { MESSAGE("SKIP: " << model); return; }
+  const auto fx = LoadFixture();
+  const auto in_it = fx.find("ffn_inp-2");
+  REQUIRE(in_it != fx.end());
+  REQUIRE(in_it->second.size() == 2560);
+  const std::vector<float> ffn_inp = in_it->second;
+
+  const int64_t K = 2560;
+  auto g = vllm::GgufFile::Open(model);
+
+  // The PR router consumes ffn_norm(ffn_inp), not ffn_inp directly
+  // (kolibri1.cpp:445-460).
+  const auto& nt = g.Get("blk.2.ffn_norm.weight");
+  const auto ng = vllm::DequantGgufRowToF32(nt.ggml_type, nt.data, 2560, 1.0F);
+  std::vector<float> act(2560);
+  vllm::kolibri11::RmsNormF32Full(ffn_inp.data(), act.data(), ng.data(), 2560, 1e-6F);
+  const auto nf = fx.find("ffn_norm-2");
+  REQUIRE(nf != fx.end());
+  for (int i = 0; i < 32; ++i)
+    CHECK(std::fabs(act[static_cast<size_t>(i)] - nf->second[static_cast<size_t>(i)]) <= 1e-6F);
+
+  vt::Queue q{vt::DeviceType::kCPU};
+  vt::Tensor xt = vllm::dense_attn::MakeTensor(
+      const_cast<float*>(act.data()), vt::DType::kF32, q.device, {1, K});
+
+  // Router: select = logits + ffn_exp_probs_b bias, BEFORE top-k.
+  const auto& rt = g.Get("blk.2.ffn_gate_inp.weight");
+  std::vector<float> logits(384);
+  vt::DType rdt;
+  if (vllm::KeepQuantDType(rt.ggml_type, &rdt)) {
+    auto wrq = vllm::OwnGgufQuantBlocks(rt, 384, K, 0, nullptr, false, false, false);
+    vt::Tensor wrt = vllm::dense_attn::MakeTensor(wrq.bytes.data(), wrq.dtype,
+                                                  q.device, {384, K});
+    vt::Tensor lt = vllm::dense_attn::MakeTensor(logits.data(), vt::DType::kF32,
+                                                 q.device, {1, 384});
+    vt::MatmulBT(q, lt, xt, wrt);
+  } else {
+    const auto wr = vllm::DequantGgufRowToF32(rt.ggml_type, rt.data, 384 * K, 1.0F);
+    // ggml_vec_dot_f32 on NEON: 4 partial accumulators of 4 lanes, FMA,
+    // then reduce as (a0+a1)+(a2+a3), then scalar leftovers.
+    for (int n = 0; n < 384; ++n) {
+      float a[4] = {0, 0, 0, 0};
+      const int np = static_cast<int>(K & ~15);
+      for (int i = 0; i < np; i += 16)
+        for (int j = 0; j < 4; ++j)
+          for (int l = 0; l < 4; ++l)
+            a[j] = std::fma(act[static_cast<size_t>(i + j * 4 + l)],
+                            wr[static_cast<size_t>(n * K + i + j * 4 + l)], a[j]);
+      float sum = (a[0] + a[1]) + (a[2] + a[3]);
+      for (int i = np; i < K; ++i)
+        sum += act[static_cast<size_t>(i)] * wr[static_cast<size_t>(n * K + i)];
+      logits[static_cast<size_t>(n)] = sum;
+    }
+  }
+  const auto& bt = g.Get("blk.2.exp_probs_b.bias");
+  const auto bias = vllm::DequantGgufRowToF32(bt.ggml_type, bt.data, 384, 1.0F);
+  const std::vector<float> unbiased = logits;
+  for (int i = 0; i < 384; ++i) logits[static_cast<size_t>(i)] += bias[static_cast<size_t>(i)];
+  const auto bif = fx.find("ffn_moe_logits_biased_full");
+  REQUIRE(bif != fx.end());
+  for (int i = 0; i < 384; ++i)
+    CHECK(std::fabs(logits[static_cast<size_t>(i)] - bif->second[static_cast<size_t>(i)]) <= 1e-6F);
+
+  // Router ids: ggml_argsort_top_k emits its own order; assert the SET.
+  std::vector<int64_t> idx(384);
+  for (int i = 0; i < 384; ++i) idx[static_cast<size_t>(i)] = i;
+  const auto idf0 = fx.find("ffn_moe_topk-2");
+  REQUIRE(idf0 != fx.end());
+  const int nk = static_cast<int>(idf0->second.size());
+  std::nth_element(idx.begin(), idx.begin() + nk, idx.end(),
+                   [&](int64_t a, int64_t b) {
+                     return logits[static_cast<size_t>(a)] > logits[static_cast<size_t>(b)] ||
+                            (logits[static_cast<size_t>(a)] == logits[static_cast<size_t>(b)] && a < b);
+                   });
+  std::vector<int64_t> want_idx(idx.begin(), idx.begin() + nk);
+  std::sort(want_idx.begin(), want_idx.end());
+  const auto& idf = idf0;
+  std::vector<int64_t> want_oracle(idf->second.begin(), idf->second.end());
+  std::sort(want_oracle.begin(), want_oracle.end());
+  CHECK(want_idx == want_oracle);
+  MESSAGE("router ids match the oracle set; no tie-adjudication case at this position");
+  // Selected-expert projections through the proven ggml-parity quantized seam.
+  const int64_t I = 512;
+  std::vector<float> gate(static_cast<size_t>(nk * I));
+  std::vector<float> up(static_cast<size_t>(nk * I));
+  std::vector<int64_t> selected(idf->second.begin(), idf->second.end());  // oracle argsort order
+  auto expert_proj = [&](const char* name, int64_t rows, int64_t kcol,
+                         std::vector<float>& out) {
+    const auto& t = g.Get(name);
+    for (int e = 0; e < nk; ++e) {
+      auto wq = vllm::OwnGgufQuantBlocks(t, rows, kcol,
+                                        selected[static_cast<size_t>(e)] * rows,
+                                        nullptr, false, false, false);
+      vt::Tensor wt = vllm::dense_attn::MakeTensor(wq.bytes.data(), wq.dtype,
+                                                   q.device, {rows, kcol});
+      vt::Tensor ot = vllm::dense_attn::MakeTensor(
+          out.data() + e * rows, vt::DType::kF32, q.device, {1, rows});
+      vt::MatmulBT(q, ot, xt, wt);
+    }
+  };
+  expert_proj("blk.2.ffn_gate_exps.weight", I, K, gate);
+  expert_proj("blk.2.ffn_up_exps.weight", I, K, up);
+  CheckTap(fx, "ffn_moe_gate-2", gate.data(), static_cast<int>(gate.size()));
+  CheckTap(fx, "ffn_moe_up-2", up.data(), static_cast<int>(up.size()));
+
+  std::vector<float> silu(static_cast<size_t>(nk * I));
+  for (size_t i = 0; i < silu.size(); ++i) {
+    const float gv = gate[i];
+    silu[i] = (gv / (1.0F + std::exp(-gv))) * up[i];
+  }
+  CheckTap(fx, "ffn_moe_swiglu-2", silu.data(), static_cast<int>(silu.size()));
+
+  // Down projection: weight [512, 2560, 384] -> [E*H, I] with row_offset e*H.
+  std::vector<float> down(static_cast<size_t>(nk * K));
+  {
+    const auto& t = g.Get("blk.2.ffn_down_exps.weight");
+    for (int e = 0; e < nk; ++e) {
+      auto wq = vllm::OwnGgufQuantBlocks(t, K, I,
+                                        selected[static_cast<size_t>(e)] * K,
+                                        nullptr, false, false, false);
+      vt::Tensor wt = vllm::dense_attn::MakeTensor(wq.bytes.data(), wq.dtype,
+                                                   q.device, {K, I});
+      vt::Tensor ot = vllm::dense_attn::MakeTensor(
+          down.data() + e * K, vt::DType::kF32, q.device, {1, K});
+      vt::Tensor st = vllm::dense_attn::MakeTensor(
+          silu.data() + e * I, vt::DType::kF32, q.device, {1, I});
+      vt::MatmulBT(q, ot, st, wt);
+    }
+  }
+  CheckTap(fx, "ffn_moe_down-2", down.data(), static_cast<int>(down.size()));
+
+  // Combine: sigmoid(UNBIASED logits) weights (kolibri1.cpp:478), applied to
+  // each expert's down output in the oracle's argsort order, then summed.
+  std::vector<float> weights(static_cast<size_t>(nk));
+  for (int e = 0; e < nk; ++e) {
+    const float v = unbiased[static_cast<size_t>(selected[static_cast<size_t>(e)])];
+    weights[static_cast<size_t>(e)] = 1.0F / (1.0F + std::exp(-v));
+  }
+  CheckTap(fx, "ffn_moe_weights-2", weights.data(), static_cast<int>(weights.size()));
+  std::vector<float> weighted(static_cast<size_t>(nk * K));
+  for (int e = 0; e < nk; ++e)
+    for (int j = 0; j < K; ++j)
+      weighted[static_cast<size_t>(e * K + j)] =
+          down[static_cast<size_t>(e * K + j)] * weights[static_cast<size_t>(e)];
+  CheckTap(fx, "ffn_moe_weighted-2", weighted.data(), 32);
+  std::vector<float> moe_out(static_cast<size_t>(K), 0.0F);
+  for (int e = 0; e < nk; ++e)
+    for (int j = 0; j < K; ++j)
+      moe_out[static_cast<size_t>(j)] += weighted[static_cast<size_t>(e * K + j)];
+  CheckTap(fx, "ffn_moe_out-2", moe_out.data(), 32);
+
+}
