@@ -323,53 +323,55 @@ void Inkling2AttentionStep(float* out, const float* q,
                            const std::vector<const float*>& vals,
                            const float* bias, int64_t heads, int64_t kv_heads,
                            int64_t head_dim, int64_t n_kv, float scale) {
+  // Mirror ggml_compute_forward_flash_attn_ext_f16_one_chunk
+  // (ggml/src/ggml-cpu/ops.cpp:8970): the oracle runs attention through
+  // ggml_flash_attn_ext, not an explicit softmax. The mask is F16, the scale
+  // is applied inside the kernel, and the sink is a single zero-logit cell
+  // applied after the key loop. Online softmax keeps a running max and
+  // denominator and rescales the accumulated V on a new maximum.
+  using inkling2_dots::F16FromF32;
+  using inkling2_dots::F32FromF16;
   const int64_t group = heads / kv_heads;  // GQA: contiguous q-head groups
   for (int64_t h = 0; h < heads; ++h) {
     const int64_t kh = h / group;
     const float* qh = q + h * head_dim;
-    std::vector<float> score(static_cast<size_t>(n_kv));
-    float maxv = -std::numeric_limits<float>::infinity();
+    float acc[256] = {0.0F};
+    float M = -std::numeric_limits<float>::infinity();
+    float S = 0.0F;
     for (int64_t j = 0; j < n_kv; ++j) {
-      double s = 0.0;
-      const float* k = keys[static_cast<size_t>(j)] + kh * head_dim;
-      for (int64_t d = 0; d < head_dim; ++d)
-        s += static_cast<double>(qh[d]) * k[d];
-      // The gathered bias is already in score units: llama.cpp's soft-max
-      // scales the Q·K product, and the kq_b addend is expressed at that
-      // scale (measured against the oracle's kq_b tap: dot*scale + bias).
-      score[static_cast<size_t>(j)] =
-          static_cast<float>(s) * scale + bias[(j * heads + h)];
-      maxv = std::max(maxv, score[static_cast<size_t>(j)]);
-    }
-    static const bool dump_scores = std::getenv("VT_INKLING2_ATTN_TAP") != nullptr;
-    if (dump_scores && h == 0) {
-      std::fprintf(stderr, "W1SCORES h=%d n=%lld", (int)h, (long long)n_kv);
-      for (int64_t j = 0; j < n_kv; ++j)
-        std::fprintf(stderr, " %.9g", score[static_cast<size_t>(j)]);
-      std::fprintf(stderr, "\n");
-    }
-    // ggml's soft_max with a zero sink folds it into BOTH the max and the
-    // sum (ggml-cpu/ops.cpp:6023-6039). Omitting it from the max changes the
-    // sink weight whenever every score is negative — a common case here.
-    maxv = std::max(maxv, 0.0F);
-    double z = std::exp(-maxv);  // the zero-logit sink
-    for (int64_t j = 0; j < n_kv; ++j)
-      z += std::exp(score[static_cast<size_t>(j)] - maxv);
-    if (dump_scores && h == 0) {
-      std::fprintf(stderr, "W1PROBS h=%d z=%.9g", (int)h, static_cast<double>(z));
-      for (int64_t j = 0; j < n_kv; ++j)
-        std::fprintf(stderr, " %.9g",
-                     static_cast<double>(std::exp(score[static_cast<size_t>(j)] - maxv) / z));
-      std::fprintf(stderr, "\n");
-    }
-    float* oh = out + h * head_dim;
-    std::fill(oh, oh + head_dim, 0.0F);
-    for (int64_t j = 0; j < n_kv; ++j) {
-      const float p = static_cast<float>(
-          std::exp(score[static_cast<size_t>(j)] - maxv) / z);
+      const float mv = F32FromF16(F16FromF32(bias[j * heads + h]));
+      if (mv == -std::numeric_limits<float>::infinity()) continue;
+      float s = Dot(qh, keys[static_cast<size_t>(j)] + kh * head_dim, head_dim) * scale;
+      s += mv;
+      const float Mold = M;
+      float ms = 1.0F;
+      float vs = 1.0F;
+      if (s > M) {
+        M = s;
+        ms = std::exp(Mold - M);
+        for (int64_t d = 0; d < head_dim; ++d) acc[d] *= ms;
+      } else {
+        vs = std::exp(s - M);
+      }
       const float* v = vals[static_cast<size_t>(j)] + kh * head_dim;
-      for (int64_t d = 0; d < head_dim; ++d) oh[d] += p * v[d];
+      for (int64_t d = 0; d < head_dim; ++d)
+        acc[static_cast<size_t>(d)] = std::fma(v[d], vs, acc[static_cast<size_t>(d)]);
+      S = S * ms + vs;
     }
+    float ss = 0.0F;  // oracle passes a zero sink tensor to build_attn
+    float ms = 1.0F;
+    float vs = 1.0F;
+    if (ss > M) {
+      ms = std::exp(M - ss);
+      M = ss;
+      for (int64_t d = 0; d < head_dim; ++d) acc[d] *= ms;
+    } else {
+      vs = std::exp(ss - M);
+    }
+    S = S * ms + vs;
+    float* oh = out + h * head_dim;
+    const float inv = S == 0.0F ? 0.0F : 1.0F / S;
+    for (int64_t d = 0; d < head_dim; ++d) oh[d] = acc[d] * inv;
   }
 }
 
