@@ -4982,3 +4982,7 @@ vllm_cpp_add_test(test_olala_ops vllm/models/test_olala_ops.cpp)
 target_include_directories(test_olala_ops PRIVATE ${CMAKE_SOURCE_DIR}/src)
 vllm_cpp_add_test(test_kolibri11_raw_probe parity/test_kolibri11_raw_probe.cpp)
 target_include_directories(test_kolibri11_raw_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_layer0 vllm/models/test_kolibri11_layer0.cpp)
+target_include_directories(test_kolibri11_layer0 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_layer0 PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
