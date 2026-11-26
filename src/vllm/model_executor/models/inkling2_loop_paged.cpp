@@ -31,7 +31,27 @@ namespace {
 // Measurement-only tap writer (env-gated), matching the oracle tap binary
 // format from /tmp/llamacpp-inkling-tap: int32 layer, int32 name length,
 // name bytes, int64 count, f32 values.
+// The AttnRes result is [n_queries, hidden] with the query axis fastest.
+std::vector<float> GatherQuery(const std::vector<float>& mixed, int64_t q,
+                               int64_t queries, int64_t hidden) {
+  std::vector<float> out(static_cast<size_t>(hidden));
+  for (int64_t d = 0; d < hidden; ++d)
+    out[static_cast<size_t>(d)] =
+        mixed[static_cast<size_t>(q + d * queries)];
+  return out;
+}
+
 void TapWrite(const char* name, int64_t layer, const std::vector<float>& v) {
+  if (std::strcmp(name, "loop_msg") == 0 && v.size() >= 9216) {
+    const int64_t e = 2304, nq = 4;
+    const int64_t idx[8] = {0, 1, e-1, e, e+1, e*nq-1, e*nq, e*nq+1};
+    std::fprintf(stderr, "VLLMLAYOUT ne=%lld,%lld,1,1 values:", (long long)e,
+                 (long long)nq);
+    for (int k = 0; k < 8; ++k)
+      std::fprintf(stderr, " [%lld]=%.8g", (long long)idx[k],
+                   v[static_cast<size_t>(idx[k])]);
+    std::fprintf(stderr, "\n");
+  }
   static FILE* f = [] {
     const char* path = std::getenv("VT_INKLING2_TAPS_OUT");
     return path != nullptr ? std::fopen(path, "wb") : nullptr;
@@ -315,17 +335,17 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                                ? 1
                                : b.attn_res_query.Dim(1);
         mix(bank_blocks, cur, b.attn_res_query, nq, mixed);
-        if (swa) in0 = in1 = in2 = std::vector<float>(mixed.begin(), mixed.begin() + H);
-        else {
-          in0.assign(mixed.begin(), mixed.begin() + H);
-          in1.assign(mixed.begin() + H, mixed.begin() + 2 * H);
-          in2.assign(mixed.begin() + 2 * H, mixed.begin() + 3 * H);
-        }
+        in0 = GatherQuery(mixed, 0, nq, H);
+        if (!swa) {
+          in1 = GatherQuery(mixed, 1, nq, H);
+          in2 = GatherQuery(mixed, 2, nq, H);
+        } else in1 = in2 = in0;
       }
       if (messages != nullptr) {
         for (int64_t j = 0; j < 3; ++j) {
           std::vector<float> out(H);
-          const float* msg = messages->data() + static_cast<size_t>(j * H);
+          const std::vector<float> msgv = GatherQuery(*messages, j, 4, H);
+          const float* msg = msgv.data();
           Inkling2Control(out.data(), (j == 0 ? in0 : j == 1 ? in1 : in2).data(),
                           msg, b.ctrl_down[j], b.ctrl_gain[j], b.ctrl_forget[j],
                           1, H, p.gate_rank);
@@ -488,8 +508,9 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       mix(bank_blocks, cur, b.ffn_res_query, 1, ffn_mix);
       if (messages != nullptr) {
         std::vector<float> blended(H);
-        Inkling2Control(blended.data(), ffn_mix.data(),
-                        messages->data() + 3 * H, b.ctrl_down[3],
+        const std::vector<float> msgv = GatherQuery(*messages, 3, 4, H);
+        Inkling2Control(blended.data(), ffn_mix.data(), msgv.data(),
+                        b.ctrl_down[3],
                         b.ctrl_gain[3], b.ctrl_forget[3], 1, H, p.gate_rank);
         ffn_mix = blended;
       }

@@ -172,12 +172,16 @@ void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
       for (int64_t s = 0; s < n; ++s)
         probs[static_cast<size_t>(s)] =
             static_cast<float>(std::exp(logits[static_cast<size_t>(s)] - maxv) / z);
-      float* o = out + (q * tokens + t) * dim;
-      std::fill(o, o + dim, 0.0F);
+      // ggml's mul_mat result is [n_queries, n_embd, n_tokens] with the
+      // QUERY axis fastest (ne[0]=n_queries). Store element (query q, dim d)
+      // at q + d*queries_n, not q*dim + d.
+      float* o = out + static_cast<size_t>(t * queries_n * dim);
+      for (int64_t d = 0; d < dim; ++d) o[static_cast<size_t>(q + d * queries_n)] = 0.0F;
       for (int64_t s = 0; s < n; ++s) {
         const float* y = norm.data() + (s * tokens + t) * dim;
         const float ps = probs[static_cast<size_t>(s)];
-        for (int64_t d = 0; d < dim; ++d) o[d] += ps * y[d];
+        for (int64_t d = 0; d < dim; ++d)
+          o[static_cast<size_t>(q + d * queries_n)] += ps * y[d];
       }
     }
   }
