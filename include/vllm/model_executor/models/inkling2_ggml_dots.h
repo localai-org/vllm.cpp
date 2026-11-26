@@ -225,5 +225,127 @@ inline float DotBf16(const uint16_t* w, const uint16_t* x, int64_t n) {
   return static_cast<float>(s);
 }
 
+
+// Q5_K experts (ggml-cpu.c:331) take Q8_K activations: 256-element blocks,
+// iscale = -127/max, per-16 bsums, d = 1/iscale.
+constexpr int64_t kQK8K = 256;
+constexpr int64_t kQ8KBlockBytes = 292;   // f32 d + 256 i8 + 16 i16 bsums
+constexpr int64_t kQ5KBlockBytes = 176;   // 2 f16 + 12 scale + 32 qh + 128 qs
+
+#if defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
+inline void QuantizeRowQ8_K(const float* x, int64_t n, uint8_t* out) {
+  const int64_t nb = n / kQK8K;
+  for (int64_t i = 0; i < nb; ++i) {
+    uint8_t* b = out + i * kQ8KBlockBytes;
+    const float* v = x + i * kQK8K;
+    float amax = 0.0F, max = 0.0F;
+    for (int64_t j = 0; j < kQK8K; ++j) {
+      const float ax = std::fabs(v[j]);
+      if (ax > amax) { amax = ax; max = v[j]; }
+    }
+    if (amax == 0.0F) {
+      std::memset(b, 0, static_cast<size_t>(kQ8KBlockBytes));
+      continue;
+    }
+    const float iscale = -127.0F / max;
+    const float d = 1.0F / iscale;
+    std::memcpy(b, &d, sizeof(d));
+    for (int64_t j = 0; j < kQK8K; ++j) {
+      // ggml-quants.c:630 nearest_int: round-to-nearest-even via the
+      // 2^23 magic-add bit trick (differs from std::nearbyint on ties).
+      const float shifted = std::fma(iscale, v[j], 12582912.0F);
+      int bits = 0;
+      std::memcpy(&bits, &shifted, sizeof(bits));
+      const int q = std::min(127, (bits & 0x007FFFFF) - 0x00400000);
+      b[4 + j] = static_cast<uint8_t>(static_cast<int8_t>(q));
+    }
+    for (int64_t j = 0; j < kQK8K / 16; ++j) {
+      int sum = 0;
+      for (int64_t k = 0; k < 16; ++k) sum += static_cast<int8_t>(b[4 + j * 16 + k]);
+      const int16_t bs = static_cast<int16_t>(sum);
+      std::memcpy(b + 4 + kQK8K + j * 2, &bs, sizeof(bs));
+    }
+  }
+}
+#if defined(__GNUC__)
+#pragma GCC pop_options
+#endif
+
+#if defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
+inline float DotQ5_KQ8_K(const uint8_t* w, const uint8_t* qx, int64_t n) {
+  const int64_t nb = n / kQK8K;
+  const uint32_t kmask1 = 0x3f3f3f3fU, kmask2 = 0x0f0f0f0fU, kmask3 = 0x03030303U;
+  uint32_t utmp[4] = {0, 0, 0, 0};
+  const uint8_t* scales = reinterpret_cast<const uint8_t*>(&utmp[0]);
+  const uint8_t* mins = reinterpret_cast<const uint8_t*>(&utmp[2]);
+  int8_t aux8[kQK8K];
+  int16_t aux16[8];
+  float sums[8] = {0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  int32_t aux32[8];
+  float sumf = 0.0F;
+  for (int64_t i = 0; i < nb; ++i) {
+    const uint8_t* bw = w + i * kQ5KBlockBytes;
+    const uint8_t* bq = qx + i * kQ8KBlockBytes;
+    const uint8_t* q4 = bw + 48;   // block_q5_K: d,dmin,scales(12),qh(32),qs(128)
+    const uint8_t* hm = bw + 16;
+    const int8_t* q8 = reinterpret_cast<const int8_t*>(bq + 4);
+    std::memset(aux32, 0, sizeof(aux32));
+    int8_t* a = aux8;
+    uint8_t m = 1;
+    for (int j = 0; j < 4; ++j) {
+      for (int l = 0; l < 32; ++l) a[l] = static_cast<int8_t>(q4[l] & 0xF);
+      for (int l = 0; l < 32; ++l) a[l] += (hm[l] & m) ? 16 : 0;
+      a += 32; m <<= 1;
+      for (int l = 0; l < 32; ++l) a[l] = static_cast<int8_t>(q4[l] >> 4);
+      for (int l = 0; l < 32; ++l) a[l] += (hm[l] & m) ? 16 : 0;
+      a += 32; m <<= 1;
+      q4 += 32;
+    }
+    std::memcpy(utmp, bw + 4, 12);
+    utmp[3] = ((utmp[2] >> 4) & kmask2) | (((utmp[1] >> 6) & kmask3) << 4);
+    const uint32_t uaux = utmp[1] & kmask1;
+    utmp[1] = (utmp[2] & kmask2) | (((utmp[0] >> 6) & kmask3) << 4);
+    utmp[2] = uaux;
+    utmp[0] &= kmask1;
+    int sumi = 0;
+    for (int j = 0; j < 16; ++j) {
+      int16_t bs = 0;
+      std::memcpy(&bs, bq + 4 + kQK8K + j * 2, sizeof(bs));
+      sumi += bs * mins[j / 2];
+    }
+    a = aux8;
+    int is = 0;
+    for (int j = 0; j < 8; ++j) {
+      const int32_t scale = scales[is++];
+      for (int rep = 0; rep < 4; ++rep) {
+        for (int l = 0; l < 8; ++l) aux16[l] = static_cast<int16_t>(q8[l] * a[l]);
+        for (int l = 0; l < 8; ++l) aux32[l] += scale * aux16[l];
+        q8 += 8; a += 8;
+      }
+    }
+    uint16_t dh = 0, dmh = 0;
+    std::memcpy(&dh, bw, sizeof(dh));
+    std::memcpy(&dmh, bw + 2, sizeof(dmh));
+    float yd = 0.0F;
+    std::memcpy(&yd, bq, sizeof(yd));
+    const float d = F32FromF16(dh) * yd;
+    const float dmin = F32FromF16(dmh) * yd;
+    for (int l = 0; l < 8; ++l)
+      sums[l] = std::fma(d, static_cast<float>(aux32[l]), sums[l]);
+    sumf = std::fma(-dmin, static_cast<float>(sumi), sumf);
+  }
+  for (int l = 0; l < 8; ++l) sumf += sums[l];
+  return sumf;
+}
+#if defined(__GNUC__)
+#pragma GCC pop_options
+#endif
+
 }  // namespace inkling2_dots
 }  // namespace vllm

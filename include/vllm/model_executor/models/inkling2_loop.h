@@ -26,6 +26,8 @@ struct Inkling2LoopTensor {
   // BF16 projections: ggml converts the F32 activation to BF16 before the
   // dot (BF16 vec_dot_type is BF16), so the packed weights are kept too.
   std::vector<uint16_t> bf16_raw;
+  // Q5_K experts: ggml dots their packed weights against Q8_K activations.
+  std::vector<uint8_t> q5k_raw;
   // NVFP4 experts keep their packed blocks and per-expert sidecar scales for
   // the same reason: ggml dots quant-by-quant against a Q8_0 activation.
   std::vector<uint8_t> nvfp4_raw;
