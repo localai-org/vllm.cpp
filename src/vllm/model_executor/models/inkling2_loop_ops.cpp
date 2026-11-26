@@ -8,6 +8,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -340,6 +341,13 @@ void Inkling2AttentionStep(float* out, const float* q,
           static_cast<float>(s) * scale + bias[(j * heads + h)];
       maxv = std::max(maxv, score[static_cast<size_t>(j)]);
     }
+    static const bool dump_scores = std::getenv("VT_INKLING2_ATTN_TAP") != nullptr;
+    if (dump_scores && h == 0) {
+      std::fprintf(stderr, "W1SCORES h=%d n=%lld", (int)h, (long long)n_kv);
+      for (int64_t j = 0; j < n_kv; ++j)
+        std::fprintf(stderr, " %.9g", score[static_cast<size_t>(j)]);
+      std::fprintf(stderr, "\n");
+    }
     // ggml's soft_max with a zero sink folds it into BOTH the max and the
     // sum (ggml-cpu/ops.cpp:6023-6039). Omitting it from the max changes the
     // sink weight whenever every score is negative — a common case here.
@@ -347,6 +355,13 @@ void Inkling2AttentionStep(float* out, const float* q,
     double z = std::exp(-maxv);  // the zero-logit sink
     for (int64_t j = 0; j < n_kv; ++j)
       z += std::exp(score[static_cast<size_t>(j)] - maxv);
+    if (dump_scores && h == 0) {
+      std::fprintf(stderr, "W1PROBS h=%d z=%.9g", (int)h, static_cast<double>(z));
+      for (int64_t j = 0; j < n_kv; ++j)
+        std::fprintf(stderr, " %.9g",
+                     static_cast<double>(std::exp(score[static_cast<size_t>(j)] - maxv) / z));
+      std::fprintf(stderr, "\n");
+    }
     float* oh = out + h * head_dim;
     std::fill(oh, oh + head_dim, 0.0F);
     for (int64_t j = 0; j < n_kv; ++j) {
