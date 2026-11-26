@@ -10,6 +10,9 @@
 // LinearBTRaw consumes — every 2-D weight is a verbatim dequant + copy, with
 // no transpose anywhere in this file.
 #include "vllm/model_executor/models/kolibri1_gguf_weights.h"
+#include "vllm/model_executor/model_loader/gguf_keep_quant.h"
+#include "vllm/model_executor/models/qwen3_5_gguf_weights.h"
+#include "vt/quant.h"
 
 #include <cstring>
 #include <set>
@@ -22,6 +25,8 @@
 
 namespace vllm {
 namespace {
+
+bool g_u3_keep_quant = false;
 
 int64_t ShapeNumel(const std::vector<int64_t>& shape) {
   int64_t n = 1;
@@ -117,6 +122,23 @@ Kolibri1Projection OwnProjectionBf16(const GgufFile& g, const std::string& name,
   Kolibri1Projection p;
   p.bf16 = OwnBf16(g, name, t.shape);
   return p;
+}
+
+// Kolibri-1.1 U3: keep a block-quantized matmul weight in its stored type so
+// vt::MatmulBT routes it to MatmulBTQuant (ggml-parity quantized dots). The
+// oracle's graph uses that arithmetic; a bf16 master copy cannot mirror it.
+// Non-quant tensors keep the historical bf16 path byte-identical.
+bool KeepQuantProjection(const GgufTensorInfo& t) {
+  vt::DType dt;
+  return vllm::KeepQuantDType(t.ggml_type, &dt) && vt::cpu::HasQuantDotKernel(dt);
+}
+
+Kolibri1Projection OwnProjection(const GgufFile& g, const std::string& name,
+                                 int64_t out, int64_t in) {
+  const GgufTensorInfo& t = g.Get(name);
+  if (g_u3_keep_quant && KeepQuantProjection(t))
+    return {{}, vllm::OwnGgufQuantBlocks(t, out, in, 0, nullptr, false, false, false)};
+  return OwnProjectionBf16(g, name, out, in);
 }
 
 Kolibri1ExpertWeights OwnExpert(const std::vector<uint16_t>& gate_dq,
@@ -373,6 +395,7 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
            "kolibri1 gguf: general.architecture must be '" +
                std::string(kKolibri1GgufArch) + "'");
   const Kolibri1Params p = ParseKolibri1Params(config);
+  g_u3_keep_quant = p.indexer_top_k > 0;
 
   // STRUCTURAL accounting, one direction loud and one loud here: a tensor the
   // loaders ask for and the file lacks refuses at `GgufFile::Get` by name; a
@@ -426,15 +449,15 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
     lw.post_attention_layernorm = OwnNormBf16(gguf, Blk(l, "ffn_norm.weight"), h);
     lw.post_ffn_norm = OwnNormBf16(gguf, Blk(l, "post_ffw_norm.weight"), h);
 
-    lw.attn.q_proj = OwnProjectionBf16(gguf, Blk(l, "attn_q.weight"), q, h);
+    lw.attn.q_proj = OwnProjection(gguf, Blk(l, "attn_q.weight"), q, h);
     if (!lw.shares_kv) {
-      lw.attn.k_proj = OwnProjectionBf16(gguf, Blk(l, "attn_k.weight"), kv, h);
-      lw.attn.v_proj = OwnProjectionBf16(gguf, Blk(l, "attn_v.weight"), kv, h);
+      lw.attn.k_proj = OwnProjection(gguf, Blk(l, "attn_k.weight"), kv, h);
+      lw.attn.v_proj = OwnProjection(gguf, Blk(l, "attn_v.weight"), kv, h);
       lw.attn.k_norm = OwnNormBf16(gguf, Blk(l, "attn_k_norm.weight"),
                                    p.head_dim);
     }
     lw.attn.o_proj =
-        OwnProjectionBf16(gguf, Blk(l, "attn_output.weight"), h, q);
+        OwnProjection(gguf, Blk(l, "attn_output.weight"), h, q);
     lw.attn.q_norm = OwnNormBf16(gguf, Blk(l, "attn_q_norm.weight"),
                                  p.head_dim);
 

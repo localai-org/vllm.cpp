@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -180,6 +181,41 @@ inline int64_t PoolBlockRanges(int64_t n_kv, std::vector<int64_t>& out_starts,
     out_ends.push_back((b + 1) * kSparsePoolBlock - 1);
   }
   return n_blk;
+}
+
+// ---- Model-local f32 mirror of the llama.cpp PR #32891 graph ----
+// Mirrors the llama.cpp PR #32891 f32 graph: activations stay f32 and each
+// bf16 weight element is widened at use, with sequential per-row accumulation
+// in ggml's order. These are model-local twins, not vt shared-seam changes.
+inline float Bf16ToF32Local(uint16_t bits) {
+  uint32_t u = static_cast<uint32_t>(bits) << 16;
+  float f;
+  std::memcpy(&f, &u, sizeof(f));
+  return f;
+}
+
+// f32 RMSNorm with a bf16 gamma, matching ggml_rms_norm(eps) semantics.
+inline void RmsNormF32(const float* x, float* y, const uint16_t* gamma,
+                       int64_t n, float eps) {
+  double ss = 0.0;
+  for (int64_t i = 0; i < n; ++i) ss += static_cast<double>(x[i]) * x[i];
+  const float rms = std::sqrt(static_cast<float>(ss / static_cast<double>(n)) + eps);
+  for (int64_t i = 0; i < n; ++i)
+    y[i] = (x[i] / rms) * Bf16ToF32Local(gamma[i]);
+}
+
+// f32 matmul out[m,n] = sum_k x[m,k] * W[n,k], with W [n,k] bf16 and a
+// STRICTLY sequential k reduction (ggml's order). Mirrors the oracle graph.
+inline void MatmulF32(const float* x, const uint16_t* w, float* out,
+                      int64_t m, int64_t n, int64_t k) {
+  for (int64_t r = 0; r < m; ++r) {
+    for (int64_t c = 0; c < n; ++c) {
+      float acc = 0.0F;
+      for (int64_t i = 0; i < k; ++i)
+        acc += x[r * k + i] * Bf16ToF32Local(w[c * k + i]);
+      out[r * n + c] = acc;
+    }
+  }
 }
 
 }  // namespace kolibri11

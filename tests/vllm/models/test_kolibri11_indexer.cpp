@@ -180,6 +180,49 @@ TEST_CASE("kolibri11_u3: sparse config fields parse and validate by name") {
   CHECK_THROWS_WITH(ParseKolibri1Params(bad), doctest::Contains("kv_cache_qat must be true"));
 }
 
+TEST_CASE("kolibri11_u3: f32 mirror primitives match f64 references") {
+  // Bf16 widening is exact.
+  const float f = 1.25F;
+  const uint16_t bits = [](float v) {
+    uint32_t u;
+    std::memcpy(&u, &v, sizeof(u));
+    return static_cast<uint16_t>(u >> 16);
+  }(f);
+  CHECK(Bf16ToF32Local(bits) == f);
+
+  // RMSNorm: f32 accumulation matches an f64 reference to ULP level.
+  const int n = 8;
+  const float x[n] = {1, -2, 3, -4, 0.5, -0.25, 7, -8};
+  const uint16_t g[n] = {0x3F80, 0x4000, 0x3F00, 0x4040,
+                         0x3F00, 0x4000, 0x3F80, 0x4040};  // 1,2,.75,3,...
+  float y[n] = {};
+  RmsNormF32(x, y, g, n, 1e-6F);
+  double ss = 0;
+  for (float v : x) ss += static_cast<double>(v) * v;
+  const double rms = std::sqrt(ss / n + 1e-6);
+  for (int i = 0; i < n; ++i) {
+    const double want = (static_cast<double>(x[i]) / rms) *
+                        Bf16ToF32Local(g[i]);
+    CHECK(std::fabs(static_cast<double>(y[i]) - want) <= 1e-6);
+  }
+
+  // Sequential f32 matmul with widened bf16 weights matches f64 to ULP.
+  const int m = 2, k = 4, c = 3;
+  const float a[m * k] = {1, 2, 3, 4, -1, -2, -3, -4};
+  const uint16_t w[c * k] = {0x3F80, 0x4000, 0x3F00, 0x4040,
+                             0x4080, 0x3F80, 0x4000, 0x3F00,
+                             0x4040, 0x4080, 0x3F80, 0x4000};
+  float out[m * c] = {};
+  MatmulF32(a, w, out, m, c, k);
+  for (int r = 0; r < m; ++r)
+    for (int j = 0; j < c; ++j) {
+      double acc = 0;
+      for (int i = 0; i < k; ++i)
+        acc += static_cast<double>(a[r * k + i]) * Bf16ToF32Local(w[j * k + i]);
+      CHECK(std::fabs(static_cast<double>(out[r * c + j]) - acc) <= 1e-5);
+    }
+}
+
 TEST_CASE("kolibri11_u3: block pool activates past 16384 with 1024 blocks") {
   CHECK(PoolBlockCount(16000) == 0);
   CHECK(PoolBlockCount(16384) == 0);

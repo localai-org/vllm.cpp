@@ -41,6 +41,7 @@ OUT: the Tenstorrent arm; batched sequences (refused by name); the 1.1 safetenso
 - **The KV cache stores the rounded values, not packed NVFP4.** Every rounded value is an E2M1 level times an E4M3 scale, a product of at most four mantissa bits, so it is exact in bf16 in the existing cache with the scale folded in. No new cache dtype is introduced.
 - **The mask is a shared-seam extension.** `vt::PagedAttentionArgs` gains an optional per-sequence kept-token mask. `dense_attn::AttnBlock` cannot express it, so the attention call site passes it explicitly.
 - **One sequence.** Sink and recent cells map to positions for `max_num_seqs = 1`; a batched request is refused by name.
+- **The oracle's quantized dots are an EXISTING shared seam, not a new unit (2026-11-26).** `vt::MatmulBT` dispatches block-quant weights to `MatmulBTQuant`, whose CPU kernels (`src/vt/cpu/cpu_quant_dot*.cpp`, `cpu_quant_act.cpp`) implement ggml-parity Q4_K/Q6_K × Q8_K vec_dot with block-partial int8 sums — the same mechanism the Inkling W1 wave uses. A diagnostic kept `blk.4.attn_k.weight` in its stored Q4_K type and fed the oracle's own f32 activation through `vt::MatmulBT`; the result matched the oracle's raw K at ULP level (`max=1.49e-8`, `mean=2.5e-9`), versus `9.4e-4 / 2.2e-4` for a sequential f32 dot. The kolibri1 forward reaches this seam via keep-quant weight loading (`RouteGgufTensor` / `OwnGgufQuantBlocks`) plus f32 activations; no new vt kernel is required and no kernels are merged between lanes.
 - **The gate feeds token ids** and compares exactly, as the Inkling and olala gates do.
 
 ## Tests (TDD)
@@ -78,7 +79,9 @@ Stop with `NEEDS_DECISION` if the gate diverges at an index whose cause is the r
 - The 1.1 safetensors loader; U5 and U6.
 - A long-context golden that exercises the block pool.
 - The training rounding order (mean before rounding), as a recorded deviation.
-- [ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN](../issues/_owed/ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN.md): dequantize on demand for the kolibri1 GGUF weight path (rowless; this spec is its single reference).
+- Speed measurement at the end: keep-quant matmuls with f32 activations may be faster or slower than the bf16 master path; measure TPOT and record it.
+- Batched block-quant matmul in `vt::MatmulBTBatch`: it refuses block-quant weights, so the U3 keep-quant path requires `VT_KOLIBRI1_BATCH_GEMV=0`. U3 runs `max_num_seqs=1` and is not blocked, but any future batched user of the same seam is.
+- [ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN](../issues/_owed/ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN.md): dequantize on demand for the kolibri1 GGUF weight path (rowless; this spec is its single reference). Its reason is now BOTH parity (the oracle's quantized-dot arithmetic) and memory: stored-type loading also removes the ~149 GB bf16 master copy measured earlier, so the parity fix and the memory fix are the same change.
 
 ## Now
 

@@ -557,12 +557,17 @@ void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
     const char* p = std::getenv("VT_KOLIBRI11_U3_DUMP");
     return p != nullptr ? std::fopen(p, "a") : nullptr;
   }();
-  if (f == nullptr || t.dtype != DType::kBF16 || count <= 0) return;
-  const auto* b = static_cast<const uint16_t*>(t.data);
+  if (f == nullptr || count <= 0) return;
   for (int64_t i = 0; i < count && i < 4096; ++i) {
-    const uint32_t u = static_cast<uint32_t>(b[i]) << 16;
     float v;
-    std::memcpy(&v, &u, sizeof(v));
+    if (t.dtype == DType::kF32) {
+      v = static_cast<const float*>(t.data)[i];
+    } else if (t.dtype == DType::kBF16) {
+      const uint32_t u = static_cast<uint32_t>(static_cast<const uint16_t*>(t.data)[i]) << 16;
+      std::memcpy(&v, &u, sizeof(v));
+    } else {
+      return;
+    }
     std::fprintf(f, "%lld\t%s\tL%lld\t%lld\t%.9g\n", static_cast<long long>(g_u3_decode), tag,
                  static_cast<long long>(layer), static_cast<long long>(i),
                  static_cast<double>(v));
@@ -570,16 +575,11 @@ void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
   std::fflush(f);
 }
 
-// Round a bf16 K/V tensor to NVFP4-representable values in place on CPU.
-// The rounded value is an E2M1 level times an E4M3 scale, exact in bf16.
-void RoundKvNvfp4Bf16(const Tensor& t, int64_t n) {
-  auto* p = t.Ptr<uint16_t>();
-  std::vector<float> f(static_cast<size_t>(n));
-  for (int64_t i = 0; i < n; ++i)
-    f[static_cast<size_t>(i)] = vt::BF16ToF32(p[i]);
-  vllm::kolibri11::RoundNvfp4(f.data(), f.data(), n);
-  for (int64_t i = 0; i < n; ++i)
-    p[i] = vt::F32ToBF16(f[static_cast<size_t>(i)]);
+// Round a f32 K/V tensor to NVFP4-representable values in place on CPU.
+// Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
+void RoundKvNvfp4F32(const Tensor& t, int64_t n) {
+  auto* p = t.Ptr<float>();
+  vllm::kolibri11::RoundNvfp4(p, p, n);
 }
 
 // Kolibri-1.1 U3: build the kept-token mask for one indexed layer from the
@@ -671,16 +671,24 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   // three (the k/v matvecs were the two smallest kicks/layer). Same resolved
   // weights, same rows, same MatmulOneChunk kernel — bit-identical; the knob
   // restores the three per-call projections.
-  DBuf q(d, DType::kBF16, {t, BTOutN(w.q_proj)});
-  DBuf k(d, DType::kBF16, {t, BTOutN(w.k_proj)});
-  DBuf v(d, DType::kBF16, {t, BTOutN(w.v_proj)});
-  if (!BatchGemvOn()) {
-    q = LinearBT(d, dhn, w.q_proj, t, DType::kBF16, "attn_q");
+  // Kolibri-1.1 U3 mirrors the llama.cpp PR #32891 f32 graph: the projection
+  // activations stay f32 and the keep-quant weights route to MatmulBTQuant.
+  const bool f32_attn = p.indexer_top_k > 0;
+  DBuf dhn_f32(d, DType::kF32, {t, p.hidden_size});
+  if (f32_attn && dhn.dtype != DType::kF32)
+    vt::CastF32(d.q, dhn_f32.t(), dhn);
+  const Tensor& proj_in = f32_attn ? (dhn.dtype == DType::kF32 ? dhn : dhn_f32.t()) : dhn;
+  const DType attn_dt = f32_attn ? DType::kF32 : DType::kBF16;
+  DBuf q(d, attn_dt, {t, BTOutN(w.q_proj)});
+  DBuf k(d, attn_dt, {t, BTOutN(w.k_proj)});
+  DBuf v(d, attn_dt, {t, BTOutN(w.v_proj)});
+  if (!BatchGemvOn() || f32_attn) {
+    q = LinearBT(d, proj_in, w.q_proj, t, attn_dt, "attn_q");
     // Shared-KV layers carry no k/v projection; their K/V comes from the
     // source layer in the shared KV-cache group.
     if (!shares_kv) {
-      k = LinearBT(d, dhn, w.k_proj, t, DType::kBF16, "attn_k");
-      v = LinearBT(d, dhn, w.v_proj, t, DType::kBF16, "attn_v");
+      k = LinearBT(d, proj_in, w.k_proj, t, attn_dt, "attn_k");
+      v = LinearBT(d, proj_in, w.v_proj, t, attn_dt, "attn_v");
     }
   } else {
     std::vector<ResolvedBT> wq, wk, wv;
@@ -717,8 +725,8 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   // ISSUE-LOCAL-01M4FK2A9T7BPB0KHPAA8TN1VA). The house pattern for exactly
   // this norm-then-use structure is kimi_linear_device.cpp:708-717, which
   // declares its qn/kn in the enclosing scope.
-  DBuf qn(d, DType::kBF16, {t * hq, dh});
-  DBuf kn(d, DType::kBF16, {t * hkv, dh});
+  DBuf qn(d, attn_dt, {t * hq, dh});
+  DBuf kn(d, attn_dt, {t * hkv, dh});
   {
     Tensor qh = Reshape(q.t(), {t * hq, dh});
     Tensor qw = ResidentWeight(d, w.q_norm);
@@ -767,11 +775,17 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
         if (layer == 4) U3Dump("pre_Kcur_nvfp4-4", layer, k3, t * hkv * dh);
         // The cache holds NVFP4-rounded K/V on sparse layers (oracle
         // build_attn_sparse: round before cpy_k/cpy_v).
-        RoundKvNvfp4Bf16(k3, t * hkv * dh);
-        RoundKvNvfp4Bf16(v3, t * hkv * dh);
+        RoundKvNvfp4F32(k3, t * hkv * dh);
+        RoundKvNvfp4F32(v3, t * hkv * dh);
         if (layer == 4) U3Dump("post_Kcur_nvfp4-4", layer, k3, t * hkv * dh);
       }
-      dense_attn::WriteKvCache(d.q, kv, k3, v3, k_cache, v_cache,
+      // The paged cache stays bf16; NVFP4 values are exact in bf16.
+      // Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
+      DBuf k3c(d, DType::kBF16, {t, hkv, dh});
+      DBuf v3c(d, DType::kBF16, {t, hkv, dh});
+      vt::CastBf16(d.q, k3c.t(), k3);
+      vt::CastBf16(d.q, v3c.t(), v3);
+      dense_attn::WriteKvCache(d.q, kv, k3c.t(), v3c.t(), k_cache, v_cache,
                                si.slot_mapping.t());
     }
     // U3 sparse path: the kept-token mask is computed from the ROUNDED keys
