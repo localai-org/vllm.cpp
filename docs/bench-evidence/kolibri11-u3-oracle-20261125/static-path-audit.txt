@@ -1,0 +1,12 @@
+U3 residual-path static audit (embedding -> layer-4 Kpre), from pinned source + local writers:
+1. embedding gather: vt::Embedding with stored-quant table -> f32 decode at use (converted).
+2. layer 0-1 input_layernorm: Kolibri11AddRmsNormF32 local -> f32 (converted).
+3. layer 0-1 attention: f32 MatmulBTQuant projections + f32 qk-norm -> f32 (converted, proven).
+4. layer 0-1 post_attn_norm / post_attention_layernorm: local f32 norms (converted).
+5. layer 0-1 DenseBlock FFN: LinearBT with bf16 masters -> bf16 WRITES. OFFENDER. Convert to MatmulBTQuant with stored Q4_K/Q6_K blocks, f32 output.
+6. layer 0-1 post_ffn_norm: vt::RmsNorm with f32 buffer -> weight-dtype WRITE. OFFENDER. Use local f32 norm.
+7. layer 2-3 MoE: MoeBlock bf16 masters -> bf16 WRITES. OFFENDER. Use MoeBlockF32 with stored router F32 + stored expert blocks.
+8. layer 2-3 norms: convert as in 2/4/6.
+9. layer 4 attention: already f32/proven; Kpre read from f32 cache-cast path.
+10. final norm + lm_head: bf16 writer on f32 buffer at the END; convert or cast before it.
+The all-zeros symptom is the shifted-pairs read from a vt op writing at the weight dtype into an f32-declared buffer; DenseBlock (layers 0-1) is the first unconverted writer on the path.
