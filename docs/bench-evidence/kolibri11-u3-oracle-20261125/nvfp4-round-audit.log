@@ -1,0 +1,11 @@
+# U3 numeric audit — NVFP4 round vs oracle ggml (2026-11-26)
+
+Oracle: /tmp/llamacpp-kolibri11-tap at PR head 5f4d22289, ggml_round_nvfp4 (ggml.h:2525).
+Ours: include/vllm/model_executor/models/kolibri1_sparse.h RoundNvfp4.
+
+$ /tmp/kolibri11-u3-oracle-tap/round_audit
+N=16384 mismatches=0 bf16_fold_lossy=0
+
+Input: 16384 f32 values = 1024 groups of 16, uniform(-8,8) seed 12345 plus 14 hand edge cases (0, 0.25, 0.75, 1.25, 1.75, 2.5, 3.5, 5, 6, 7, 100, -0.75, -2.5, 2^-9).
+
+VERDICT: 0 mismatches; bf16 scale folding lossless on all 16384 values. The round op and the scale folding are bit-identical to the oracle.

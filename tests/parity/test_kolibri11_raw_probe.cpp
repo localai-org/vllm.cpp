@@ -1,0 +1,43 @@
+// Temporary U3 audit probe: raw first golden prompt only, 3 generated tokens.
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "vllm/entrypoints/model_loader.h"
+#include "vllm/sampling_params.h"
+
+namespace fs = std::filesystem;
+
+TEST_CASE("kolibri11_u3 raw probe") {
+  const std::string model = "/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf";
+  if (!fs::exists(model)) { MESSAGE("SKIP"); return; }
+  std::ifstream in("tests/parity/goldens/kolibri11_gguf_q4km/llamacpp-pr32891-5f4d22289.json");
+  const nlohmann::json g = nlohmann::json::parse(in);
+  const auto& run = g.at("modes").at("raw")[0];
+  const auto prompt = run.at("prompt_tokens").get<std::vector<int32_t>>();
+  vllm::entrypoints::EngineParams ep;
+  ep.device = vllm::Device::kCPU;
+  ep.max_model_len = 1024;
+  ep.max_num_seqs = 1;
+  ep.kv_cache_memory_bytes = 16LL * 1024 * 1024 * 1024;
+  auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
+  vllm::SamplingParams sp;
+  sp.temperature = 0.0;
+  sp.max_tokens = 3;
+  sp.ignore_eos = true;
+  sp.PostInit();
+  const auto out = loaded->engine().generate(prompt, sp, "raw-probe");
+  REQUIRE(out.finished);
+  REQUIRE(out.outputs.size() == 1);
+  const auto& got = out.outputs[0].token_ids;
+  const auto want = run.at("gen_tokens").get<std::vector<int64_t>>();
+  for (size_t j = 0; j < got.size() && j < 3; ++j) {
+    MESSAGE("j=" << j << " got=" << got[j] << " want=" << want[j]);
+    CHECK(static_cast<int64_t>(got[j]) == want[j]);
+  }
+}

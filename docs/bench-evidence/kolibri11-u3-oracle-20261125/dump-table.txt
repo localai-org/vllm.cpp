@@ -1,0 +1,17 @@
+U3 cb_eval dump comparison - first raw prompt, decode that produces j=2
+oracle decode 0 = prompt; vllm.cpp decode 1 = prompt (engine counts from 1)
+Source: oracle cb_eval at PR head 5f4d22289; ours VT_KOLIBRI11_U3_DUMP.
+
+pre-round K, layer 4: n=2560 max_abs_diff=8.07044 nonzero=2560/2560
+  [0] oracle=2.25721335 ours=2.265625
+  [1] oracle=1.56267023 ours=1.1875
+  [2] oracle=0.129000887 ours=1.0703125
+  [3] oracle=-1.84776568 ours=-2.21875
+post-round K, layer 4: n=2560 max_abs_diff=8.375 nonzero=2365/2560
+  [0] oracle=2.25 ours=2.25
+  [1] oracle=1.5 ours=1.125
+  [2] oracle=0.1875 ours=1.125
+  [3] oracle=-1.5 ours=-2.25
+
+F32-residual diagnostic: VT_KOLIBRI1_F32_RESIDUAL=1 -> 261/2687 passed, same first divergences (raw j=2, chat j=7). Not a fix.
+Round op audit: N=16384 mismatches=0 bf16_fold_lossy=0 (nvfp4-round-audit.log).

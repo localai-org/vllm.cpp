@@ -4980,3 +4980,5 @@ target_include_directories(test_inkling2_loop_gguf PRIVATE ${CMAKE_SOURCE_DIR}/s
 # against in-test f64 transcriptions of the author's modeling_olala.py formulas.
 vllm_cpp_add_test(test_olala_ops vllm/models/test_olala_ops.cpp)
 target_include_directories(test_olala_ops PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_raw_probe parity/test_kolibri11_raw_probe.cpp)
+target_include_directories(test_kolibri11_raw_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
