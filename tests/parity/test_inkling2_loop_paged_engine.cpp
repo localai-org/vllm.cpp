@@ -113,7 +113,7 @@ TEST_CASE("inkling2_loop decode state agrees with a teacher-forced prefix") {
   REQUIRE(in.good());
   json doc;
   in >> doc;
-  const json& entry = doc.at("modes").at("chat").at(0);
+  const json& entry = doc.at("modes").at(EnvOr("VLLM_INKLING2_TF_MODE", "chat")).at(0);
 
   vllm::entrypoints::EngineParams ep;
   ep.device = vllm::Device::kCPU;
@@ -126,7 +126,7 @@ TEST_CASE("inkling2_loop decode state agrees with a teacher-forced prefix") {
       entry.at("gen_tokens").get<std::vector<int32_t>>();
   REQUIRE(gen.size() > 3);
 
-  for (int k : {1, 2}) {
+  for (int k : {1, 2, 3, 4, 5}) {
     std::vector<int32_t> forced = prompt;
     forced.insert(forced.end(), gen.begin(), gen.begin() + k);
     const vllm::RequestOutput a = loaded->engine().generate(
@@ -214,11 +214,25 @@ TEST_CASE("inkling2_loop diagnostic first-token probe") {
   int i = 0;
   for (const json& ids : prompts) {
     const std::vector<int32_t> prompt = ids.get<std::vector<int32_t>>();
+    const bool ignore = EnvOr("VLLM_INKLING2_DIAG_IGNORE_EOS", "1") != "0";
+    vllm::SamplingParams sp = Greedy(1, ignore);
+    sp.logprobs = 5;
     const vllm::RequestOutput out = loaded->engine().generate(
-        prompt, Greedy(1, true), "inkling2-diag-" + std::to_string(i));
+        prompt, sp, "inkling2-diag-" + std::to_string(i));
     REQUIRE(out.outputs.size() == 1);
     MESSAGE("DIAG prompt#" << i << " len=" << prompt.size() << " first="
                            << out.outputs[0].token_ids[0]);
+    if (out.outputs[0].logprobs.has_value() &&
+        !out.outputs[0].logprobs->empty()) {
+      std::string top;
+      const auto& pos = out.outputs[0].logprobs->front();
+      for (int32_t id : pos.order) {
+        const vllm::Logprob* lp = pos.find(id);
+        top += " " + std::to_string(id) + ":" +
+               std::to_string(lp != nullptr ? lp->logprob : 0.0F);
+      }
+      MESSAGE("DIAG logprobs" << top);
+    }
     ++i;
   }
 }

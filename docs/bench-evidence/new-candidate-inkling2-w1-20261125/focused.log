@@ -670,3 +670,15 @@ rc=1
 # is in the LOOP-PASS state: per-pass bank/message mix or controller, not the
 # dot reduction order. No reduction-order or softmax change was made on the
 # basis of stale data; no tolerance/dtype change.
+
+# 2026-11-26 pass-1 probe outcome
+# Cheapest probe: at visit 18 our mapping is correct (slot 24 -> physical 6,
+# pass 1, packed 19, bank depth 1, KV/conv offsets distinct from pass 0).
+# bank_out agrees with the oracle at the failing position (16/2304 elements
+# differ >0.1, max 0.36). A Python recomputation of Inkling2AttnRes from OUR
+# bank and bank_out reproduces OUR loop_msg to 5e-8 relative, so the mix op is
+# correct. Dangling bank pointers were fixed by owning the bank contents, but
+# the gate still diverges at raw j=5 (151663 vs 161721). The bank-content
+# comparison is inconclusive because the env dump also records decode steps
+# with divergent state; a per-step tagged dump is needed before concluding.
+# No tolerance or dtype change.
