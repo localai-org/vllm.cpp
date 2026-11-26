@@ -263,7 +263,9 @@ void Inkling2ConvStep(float* hist, float* out, const float* cur,
       const int64_t head = c / head_dim_c;
       for (int64_t lag = 0; lag < n_conv; ++lag) {
         sum += static_cast<double>(window[static_cast<size_t>(lag * channels + c)]) *
-               dynamic[static_cast<size_t>(lag * n_heads + head)];
+               // llama.cpp taps dynamic at (n_conv-1-lag) of the window,
+               // stored head-major: head*n_conv + (n_conv-1-lag).
+               dynamic[static_cast<size_t>(head * n_conv + (n_conv - 1 - lag))];
       }
     }
     out[c] = static_cast<float>(sum);
@@ -297,9 +299,11 @@ void Inkling2AttentionStep(float* out, const float* q,
       const float* k = keys[static_cast<size_t>(j)] + kh * head_dim;
       for (int64_t d = 0; d < head_dim; ++d)
         s += static_cast<double>(qh[d]) * k[d];
+      // The gathered bias is already in score units: llama.cpp's soft-max
+      // scales the Q·K product, and the kq_b addend is expressed at that
+      // scale (measured against the oracle's kq_b tap: dot*scale + bias).
       score[static_cast<size_t>(j)] =
-          (static_cast<float>(s) +
-           bias[(j * heads + h)]) * scale;
+          static_cast<float>(s) * scale + bias[(j * heads + h)];
       maxv = std::max(maxv, score[static_cast<size_t>(j)]);
     }
     // ggml's soft_max with a zero sink folds it into BOTH the max and the

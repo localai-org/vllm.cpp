@@ -350,7 +350,9 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       Inkling2MatVec(r.data(), b.rel, in0.data());
       std::vector<float> dyn(static_cast<size_t>(conv * kvheads));
       if (!swa) {
+        if (dump && ip == 5) TapWrite("k_proj", ip, k);
         Inkling2MatVec(dyn.data(), b.k_conv_proj, in1.data());
+        if (dump && ip == 5) TapWrite("dyn_k", ip, dyn);
         conv_step(gst, packed,0, k, b.k_conv, dyn.data(), kvheads * dh, kvheads, k);
         Inkling2MatVec(dyn.data(), b.v_conv_proj, in2.data());
         conv_step(gst, packed,kv_dim, v, b.v_conv, dyn.data(), kvheads * dh, kvheads, v);
@@ -436,12 +438,17 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
           }
           TapWrite("kv_k", ip, kvk);
           TapWrite("kv_v", ip, kvv);
+          std::vector<float> allk, allv;
+          for (const float* p : keys) allk.insert(allk.end(), p, p + kvheads * dh);
+          for (const float* p : vals) allv.insert(allv.end(), p, p + kvheads * dh);
+          TapWrite("all_k", ip, allk);
+          TapWrite("all_v", ip, allv);
         }
       }
       Inkling2AttentionStep(att.data(), q.data(), keys, vals, flat.data(), heads,
                             kvheads, dh, static_cast<int64_t>(keys.size()),
                             1.0F / std::sqrt(static_cast<float>(dh)));
-      if (dump) TapWrite("att_raw", ip, att);
+      if (dump && (ip == 0 || ip == 5)) TapWrite("att_raw", ip, att);
       std::vector<float> gateval(static_cast<size_t>(heads * dh));
       Inkling2MatVec(gateval.data(), b.wqkv_gate, in0.data());
       Sigmoid(gateval.data(), gateval.data(), heads * dh);
@@ -452,8 +459,17 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       conv_step(gst, packed,2 * kv_dim, wo, b.post_conv, nullptr, H, 1, wo);
       if (dump) TapWrite("attn_out", ip, wo);
 
-      if (ip % p.block_size == 0) bank_blocks.push_back(inp_sa);
-      else for (int64_t i = 0; i < H; ++i) cur[static_cast<size_t>(i)] += wo[static_cast<size_t>(i)];
+      // llama.cpp: at a block boundary the ATTENTION OUTPUT becomes the new
+      // residual stream (the input is pushed to the bank); elsewhere the
+      // attention output is added to the input. Never keep the input itself.
+      if (ip % p.block_size == 0) {
+        bank_blocks.push_back(inp_sa);
+        cur = wo;
+      } else {
+        for (int64_t i = 0; i < H; ++i)
+          cur[static_cast<size_t>(i)] = inp_sa[static_cast<size_t>(i)] +
+                                        wo[static_cast<size_t>(i)];
+      }
 
       // ── MoE with its residual (inkling2.cpp:408-437)
       const std::vector<float> ffn_inp = cur;
@@ -467,6 +483,11 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         ffn_mix = blended;
       }
       Inkling2RmsNorm(ffn_mix.data(), ffn_mix.data(), b.ffn_norm.Ptr(), 1, H, p.eps);
+      if (dump) {
+        TapWrite("ffn_mix", ip, ffn_mix);
+        TapWrite("l0_in", ip, inp_sa);
+        TapWrite("ffn_inp", ip, ffn_inp);
+      }
       if (dump) TapWrite("ffn_norm", ip, ffn_mix);
       std::vector<float> moe(static_cast<size_t>(H));
       Inkling2Moe(moe.data(), ffn_mix.data(), b, p);

@@ -620,3 +620,21 @@ rc=1
 # exponentially (observed hist ±3000 by token 4); snapshotting cur fixed it.
 # Exact gate still RED after these fixes: raw first token 1860 vs 152717.
 # No tolerance or dtype tuning.
+
+# 2026-11-26 tap isolation update
+# Two more real defects fixed after the GQA/sink/conv work:
+#   - the attention gathered bias is already in score units: dot*scale + bias
+#     (oracle kq_b tap), NOT (dot+bias)*scale. Layer 0 att_raw rel error fell
+#     1.59 -> 0.0049; all layer 0 taps now agree within 1%.
+#   - at an AttnRes block boundary the ATTENTION OUTPUT becomes the residual
+#     stream; the port kept the layer input instead. Raw prompt first-divergence
+#     moved from j=0 to j=5.
+# Per-visit l_out comparison (last prompt position, all 48 visits): visits 0-4
+# agree; visit 5 (layer 5, the first FULL-attention layer) first diverges at
+# rel 0.18. Its Q/R/sinks and k_proj/dyn_k taps agree within 1%, but the K/V
+# AFTER the short conv diverge (K rel 0.48, V rel 0.70). First bad layer and op:
+# layer 5, dynamic short-conv K/V (attn_k_conv / attn_v_conv with
+# attn_*_conv_proj taps). Several tap layouts were tried; none has closed it.
+# Exact gate: raw first 5 generated ids match the oracle, id 5 differs
+# (151663 vs 161721 before the latest fixes; re-measure pending). No tolerance
+# or dtype tuning.
