@@ -548,6 +548,28 @@ int64_t BTOutN(const Kolibri1Projection& w) {
   return w.IsBf16() ? w.bf16.shape[0] : w.fp8_block.n;
 }
 
+// U3 numeric audit: dump full f32 tensor values for layers 0 and 4 at the
+// decode that produces the first divergent token. Env-gated; no cost off.
+int64_t g_u3_decode = 0;
+void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") == nullptr || g_u3_decode > 10) return;
+  static FILE* f = [] {
+    const char* p = std::getenv("VT_KOLIBRI11_U3_DUMP");
+    return p != nullptr ? std::fopen(p, "a") : nullptr;
+  }();
+  if (f == nullptr || t.dtype != DType::kBF16 || count <= 0) return;
+  const auto* b = static_cast<const uint16_t*>(t.data);
+  for (int64_t i = 0; i < count && i < 4096; ++i) {
+    const uint32_t u = static_cast<uint32_t>(b[i]) << 16;
+    float v;
+    std::memcpy(&v, &u, sizeof(v));
+    std::fprintf(f, "%lld\t%s\tL%lld\t%lld\t%.9g\n", static_cast<long long>(g_u3_decode), tag,
+                 static_cast<long long>(layer), static_cast<long long>(i),
+                 static_cast<double>(v));
+  }
+  std::fflush(f);
+}
+
 // Round a bf16 K/V tensor to NVFP4-representable values in place on CPU.
 // The rounded value is an E2M1 level times an E4M3 scale, exact in bf16.
 void RoundKvNvfp4Bf16(const Tensor& t, int64_t n) {
@@ -635,13 +657,14 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
 
 DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p,
                     bool is_sliding, bool is_indexed, bool shares_kv,
-                    const Tensor& dhn, const Tensor& positions,
+                    int64_t layer, const Tensor& dhn, const Tensor& positions,
                     const dense_attn::StepInputs& si, const PagedKvCache& kv,
                     int64_t t) {
   const int64_t hq = p.num_attention_heads;
   const int64_t hkv = p.num_key_value_heads;
   const int64_t dh = p.head_dim;
   const float scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(dh)));
+  if (layer == 0 || layer == 4) U3Dump(layer == 0 ? "attn_norm-0" : "attn_norm-4", layer, dhn, dhn.shape[0] * dhn.shape[1]);
 
   // q/k/v projections (separate linears upstream, :64-79). Stage (b) of the
   // GEMV-overhead restructure: one vt::MatmulBTBatch dispatch instead of
@@ -741,10 +764,12 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     dense_attn::ApplyKvCacheQuant(pa, kv);
     if (!shares_kv) {
       if (is_indexed) {
+        if (layer == 4) U3Dump("pre_Kcur_nvfp4-4", layer, k3, t * hkv * dh);
         // The cache holds NVFP4-rounded K/V on sparse layers (oracle
         // build_attn_sparse: round before cpy_k/cpy_v).
         RoundKvNvfp4Bf16(k3, t * hkv * dh);
         RoundKvNvfp4Bf16(v3, t * hkv * dh);
+        if (layer == 4) U3Dump("post_Kcur_nvfp4-4", layer, k3, t * hkv * dh);
       }
       dense_attn::WriteKvCache(d.q, kv, k3, v3, k_cache, v_cache,
                                si.slot_mapping.t());
@@ -765,6 +790,8 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     vt::PagedAttention(d.q, attn.t(), q3, k_cache, v_cache,
                        si.block_table.t(), si.seq_lens.t(),
                        si.query_start_loc.t(), pa);
+    if (layer == 0) U3Dump("attn_out-0", layer, attn.t(), t * hq * dh);
+    if (layer == 4) U3Dump("attn_out-4", layer, attn.t(), t * hq * dh);
   }
 
   Tensor o_in = Reshape(attn.t(), {t, hq * dh});
@@ -1330,6 +1357,7 @@ ForwardLogits ForwardKolibri1Forward(
   // THE SPEC-VERIFY CLASS PIN (see VerifyRowsActive above): one uniform
   // verify step, every row in the decode class.
   const prof::VerifyRowsScope verify_scope{spec_verify_rows};
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr) ++g_u3_decode;
   const Kolibri1Params& p = weights.params;
   Dev d{vt::GetBackend(queue.device.type), queue};
   const int64_t t = static_cast<int64_t>(token_ids.size());
@@ -1356,6 +1384,8 @@ ForwardLogits ForwardKolibri1Forward(
     vt::Embedding(d.q, hidden_buf.t(), tab, ids.t());
   }
   StageDump("emb", -2, hidden_buf, d);
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode <= 10)
+    U3Dump("embed-0", -2, hidden_buf.t(), hidden_buf.t().shape[0] * hidden_buf.t().shape[1]);
   Tensor hidden = hidden_buf.t();
   // SCRATCH MEASUREMENT ARM (the f32-residual A/B; NOT for main):
   // VT_KOLIBRI1_F32_RESIDUAL=1 keeps the residual stream in f32 (the dtype
@@ -1438,7 +1468,7 @@ ForwardLogits ForwardKolibri1Forward(
       g_kolibri1_dbg_dhn_layer = l;
     }
     DBuf attn = AttentionBlock(d, lw.attn, p, lw.is_sliding, p.IsIndexedLayer(l),
-                               lw.shares_kv, dhn.t(), si.positions.t(), si,
+                               lw.shares_kv, l, dhn.t(), si.positions.t(), si,
                                *kv_ptr, t);
     StageDump("attn", l, attn, d);
     DBuf attn_n(d, DType::kBF16, {t, h});
