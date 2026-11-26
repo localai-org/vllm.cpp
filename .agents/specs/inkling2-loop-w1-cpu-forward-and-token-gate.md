@@ -89,6 +89,26 @@ oracle's raw and chat prompt texts equal the oracle's recorded `prompt_tokens`;
 a mismatch is a `NEEDS_DECISION` with the first differing index, never a regex
 tuned to match.
 
+### Amendment 2026-11-26 — ggml quantized-input dots (developer-approved scope enlargement)
+
+The exact gate is against llama.cpp, whose CPU mul_mat converts the F32
+activation to the weight's `vec_dot_type` before the dot: for Q8_0 weights that
+is `quantize_row_q8_0` (`ggml-cpu.c:276`, conversion at `:1380-1408`), and the
+dot is quant-by-quant. A dequantize-to-f32 path differs by ~1% even with
+identical weights and input; that difference flipped a near-tied MoE router
+slot at physical layer 2 (expert 68 vs 96 on a ~4e-4 margin). Dot-order,
+softmax-order and f32-promotion mirroring cannot close that gap. The developer
+approved the enlargement on 2026-11-26 ("It is fine to enlarge it"), recorded
+here by the coordinator.
+
+Scope: enumerate the types actually present in the two mainline arms and
+mirror each type's ggml arithmetic, starting with Q8_0 projections; prove each
+kernel bit-exact against the reference function compiled from the pinned oracle
+tap build before wiring it in. The f32 on-demand footprint follow-up
+(`ISSUE-LOCAL-01M89VPD6BYJNCQA3NQNV34F9D`) is SUPERSEDED for the CPU arm: the
+exact gate requires stored-quant arithmetic, not f32 masters. The issue stays
+open with its reason updated; speed remains owed.
+
 ## Tests (TDD)
 
 1. **Red, reach.** `tests/parity/test_inkling2_loop_paged_engine.cpp` loads the pinned Q4_K_M through `LoadedEngine::FromModelDir` and generates from the first golden prompt. Before any forward code it fails with the existing forward refusal. Capture the red under `docs/bench-evidence/new-candidate-inkling2-w1-20261125/red.txt`.

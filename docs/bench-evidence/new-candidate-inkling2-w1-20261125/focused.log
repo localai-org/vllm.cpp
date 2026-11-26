@@ -714,3 +714,60 @@ rc=1
 # <1%, the residual is consistent with quantized-matmul arithmetic order
 # (ggml's int-dot + f16 scale vs dequantize-then-f32-dot). No tolerance/dtype
 # change; gate still diverges at raw id 5 (151663 vs 161721).
+
+# 2026-11-26 per-op table at the first real numeric divergence (max-abs, rel)
+# Tagged taps, last prompt token, oracle file l2b.0003 (4-token final batch,
+# last-token slice) vs our VT_INKLING2_TAPS_OUT dump. il is the physical layer.
+#   il=0: l0_in max 9.5e-07 rel 1e-08 (embedding input is bit-close);
+#         q max 0.0197 rel 0.0075, k rel 0.0062, v rel 0.0056, r rel 0.0027,
+#         att_raw rel 0.0047, wo_raw rel 0.0099, ffn_norm rel 0.0098,
+#         moe rel 0.0110, l_out max 0.0329 rel 0.0093.
+#   il=2: l0_in rel 0.0095; q rel 0.0090, ffn_norm rel 0.0098,
+#         moe max 0.571 rel 0.126, l_out max 0.508 rel 0.038.
+#   il=5: q rel 0.0195, ffn_norm rel 0.0217, moe rel 0.0225, l_out rel 0.0209.
+# First real difference is therefore the Q projection at il=0: its input
+# matches to 1e-8 while its output differs by 0.75% relative.
+# Router check at il=2 with GGUF blk.2.ffn_gate_inp.weight + exp_probs_b:
+# top 7 experts agree; expert 8 is 68 (oracle, score 0.066854) vs 96 (ours,
+# 0.067341), and expert 9 is the other. The 8th slot flips on a ~4e-4 margin,
+# which a ~1% router-logit difference (max 0.026) readily explains.
+# Upstream cause identified by source inspection: ggml-cpu.c:1380-1408 converts
+# the F32 matmul input to the weight's vec_dot_type with from_float; for the
+# Q8_0 attention projections that is quantize_row_q8_0 (ggml-cpu.c:276), so
+# ggml computes q8_0 x q8_0 integer dots with per-block f16 scales. Our Dot
+# (inkling2_loop_ops.cpp:102-107) dequantizes weights to f32 and accumulates
+# in double, with no input quantization. This is a different arithmetic path,
+# not a summation-order tweak or a tolerance issue. No tolerance/dtype change.
+
+# 2026-11-26 ggml quantized-input kernel wave (developer-approved enlargement)
+# Census of the two mainline arms (per tensor role, fresh GGUF header read):
+# UD-Q4_K_M: Q8_0 attention q/k/v/rel/gate/output, token_embd, lm_head;
+#   NVFP4(40) for 20 expert layers' gate_up/down (sidecar F32 per expert);
+#   Q5_K(13) for layers 20-23 gate_up; F32 router/norms/clips/res queries;
+#   BF16 sink projections.
+# UD-Q8_K_XL: BF16 attention q/k/v/rel/gate/output and token_embd/lm_head;
+#   the same NVFP4 experts; F32 router/norms/res queries.
+# ggml type traits: Q8_0 vec_dot_type Q8_0 (from_float quantize_row_q8_0),
+# NVFP4 vec_dot_type Q8_0 (ggml_vec_dot_nvfp4_q8_0). CPU c:276, :297.
+#
+# Kernel proof (one-off harness linking the pinned oracle tap build's
+# libggml-base/libggml-cpu, same inputs, byte compare):
+#   Q8_0 quantization: 0 mismatches in 2000 random vectors (aarch64
+#     quantize_row_q8_0 uses vcvtnq_s32_f32, ties-to-even, NOT the scalar
+#     reference's roundf). Q8_0 generic dot: 0 mismatches in 2000 vectors.
+#   NVFP4 dot: 0 mismatches in 1000 random blocks vs
+#     ggml_vec_dot_nvfp4_q8_0_generic.
+# Both proofs are pinned as golden bit patterns in
+# tests/vllm/models/test_inkling2_loop_ops.cpp (194720/194720 assertions).
+#
+# Taps after wiring the Q8_0 projections and NVFP4 experts, at the failing
+# decode position: il=0 q/k/v/r now agree to ~1e-7 relative (was 0.75%);
+# il=0 moe 0.0071, ffn_norm 0.0022, l_out 0.0056; il=2 l0_in 0.0087,
+# moe 0.0162. The gate is STILL red at raw j=5 (151663 vs 161721).
+# A Python MoE recomputation from the ORACLE's il=0 ffn_norm reproduces the
+# oracle's moe output to 1e-7 with the same NVFP4 kernel, so the NVFP4 wiring
+# is correct: the remaining il=0 error is upstream of MoE. Per-op table at
+# il=0: att_raw rel 0.0010, wo_raw rel 0.0024, attn_out rel 0.0020 while
+# q/k/v/r match to 1e-7. The next divergence is the attention score/bias
+# path (kq_b gather and sink subtraction), not the projections.
+# No tolerance or dtype change; no push.

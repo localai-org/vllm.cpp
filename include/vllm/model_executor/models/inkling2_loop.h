@@ -18,6 +18,15 @@ namespace vllm {
 struct Inkling2LoopTensor {
   std::vector<int64_t> shape;
   std::vector<float> data;
+  // ggml type id from the GGUF header. Q8_0 tensors keep their packed bytes
+  // as well: ggml converts the F32 activation to Q8_0 before a mul_mat, so
+  // matching it needs the original quants, not the dequantized f32 copy.
+  uint32_t ggml_type = 0;
+  std::vector<uint8_t> q8_raw;
+  // NVFP4 experts keep their packed blocks and per-expert sidecar scales for
+  // the same reason: ggml dots quant-by-quant against a Q8_0 activation.
+  std::vector<uint8_t> nvfp4_raw;
+  std::vector<float> nvfp4_scale;
 
   int64_t Numel() const {
     int64_t n = 1;
