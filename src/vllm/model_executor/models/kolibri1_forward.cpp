@@ -551,6 +551,7 @@ int64_t BTOutN(const Kolibri1Projection& w) {
 // U3 numeric audit: dump full f32 tensor values for layers 0 and 4 at the
 // decode that produces the first divergent token. Env-gated; no cost off.
 int64_t g_u3_decode = 0;
+int64_t g_u3_layer = -1;
 void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
   if (std::getenv("VT_KOLIBRI11_U3_DUMP") == nullptr || g_u3_decode > 10) return;
   static FILE* f = [] {
@@ -573,6 +574,44 @@ void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
                  static_cast<double>(v));
   }
   std::fflush(f);
+}
+
+// Mirrors the llama.cpp PR #32891 f32 graph: fused add-RMSNorm computed
+// with model-local f32 arithmetic and ggml's scale order. ggml normalizes
+// PER ROW (per token), so the reduction is over hidden_size, not t*hidden.
+void Kolibri11AddRmsNormF32(const Tensor& x, const Tensor& gamma, Tensor& res,
+                            Tensor& out, float eps, bool add_to_res) {
+  const int64_t H = x.shape[1];
+  const int64_t rows = x.shape[0];
+  for (int64_t r = 0; r < rows; ++r) {
+    std::vector<float> xv(static_cast<size_t>(H)), gv(static_cast<size_t>(H));
+    const size_t base = static_cast<size_t>(r * H);
+    for (int64_t i = 0; i < H; ++i)
+      xv[static_cast<size_t>(i)] = x.dtype == DType::kF32
+          ? static_cast<const float*>(x.data)[base + i]
+          : vt::BF16ToF32(static_cast<const uint16_t*>(x.data)[base + i]);
+    for (int64_t i = 0; i < H; ++i)
+      gv[static_cast<size_t>(i)] = gamma.dtype == DType::kF32
+          ? static_cast<const float*>(gamma.data)[i]
+          : vt::BF16ToF32(static_cast<const uint16_t*>(gamma.data)[i]);
+    std::vector<float> rv(static_cast<size_t>(H));
+    for (int64_t i = 0; i < H; ++i) {
+      const float b = res.dtype == DType::kF32
+          ? static_cast<const float*>(res.data)[base + i]
+          : vt::BF16ToF32(static_cast<const uint16_t*>(res.data)[base + i]);
+      rv[static_cast<size_t>(i)] = add_to_res ? b + xv[static_cast<size_t>(i)] : xv[static_cast<size_t>(i)];
+    }
+    double ss = 0;
+    for (float v : rv) ss += static_cast<double>(v) * v;
+    const float scale = 1.0F / std::sqrt(static_cast<float>(ss / static_cast<double>(H)) + eps);
+    for (int64_t i = 0; i < H; ++i) {
+      const float y = rv[static_cast<size_t>(i)] * scale * gv[static_cast<size_t>(i)];
+      if (out.dtype == DType::kF32) static_cast<float*>(out.data)[base + i] = y;
+      else static_cast<uint16_t*>(out.data)[base + i] = vt::F32ToBF16(y);
+      if (res.dtype == DType::kF32) static_cast<float*>(res.data)[base + i] = rv[static_cast<size_t>(i)];
+      else static_cast<uint16_t*>(res.data)[base + i] = vt::F32ToBF16(rv[static_cast<size_t>(i)]);
+    }
+  }
 }
 
 // Round a f32 K/V tensor to NVFP4-representable values in place on CPU.
@@ -1391,7 +1430,8 @@ ForwardLogits ForwardKolibri1Forward(
   const double prof_t0 = prof::Now();
 
   // Embedding (bf16 table, [vocab, H] raw orientation).
-  DBuf hidden_buf(d, DType::kBF16, {t, h});
+  const bool f32_embed = p.indexer_top_k > 0 && weights.embed_tokens.dtype != DType::kBF16;
+  DBuf hidden_buf(d, f32_embed ? DType::kF32 : DType::kBF16, {t, h});
   {
     DBuf ids(d, DType::kI32, {t}, const_cast<int32_t*>(token_ids.data()));
     Tensor tab = ResidentWeight(d, weights.embed_tokens, {vocab, h});
@@ -1434,7 +1474,7 @@ ForwardLogits ForwardKolibri1Forward(
     dense_attn::StepInputs si = Kolibri1BuildStepInputs(d, attn_meta, positions);
 
     // input_layernorm + residual (the vLLM fused add-norm contract).
-    DBuf dhn(d, DType::kBF16, {t, h});
+    DBuf dhn(d, f32_embed ? DType::kF32 : DType::kBF16, {t, h});
     Tensor w_in = ResidentWeight(d, lw.input_layernorm, {h});
     if (StageDumpOn() && l == 0) {
       // SCRATCH: the gamma bytes as the device arm would see them (bf16).
@@ -1462,7 +1502,12 @@ ForwardLogits ForwardKolibri1Forward(
     }
     Tensor dhn_t = dhn.t();
     Tensor res_t = res.t();
-    if (dense_attn::FusedChainAdoptEnabled()) {
+    if (f32_embed) {
+      g_u3_layer = l;
+      Kolibri11AddRmsNormF32(hidden, w_in, res_t, dhn_t, eps, true);
+    } else if (f32_embed) {
+      Kolibri11AddRmsNormF32(hidden, w_in, res_t, dhn_t, eps, true);
+    } else if (dense_attn::FusedChainAdoptEnabled()) {
       prof::Scope prof("norms");
       vt::FusedChain(d.q, dhn_t, hidden, w_in, &res_t,
                      vt::kFusedAddRmsNormStd, eps);
@@ -1487,7 +1532,12 @@ ForwardLogits ForwardKolibri1Forward(
     StageDump("attn", l, attn, d);
     DBuf attn_n(d, DType::kBF16, {t, h});
     Tensor w_pa = ResidentWeight(d, lw.post_attn_norm, {h});
-    {
+    if (f32_embed) {
+      // no residual add: reuse the local norm on a zero scratch residual.
+      DBuf zero(d, DType::kF32, {t, h});
+      zero.Zero(d);
+      Kolibri11AddRmsNormF32(attn.t(), w_pa, zero.t(), attn_n.t(), eps, false);
+    } else {
       prof::Scope prof("norms");
       vt::RmsNorm(d.q, attn_n.t(), attn.t(), w_pa, vt::RmsNormArgs{eps, false});
     }

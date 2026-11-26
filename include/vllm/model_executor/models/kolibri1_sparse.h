@@ -204,6 +204,26 @@ inline void RmsNormF32(const float* x, float* y, const uint16_t* gamma,
     y[i] = (x[i] / rms) * Bf16ToF32Local(gamma[i]);
 }
 
+// f32-gamma / f32-weight twins for the hermetic oracle-tap comparison, where
+// the GGUF weights are dequantized to f32 directly at use.
+inline void RmsNormF32Full(const float* x, float* y, const float* gamma,
+                           int64_t n, float eps) {
+  double ss = 0.0;
+  for (int64_t i = 0; i < n; ++i) ss += static_cast<double>(x[i]) * x[i];
+  const float scale = 1.0F / std::sqrt(static_cast<float>(ss / static_cast<double>(n)) + eps);
+  for (int64_t i = 0; i < n; ++i) y[i] = x[i] * scale * gamma[i];
+}
+
+inline void MatmulF32Full(const float* x, const float* w, float* out,
+                          int64_t m, int64_t n, int64_t k) {
+  for (int64_t r = 0; r < m; ++r)
+    for (int64_t c = 0; c < n; ++c) {
+      float acc = 0.0F;
+      for (int64_t i = 0; i < k; ++i) acc += x[r * k + i] * w[c * k + i];
+      out[r * n + c] = acc;
+    }
+}
+
 // f32 matmul out[m,n] = sum_k x[m,k] * W[n,k], with W [n,k] bf16 and a
 // STRICTLY sequential k reduction (ggml's order). Mirrors the oracle graph.
 inline void MatmulF32(const float* x, const uint16_t* w, float* out,
