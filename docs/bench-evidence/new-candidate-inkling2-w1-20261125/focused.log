@@ -863,3 +863,32 @@ rc=1
 # per-position K/V capture for the failing index is not available with the
 # current server knob set. Three-way bit-proof is therefore blocked; the flash
 # mirror stands as a structural fix but is NOT claimed bit-exact.
+
+# 2026-11-26 three-way proof attempt (single-request server dump)
+# -b 16 -ub 16 with the exact 10-token prompt produced 4 graphs in one
+# request (1,2,6,4 tokens); the last graph holds positions 6..9 and its
+# per-token taps were used for K/V at positions 2..9 (graph 6-token for 2..5,
+# last graph for 6..9). Golden still verified at 161721.
+# ggml flash_attn_ext reference harness built from the tap build, fed those
+# captured q/K/V/F16-mask/sink, disagrees with the oracle att_raw by rel
+# 0.854, and our attention recomputation from the same captured inputs
+# agrees with the harness (both -0.2468, 0.1944, -0.0004 for head 0 first
+# values, oracle 0.0033, -0.0162, 0.0119). Reversing key order and F16
+# rounding of K/V did not change the conclusion. So this is the
+# "ours==reference but both != oracle" split: the captured inputs are not
+# the inputs the kernel saw. Finding for the coordinator, not a claim of
+# parity and not an arithmetic change.
+
+# 2026-11-26 F16 KV cache mirror + ggml-level operand capture
+# llama-context.cpp:4441-4442 gives KV cache type F16; the flash kernel reads
+# F16-rounded K/V, while our paged cache stored F32 projections. We now round
+# K/V to F16 on cache write. il=0 att_raw improves 1.89e-4 -> 5.03e-5,
+# l_out 5.3e-3 -> 4.2e-3; unit 194724/194724; gate still red at raw j=5.
+# ggml-level operand capture added to the tap build at
+# ggml_compute_forward_flash_attn_ext: synchronous read-only copies of q, k, v,
+# mask, sinks and output with exact ne/nb/type, 217 captures in one request.
+# Golden still 161721 with capture enabled and disabled, so it is passive.
+# The capture whose F16 mask matches our il=0 bias has only 7 valid keys
+# (name node_89), so it belongs to a different visit/layer, not the failing
+# il=0 visit; recomputing attention with 7 keys is WORSE (rel 0.075) than
+# with all 10 (rel 2.8e-4). No arithmetic change from that probe.
