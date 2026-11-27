@@ -947,3 +947,28 @@ rc=1
 # log (all attention projections in CPU_REPACK); vt repack seam exists and is
 # bit-identical; F16 KV cache; flash ULP on identical bytes; warmup vs real
 # graph distinction. Gate exact, red at raw j=5; gate-policy decision owed.
+
+# 2026-11-27 scheduler harness (option a) - validity gate FAILED
+# Built ggml_backend_sched with the CPU backend and CPU_REPACK extra buft,
+# no_alloc context tensors, sched_alloc_graph (ok=1), tensor_set of the
+# captured attn_in row and plain Q8_0 bytes, sched_graph_compute_async
+# (status=0). The harness runs, but on the oracle's own inputs it produces
+# rel 0.71 versus the oracle pre-round Kcur (res0 -0.176 vs oracle -0.133).
+# Plain bytes written after sched allocation do not pass through the
+# repack buffer's load-time transform, so the kernel reads the wrong layout.
+# Attempt to dump the server's already-repacked bytes via
+# llama_internal_get_tensor_map + ggml_backend_tensor_get segfaults (no read
+# path on the repack buffer). Validity gate (harness reproduces oracle Kcur
+# from oracle inputs) is NOT met; no three-way claimed. Instrument hunt ends.
+
+# 2026-11-27 offline proof: QuantRepackMatmul vs ggml repack gemm (FAILED)
+# Harness links the tap build's exported ggml_gemm_q8_0_4x8_q8_0 and the
+# tree's vt::cpu::QuantRepackMatmul. Randomized [4,2304] activations x
+# [16,2304] Q8_0 weights, 100 cases, small and x1000 magnitudes, with the
+# same QuantRepackWeight/BlockQ8_0x4 interleave on both sides.
+# Result: 4656 of 6400 outputs differ bit-for-bit (~50 per case at both
+# scales); e.g. got 3144487.75 vs ggml 3144492.5 at scale 1000 (rel ~1.5e-6).
+# The mismatch is the float scale-multiply order: vt's GemmTileQ8_0 uses
+# vmlaq_f32(acc, int_to_float, b_d*a_d) (fused multiply-add), ggml's gemm
+# accumulates the product separately. This is a shared-seam kernel used by
+# other rows; changing it needs a coordinated change, not a model-local fix.
