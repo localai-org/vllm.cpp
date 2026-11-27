@@ -1,0 +1,340 @@
+$ candidate B hermetic check: ctest -R "^test_ops_quant_repack$" --output-on-failure
+Test project /tmp/build-quant-gemm-fma
+    Start 635: test_ops_quant_repack
+1/1 Test #635: test_ops_quant_repack ............***Failed    1.89 sec
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_ops_quant_repack.cpp:115:
+TEST CASE:  G7 repacked GEMM is byte-identical to the plain quant GEMM
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 4
+          n := 4
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 5
+          n := 4
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 8
+          n := 4
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 128
+          n := 4
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 4
+          n := 8
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 5
+          n := 8
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 8
+          n := 8
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 128
+          n := 8
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 4
+          n := 16
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 5
+          n := 16
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 8
+          n := 16
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 128
+          n := 16
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 4
+          n := 64
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 5
+          n := 64
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 8
+          n := 64
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 128
+          n := 64
+          k := 64
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 4
+          n := 4
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 5
+          n := 4
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 8
+          n := 4
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 128
+          n := 4
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 4
+          n := 8
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 5
+          n := 8
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 8
+          n := 8
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 128
+          n := 8
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 4
+          n := 16
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 5
+          n := 16
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 8
+          n := 16
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 128
+          n := 16
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: m := 4
+          n := 64
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 5
+          n := 64
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 8
+          n := 64
+          k := 128
+
+./tests/vt/test_ops_quant_repack.cpp:162: ERROR: CHECK( std::memcmp(out_ref.data(), out_rp.data(), out_ref.size() * sizeof(float)) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: m := 128
+          n := 64
+          k := 128
+
+===============================================================================
+./tests/vt/test_ops_quant_repack.cpp:189:
+TEST CASE:  G7 repacked GEMM matches plain at real model shapes / dtypes
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: s.m := 128
+          s.n := 3072
+          s.k := 2048
+          static_cast<int>(odt) := 0
+          strided := false
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 128
+          s.n := 3072
+          s.k := 2048
+          static_cast<int>(odt) := 0
+          strided := true
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 128
+          s.n := 3072
+          s.k := 2048
+          static_cast<int>(odt) := 2
+          strided := false
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: s.m := 128
+          s.n := 3072
+          s.k := 2048
+          static_cast<int>(odt) := 2
+          strided := true
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 6144
+          static_cast<int>(odt) := 0
+          strided := false
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 6144
+          static_cast<int>(odt) := 0
+          strided := true
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 6144
+          static_cast<int>(odt) := 2
+          strided := false
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 6144
+          static_cast<int>(odt) := 2
+          strided := true
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 7
+          s.n := 2048
+          s.k := 2048
+          static_cast<int>(odt) := 0
+          strided := false
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 7
+          s.n := 2048
+          s.k := 2048
+          static_cast<int>(odt) := 0
+          strided := true
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 7
+          s.n := 2048
+          s.k := 2048
+          static_cast<int>(odt) := 2
+          strided := true
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 2048
+          static_cast<int>(odt) := 0
+          strided := false
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 2048
+          static_cast<int>(odt) := 0
+          strided := true
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( -1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 2048
+          static_cast<int>(odt) := 2
+          strided := false
+
+./tests/vt/test_ops_quant_repack.cpp:246: ERROR: CHECK( std::memcmp(refbuf, rpbuf, bytes) == 0 ) is NOT correct!
+  values: CHECK( 1 == 0 )
+  logged: s.m := 128
+          s.n := 2048
+          s.k := 2048
+          static_cast<int>(odt) := 2
+          strided := true
+
+===============================================================================
+[doctest] test cases:   5 |   3 passed |  2 failed | 0 skipped
+[doctest] assertions: 305 | 258 passed | 47 failed |
+[doctest] Status: FAILURE!
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =   1.90 sec
+
+The following tests FAILED:
+	635 - test_ops_quant_repack (Failed)
+Errors while running CTest
+exit=8
