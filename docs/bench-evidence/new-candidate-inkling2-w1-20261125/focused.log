@@ -932,3 +932,18 @@ rc=1
 # the earlier 1.4e-3 K/V difference. Per-op table and gate are unchanged
 # (att_raw 5.03e-5, raw j=5 still 151663 vs 161721). The nrc hypothesis is
 # falsified for Q8_0 at this shape; the mechanism needs re-examination.
+
+# 2026-11-27 final instrument attempt: backend-API harness STOPPED
+# Built a harness with ggml_backend_cpu_repack_buffer_type(), a repack buffer,
+# and ggml_backend_tensor_set of the captured plain Q8_0 bytes plus the
+# captured attn_in row. It aborts at ggml-backend.cpp:534
+# GGML_ASSERT(buf != NULL && "tensor buffer not set"): tensors created with
+# ggml_new_tensor_* own context data, so backend init_tensor does not bind
+# them to a buffer. Faithful reproduction needs the scheduler's full
+# buffer/allocation flow (ggml_backend_sched_alloc_graph), beyond this step.
+# Instrument hunt STOPS. Everything else in the chain is verified: inputs and
+# Q8_0 integers match; four-family dot matrix bit-identical; zero nrc prints;
+# repack dispatch q8_0_4x8 read from source and confirmed in the server load
+# log (all attention projections in CPU_REPACK); vt repack seam exists and is
+# bit-identical; F16 KV cache; flash ULP on identical bytes; warmup vs real
+# graph distinction. Gate exact, red at raw j=5; gate-policy decision owed.
