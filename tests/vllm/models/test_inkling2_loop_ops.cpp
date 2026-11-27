@@ -16,6 +16,7 @@
 
 #include "vllm/model_executor/models/inkling2_loop.h"
 #include "vllm/model_executor/models/inkling2_ggml_dots.h"
+#include "vt/quant.h"
 #include "vllm/model_executor/models/inkling2_loop_ops.h"
 #include "vllm/model_executor/models/inkling2_loop_paged.h"
 
@@ -365,4 +366,23 @@ TEST_CASE("inkling2_loop Q5_K/Q8_K dot matches pinned ggml") {
   const float d = vllm::inkling2_dots::DotQ5_KQ8_K(w, qx, 256);
   uint32_t b = 0; std::memcpy(&b, &d, 4);
   CHECK(b == 0xc48dc954U);
+}
+
+TEST_CASE("inkling2_loop Q8_0 mmla nrc=2 dot matches pinned ggml") {
+  // Golden from ggml's aarch64 nrc=2 i8mm mmla vec_dot compiled from the
+  // pinned oracle tap build; same inputs, byte compare. Skips where the
+  // mmla tier is not live.
+  auto fn = vt::cpu::QuantMmlaVecDot(vt::DType::kQ8_0);
+  if (fn == nullptr) return;
+  const uint8_t qa[] = {226, 35, 166, 142, 87, 59, 196, 150, 23, 127, 47, 196, 184, 228, 29, 32, 173, 185, 5, 8, 6, 70, 203, 59, 70, 15, 249, 156, 220, 243, 234, 150, 7, 243, 7, 36, 154, 85, 89, 219, 153, 214, 204, 78, 34, 136, 5, 70, 162, 212, 127, 140, 121, 46, 107, 191, 52, 249, 173, 222, 204, 58, 156, 6, 90, 28, 133, 78, 138, 35, 40, 37, 17, 70, 226, 225, 225, 118, 117, 153, 124, 14, 179, 133, 127, 104, 87, 143, 86, 5, 75, 126, 139, 120, 19, 127, 130, 204, 252, 255, 120, 222, 126, 35, 235, 164, 40, 42, 129, 72, 131, 50, 89, 230, 94, 106, 91, 23, 109, 239, 253, 135, 102, 243, 15, 19, 255, 4, 44, 70, 28, 96, 179, 254, 108, 121};
+  const uint8_t qw[] = {217, 35, 204, 246, 111, 70, 38, 146, 215, 33, 14, 223, 174, 176, 100, 192, 83, 4, 26, 129, 103, 158, 29, 246, 176, 13, 76, 47, 215, 133, 110, 208, 211, 130, 242, 35, 50, 236, 12, 59, 101, 101, 205, 87, 207, 230, 129, 91, 201, 105, 70, 120, 179, 247, 59, 132, 71, 78, 57, 8, 224, 230, 230, 154, 5, 85, 70, 78, 230, 35, 178, 191, 29, 99, 216, 5, 122, 228, 81, 78, 184, 183, 140, 27, 137, 135, 81, 32, 104, 9, 202, 2, 25, 98, 192, 205, 46, 127, 112, 215, 231, 152, 229, 35, 72, 235, 130, 133, 131, 127, 162, 81, 0, 150, 149, 4, 106, 93, 200, 202, 176, 173, 241, 52, 12, 64, 154, 123, 235, 10, 104, 184, 82, 232, 24, 230};
+  float out[32] = {0};
+  fn(64, out, 16, qw, 68, qa, 68, 2);
+  uint32_t b[4] = {0};
+  memcpy(&b[0], &out[0], 4); memcpy(&b[1], &out[1], 4);
+  memcpy(&b[2], &out[16], 4); memcpy(&b[3], &out[17], 4);
+  CHECK(b[0] == 0x408bc960U);
+  CHECK(b[1] == 0x41116bc9U);
+  CHECK(b[2] == 0x41a499fdU);
+  CHECK(b[3] == 0xbfdee314U);
 }

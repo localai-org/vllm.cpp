@@ -60,6 +60,19 @@ OUT (owed): the Tenstorrent arm (W2), batched decode, the `is_varloop` serving o
 - **Forward-local state.** The block bank, the prelude state and the pass messages live in the forward call. The only per-request state is the slot caches.
 - **Prompt entry.** The gate feeds token ids, not text: `engine().generate(prompt_ids, …)` with a `std::vector<int32_t>`, as `tests/parity/test_olala_paged_engine.cpp:93` does.
 
+### Amendment 2026-11-27 — nrc>=2 i8mm mmla Q8_0 projection path (developer-approved)
+
+The developer approved option (a) on 2026-11-27: add ggml's aarch64
+`nrc == 2` i8mm `mmla` Q8_0 `vec_dot` to the inkling2_loop CPU projection path,
+inside this row. The oracle's multi-token graphs dispatch that kernel; our
+engine prefills batched (T>=2), so exact token parity requires the same kernel
+to be selected for batched projections. The kernel is selected by shape exactly
+as ggml selects it: `nrc >= 2` uses the mmla path, `nrc == 1` keeps the
+already-proven generic dot so single-token decode stays bit-identical. No
+environment switch: ggml selects by shape, so do we. aarch64-only for now;
+other architectures select the generic path and are owed. The mmla tier is
+also the faster kernel for batched prefill, a performance win beyond parity.
+
 ### Amendment 2026-11-25 — runner-constrained packed cache layout
 
 The Architecture map above fixes **48 slot-indexed caches** (24 physical layers
