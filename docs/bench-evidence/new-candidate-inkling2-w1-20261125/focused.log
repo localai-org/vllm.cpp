@@ -972,3 +972,27 @@ rc=1
 # vmlaq_f32(acc, int_to_float, b_d*a_d) (fused multiply-add), ggml's gemm
 # accumulates the product separately. This is a shared-seam kernel used by
 # other rows; changing it needs a coordinated change, not a model-local fix.
+
+# 2026-11-27 final GEMM capture attempt: replay validity gate FAILED
+# Passive capture at ggml's repack GEMM dispatch (--no-warmup, single thread,
+# golden 161721 enabled) produced n=2304, nr=4, nc=1024, bs=1024, with the
+# repacked weight, activation groups and dst. Direct replay of
+# ggml_gemm_q8_0_4x8_q8_0 from the tap build on the captured bytes gives rel
+# 1.00004 vs the captured dst (first 0.003032 vs 10.052113); swapping vx/vy
+# segfaults. Moving the capture after the kernel call did not change it. No
+# KV-cache dump API exists in this build (grep of llama.h/src). Per-position
+# oracle K/V remains unobtainable; instrument hunt ENDS, finding goes up.
+
+# 2026-11-27 cache-write tap (a2) - VERDICT: F16 ROUNDING EXONERATED
+# Patched the tap build at llama-graph.cpp:3789 to tap k_cur (the pre-rounding
+# f32 K written into the KV cache) for il=0. --no-warmup, single thread,
+# golden 161721 with taps enabled AND disabled (non-perturbation proven).
+# Per-position f32 Kcur comparison (content-aligned rows):
+#   pos0 rel 6.0e-08, pos1 1.25e-04, pos2 5.2e-05, pos3 1.45e-04,
+#   pos4 2.62e-04, pos5 9.9e-05, pos6 3.8e-05, pos7 2.0e-05,
+#   pos8 9.1e-08, pos9 7.9e-08.
+# So the f32 K BEFORE the F16 cache write already differs at positions 1..7;
+# the F16 rounding path is not the source. Positions 0,8,9 (from the oracle's
+# 2- and 4-token graphs) match at ULP; the differing ones are mostly from the
+# 6-token graph. The divergence is in the batched K projection's arithmetic
+# for those graph shapes, upstream of the cache write. No repo code changed.
