@@ -892,3 +892,20 @@ rc=1
 # (name node_89), so it belongs to a different visit/layer, not the failing
 # il=0 visit; recomputing attention with 7 keys is WORSE (rel 0.075) than
 # with all 10 (rel 2.8e-4). No arithmetic change from that probe.
+
+# 2026-11-27 mechanism determination at shared position 2
+# Oracle computed pos2 in its 6-token graph; our engine processes one token.
+# (a) attn_in rows match ULP: rel 2.09e-08 at pos2 (4.6e-08..7.9e-08 at
+#     pos3..5). Not residual-stream wiring.
+# (b) Q8_0 quantization of both rows: 0 differing bytes of 2448. Not
+#     batch-shape-dependent quantization.
+# (c) Therefore the ~1.4e-3 K/V difference is the DOT accumulation path:
+#     oracle's 6-token graph selects ggml's nrc=2 i8mm mmla vec_dot, ours
+#     uses the nrc=1 generic dot. Both are bit-exact to their own ggml
+#     references; different kernels by batch shape. Developer finding:
+#     exact parity needs our prefill chunking to match the oracle server's
+#     graph boundaries (1,2,6,4 for a 10-token prompt with -b/-ub 16).
+#     Gate-config question, not a tolerance change; a distributional gate
+#     would need explicit developer ratification.
+# Explains the residue chain: att_raw 5e-5 -> wo 7.8e-4 -> moe 5.4e-3 ->
+# l_out 4.2e-3 -> token flip at j=5.
