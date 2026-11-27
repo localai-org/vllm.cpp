@@ -1,0 +1,6 @@
+$ /tmp/opencode/quant_generic_probe
+i=0 vt=-2.35356 ggml=-2.35356
+i=1 vt=-4.13008 ggml=-4.13009
+i=3 vt=18.8263 ggml=18.8263
+generic mismatches=56 of 64
+exit=0

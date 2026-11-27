@@ -1,0 +1,9 @@
+$ ctest --test-dir /tmp/build-quant-gemm-fma -R "^test_quant_gemm_q80_bits$" --output-on-failure
+Test project /tmp/build-quant-gemm-fma
+    Start 636: test_quant_gemm_q80_bits
+1/1 Test #636: test_quant_gemm_q80_bits .........   Passed    0.07 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.08 sec
+exit=0

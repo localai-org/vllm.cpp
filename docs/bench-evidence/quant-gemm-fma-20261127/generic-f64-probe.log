@@ -1,0 +1,6 @@
+$ /tmp/opencode/quant_generic_probe (fixed stride)
+vt generic vs ggml generic max_abs=1.71661e-05 (vt[0]=-2.35356 ggml[0]=-2.35356)
+ggml generic vs scalar f64 ref max_abs=1.71661e-05
+generic vs scalar-order f64 reference: max_abs=7.62939e-06 bar=1e-5
+verdict=PASS
+exit=0
