@@ -20,6 +20,9 @@ void Inkling2RmsNorm(float* out, const float* x, const float* w, int64_t rows,
 // ROWS across threads (VLLM_CPP_CPU_THREADS, capped at 32), so the result is
 // bit-identical to the serial loop.
 void Inkling2MatVec(float* out, const Inkling2LoopTensor& w, const float* x);
+// Shape-selected aarch64 nrc=2 i8mm mmla Q8_0 projection (fall back to
+// Inkling2MatVec where the tier or the Q8_0 encoding is unavailable).
+void Inkling2MatVecMmla(float* out, const Inkling2LoopTensor& w, const float* x);
 
 // llama.cpp inkling2.cpp:176-205 (mix_stack + mix). Sources are the completed
 /// block states, last first, then `last` (the current partial block). Each

@@ -325,6 +325,13 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       const std::vector<float> inp_sa = cur;
       const bool dump = tt == T - 1 &&
                         std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
+      // ggml selects its vec_dot by nrc: batched prefill (T>=2) uses the
+      // aarch64 i8mm mmla tier, single-token decode keeps the generic dot.
+      const bool batched_proj = T >= 2;
+      const auto proj = [&](float* o, const Inkling2LoopTensor& w, const float* x) {
+        if (batched_proj) Inkling2MatVecMmla(o, w, x);
+        else Inkling2MatVec(o, w, x);
+      };
 
       // ── AttnRes mix + optional gated cross-pass controller (inkling2.cpp:313-340)
       std::vector<float> in0 = cur, in1 = cur, in2 = cur;
@@ -375,17 +382,17 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       std::vector<float> k(static_cast<size_t>(kvheads * dh));
       std::vector<float> v(static_cast<size_t>(kvheads * dh));
       std::vector<float> r(static_cast<size_t>(p.n_rel * heads));
-      Inkling2MatVec(q.data(), b.wq, in0.data());
-      Inkling2MatVec(k.data(), b.wk, in1.data());
-      Inkling2MatVec(v.data(), b.wv, in2.data());
-      Inkling2MatVec(r.data(), b.rel, in0.data());
+      proj(q.data(), b.wq, in0.data());
+      proj(k.data(), b.wk, in1.data());
+      proj(v.data(), b.wv, in2.data());
+      proj(r.data(), b.rel, in0.data());
       std::vector<float> dyn(static_cast<size_t>(conv * kvheads));
       if (!swa) {
         if (dump && ip == 5) TapWrite("k_proj", ip, k);
-        Inkling2MatVec(dyn.data(), b.k_conv_proj, in1.data());
+        proj(dyn.data(), b.k_conv_proj, in1.data());
         if (dump && ip == 5) TapWrite("dyn_k", ip, dyn);
         conv_step(gst, packed,0, k, b.k_conv, dyn.data(), kvheads * dh, kvheads, k);
-        Inkling2MatVec(dyn.data(), b.v_conv_proj, in2.data());
+        proj(dyn.data(), b.v_conv_proj, in2.data());
         conv_step(gst, packed,kv_dim, v, b.v_conv, dyn.data(), kvheads * dh, kvheads, v);
       } else {
         conv_step(gst, packed,0, k, b.k_conv, nullptr, kvheads * dh, kvheads, k);
@@ -430,7 +437,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       // Per-head sink logits are a projection of the (mixed, controlled,
       // normalized) attention input, not a stored weight (inkling2.cpp:371).
       std::vector<float> sinks(static_cast<size_t>(heads));
-      Inkling2MatVec(sinks.data(), b.sink_proj, in0.data());
+      proj(sinks.data(), b.sink_proj, in0.data());
       const int64_t extent = swa ? p.n_swa : p.n_extent;
       std::vector<const float*> keys, vals;
       for (int64_t j = 0; j <= pos; ++j) {

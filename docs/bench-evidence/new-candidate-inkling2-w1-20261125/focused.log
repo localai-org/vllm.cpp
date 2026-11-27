@@ -921,3 +921,14 @@ rc=1
 # Wiring remains: our paged forward calls the projection MatVec one token at a
 # time, so it cannot yet supply two activation rows to the mmla kernel;
 # batched projection is a structural change. Gate still red at raw j=5.
+
+# 2026-11-27 batched projection wiring result (mmla wave)
+# Paged forward now selects Inkling2MatVecMmla for T>=2 prefill projections
+# (q/k/v/r/dyn/sinks) and keeps the generic dot for T==1 decode. The mmla
+# kernel is called with duplicated weight/activation rows, nrc=2, which gives
+# the same per-row result as a real 2-row batch.
+# Direct check: for the Q8_0 projection shape (k=2304) generic DotQ8_0 and the
+# mmla tier agree BIT-FOR-BIT (diff 0), so kernel selection does not explain
+# the earlier 1.4e-3 K/V difference. Per-op table and gate are unchanged
+# (att_raw 5.03e-5, raw j=5 still 151663 vs 161721). The nrc hypothesis is
+# falsified for Q8_0 at this shape; the mechanism needs re-examination.
