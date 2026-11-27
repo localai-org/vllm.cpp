@@ -1,0 +1,40 @@
+$ ctest --test-dir /tmp/build-quant-gemm-fma -R "^(test_quant_gemm_q80_bits|test_ops_quant_repack|test_kolibri11_u2)$" --output-on-failure
+# spec names test_kolibri11_indexer; this tree has no such target, nearest available Kolibri gate is test_kolibri11_u2
+Test project /tmp/build-quant-gemm-fma
+    Start  42: test_kolibri11_u2
+1/3 Test  #42: test_kolibri11_u2 ................   Passed    0.12 sec
+    Start 635: test_ops_quant_repack
+2/3 Test #635: test_ops_quant_repack ............   Passed    1.89 sec
+    Start 636: test_quant_gemm_q80_bits
+3/3 Test #636: test_quant_gemm_q80_bits .........***Failed    0.08 sec
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:50:
+TEST CASE:  Q8_0 repacked gemm is bit-identical to ggml's gemm
+
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:124: MESSAGE: case 0 output 0: vt=-7.76663e+06 ggml=-7.76663e+06
+
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:124: MESSAGE: case 0 output 2: vt=-2.13761e+07 ggml=-2.13761e+07
+
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:124: MESSAGE: case 0 output 3: vt=-1.42816e+07 ggml=-1.42816e+07
+
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:132: MESSAGE: mismatches=4775 of 6400 golden=0x2297b6b80999049e
+
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:135: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 4775 == 0 )
+
+===============================================================================
+[doctest] test cases: 1 | 0 passed | 1 failed | 0 skipped
+[doctest] assertions: 2 | 1 passed | 1 failed |
+[doctest] Status: FAILURE!
+
+
+67% tests passed, 1 tests failed out of 3
+
+Total Test time (real) =   2.11 sec
+
+The following tests FAILED:
+	636 - test_quant_gemm_q80_bits (Failed)
+Errors while running CTest
+exit=8

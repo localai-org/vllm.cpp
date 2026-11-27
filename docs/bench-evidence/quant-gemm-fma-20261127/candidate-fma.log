@@ -1,0 +1,29 @@
+$ candidate B: vfmaq_f32 (fused, matching pinned ggml)
+Test project /tmp/build-quant-gemm-fma
+    Start 636: test_quant_gemm_q80_bits
+1/1 Test #636: test_quant_gemm_q80_bits .........***Failed    0.07 sec
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:49:
+TEST CASE:  Q8_0 repacked gemm is bit-identical to ggml's gemm
+
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:129: MESSAGE: mismatches=0 of 6400 golden=0x{?}2492661820324119710
+
+./tests/vllm/models/test_quant_gemm_q80_bits.cpp:133: ERROR: CHECK( golden == 0x8bd6e2f4a1c93d65ULL ) is NOT correct!
+  values: CHECK( 2492661820324119710 == 10076490756602281317 )
+
+===============================================================================
+[doctest] test cases: 1 | 0 passed | 1 failed | 0 skipped
+[doctest] assertions: 2 | 1 passed | 1 failed |
+[doctest] Status: FAILURE!
+
+
+0% tests passed, 1 tests failed out of 1
+
+Total Test time (real) =   0.08 sec
+
+The following tests FAILED:
+	636 - test_quant_gemm_q80_bits (Failed)
+Errors while running CTest
+exit=8
