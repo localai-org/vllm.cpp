@@ -996,3 +996,22 @@ rc=1
 # 2- and 4-token graphs) match at ULP; the differing ones are mostly from the
 # 6-token graph. The divergence is in the batched K projection's arithmetic
 # for those graph shapes, upstream of the cache write. No repo code changed.
+
+# 2026-11-27 write-time patch extension: per-position preconv/postconv table
+# Added kproj (matmul output) and kpostconv (conv output) taps at il=0 in the
+# scratch tap build, next to the proven kcur_write site. --no-warmup,
+# single-thread, golden 161721 with taps enabled and disabled.
+# rel errors, ours vs oracle, per position:
+#   pos0 pre 9.1e-08 post 9.2e-08 MATCH
+#   pos1 pre 2.0e-04 post 1.6e-04 PROJECTION
+#   pos2 pre 9.0e-08 post 7.8e-05 CONV
+#   pos3 pre 2.1e-04 post 1.8e-04 PROJECTION
+#   pos4 pre 4.1e-04 post 3.6e-04 PROJECTION
+#   pos5 pre 9.2e-08 post 1.2e-04 CONV
+#   pos6 pre 7.9e-08 post 5.1e-05 CONV
+#   pos7 pre 7.4e-08 post 2.2e-05 CONV
+#   pos8 pre 8.9e-08 post 9.8e-08 MATCH
+#   pos9 pre 7.9e-08 post 9.1e-08 MATCH
+# attn_in matches ULP at all ten positions, so preconv differences at 1,3,4
+# are shape/pairing-dependent matmul accumulation; postconv-only differences
+# at 2,5,6,7 are the short-conv state hand-off. Two op classes, not one.
