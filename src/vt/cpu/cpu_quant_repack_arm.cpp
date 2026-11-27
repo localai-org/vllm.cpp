@@ -7,27 +7,13 @@
 // selected for q8_0 on NEON + i8mm by `ggml_repack_get_optimal_repack_type`
 // (repack.cpp:4683 -> q8_0_4x8_q8_0 == tensor_traits<block_q8_0, 8, 4>).
 //
-// QUANT-GGUF-CIQ-GEMM (q4k/q6k repack seam) adds the K-quant twins, ported
-// verbatim from the pinned oracle tap 5f4d22289 (arch/arm/repack.cpp):
-//   ggml_gemv_q4_K_8x8_q8_K  :781   (NEON + dotprod, rows <= 3)
-//   ggml_gemv_q6_K_8x8_q8_K  :1570  (NEON + dotprod, rows <= 3)
-//   ggml_gemm_q4_K_8x8_q8_K  :4015  (NEON + i8mm 4-row arm, rows > 3)
-//   ggml_gemm_q6_K_8x8_q8_K  :4984  (NEON + i8mm 4-row arm, rows > 3)
-// plus the activation quantizers quantize_row_q8_K_ref (QuantizeRowQ8KFused,
-// cpu_quant_act.cpp) and ggml_quantize_mat_q8_K_4x8 (QuantizeRowQ8K4x8Fused).
-// The SVE arms of the upstream gemms are NOT transcribed: this host (and every
-// host the i8mm predicate serves here) exposes no SVE, so the oracle binary
-// dispatches the NEON arms; the tap-build comparator proved the NEON gemv
-// byte-identical to the oracle's live outputs (kolibri11-u3, 2026-11-29).
-//
-// DEVIATION for the Q8_0 arm (recorded). Upstream folds the per-block scale with
-// the FUSED `vfmaq_f32`; this port uses the NON-FUSED `vmlaq_f32` in the SAME
-// block order, so — combined with the global -ffp-contract=off — the float
-// accumulation is the exact `scale = d_w*d_a; acc = cvt(int)*scale + acc`
-// sequence the tier-0 / G6 mmla kernels use (cpu_quant_dot_arm.cpp). The integer
-// mmla/dot sums are exact regardless of grouping, and the interleave carries the
-// quant values verbatim, so the repacked GEMM is byte-for-byte equal to
-// `kMatmulBTQuant`'s non-repacked output (memcmp round-trip test).
+// BIT-IDENTITY WITH THE ORACLE (ISSUE-LOCAL-01M8EVYQFB7561HSRHS4DF2KGJ).
+// ggml's NEON+i8mm gemm folds the per-block scale with the FUSED `vfmaq_f32`
+// (ggml/src/ggml-cpu/arch/arm/repack.cpp:5780); this port mirrors it in the SAME
+// block order so the repacked tier is byte-identical to ggml's own tier. The
+// portable/generic dot path keeps its NON-FUSED `vmlaq_f32`; ggml's generic tier
+// is a different scalar accumulation, so cross-tier byte identity is NOT an
+// invariant here — the hermetic gate holds each tier to its own counterpart.
 //
 // DEVIATION POLICY for the Q4_K/Q6_K arms (recorded, the W1 transcription
 // policy). The bit-identity target here IS the oracle kernel — a different fp
@@ -129,10 +115,10 @@ void GemmTileQ8_0(float* s, int64_t bs, const BlockQ8_0x4* wgroups,
         float32x4_t a_d = vcvt_f32_f16(vld1_f16((const __fp16*)a_ptr->d));
         float32x4_t b_d = vcvt_f32_f16(vld1_f16((const __fp16*)b_ptr->d));
 
-        acc_f32[0] = vmlaq_f32(acc_f32[0], vcvtq_f32_s32(row0), vmulq_laneq_f32(b_d, a_d, 0));
-        acc_f32[1] = vmlaq_f32(acc_f32[1], vcvtq_f32_s32(row1), vmulq_laneq_f32(b_d, a_d, 1));
-        acc_f32[2] = vmlaq_f32(acc_f32[2], vcvtq_f32_s32(row2), vmulq_laneq_f32(b_d, a_d, 2));
-        acc_f32[3] = vmlaq_f32(acc_f32[3], vcvtq_f32_s32(row3), vmulq_laneq_f32(b_d, a_d, 3));
+        acc_f32[0] = vfmaq_f32(acc_f32[0], vcvtq_f32_s32(row0), vmulq_laneq_f32(b_d, a_d, 0));
+        acc_f32[1] = vfmaq_f32(acc_f32[1], vcvtq_f32_s32(row1), vmulq_laneq_f32(b_d, a_d, 1));
+        acc_f32[2] = vfmaq_f32(acc_f32[2], vcvtq_f32_s32(row2), vmulq_laneq_f32(b_d, a_d, 2));
+        acc_f32[3] = vfmaq_f32(acc_f32[3], vcvtq_f32_s32(row3), vmulq_laneq_f32(b_d, a_d, 3));
 
         a_ptr++;
         b_ptr++;

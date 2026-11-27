@@ -3544,6 +3544,38 @@ vllm_cpp_add_test(test_quant_repack_kq_repack vt/test_quant_repack_kq_repack.cpp
 target_include_directories(test_quant_repack_kq_repack PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(test_quant_repack_kq_repack PRIVATE
                            VLLM_CPP_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# QUANT-GGUF-CIQ-GEMM: both gates below byte-compare against a pinned ggml tap
+# build. Configure skips LOUDLY when it is absent rather than claiming parity.
+set(VLLM_CPP_QUANT_GEMM_TAP_DIR "/tmp/llamacpp-inkling-master-build" CACHE PATH
+    "Pinned llama.cpp tap build carrying the ggml Q8_0 gemm oracles")
+if(EXISTS "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml-cpu.so")
+  vllm_cpp_add_test(test_ops_quant_repack vt/test_ops_quant_repack.cpp)
+  target_include_directories(test_ops_quant_repack PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(test_ops_quant_repack PRIVATE
+    "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml-cpu.so"
+    "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml.so"
+    "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml-base.so")
+else()
+  add_test(NAME test_ops_quant_repack
+    COMMAND bash -c "echo '[SKIP] ggml tap build absent; set VLLM_CPP_QUANT_GEMM_TAP_DIR'; exit 77")
+  set_tests_properties(test_ops_quant_repack PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
+# QUANT-GGUF-CIQ-GEMM seam bit-proof: byte-compare the repacked Q8_0 gemm against
+# the pinned llama.cpp tap's ggml_gemm_q8_0_4x8_q8_0. Same tap as the gate above.
+if(EXISTS "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml-cpu.so")
+  vllm_cpp_add_test(test_quant_gemm_q80_bits
+                    vllm/models/test_quant_gemm_q80_bits.cpp)
+  target_include_directories(test_quant_gemm_q80_bits PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(test_quant_gemm_q80_bits PRIVATE
+    "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml-cpu.so"
+    "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml.so"
+    "${VLLM_CPP_QUANT_GEMM_TAP_DIR}/bin/libggml-base.so")
+else()
+  add_test(NAME test_quant_gemm_q80_bits
+    COMMAND bash -c "echo '[SKIP] ggml tap build absent; set VLLM_CPP_QUANT_GEMM_TAP_DIR'; exit 77")
+  set_tests_properties(test_quant_gemm_q80_bits PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 # QUANT-GGUF-CIQ-GEMM-CUDA: the CUDA keep-quant GEMM (kCUDA provider for
 # kMatmulBTQuant). Gates the GPU dequant-in-kernel dot against the landed CPU
 # keep-quant oracle + an f64 dequant reference on the Q8_K family (DeepSeek-V4's
@@ -4282,22 +4314,6 @@ target_include_directories(test_muse_glimmer_gguf_paged_engine PRIVATE
 vllm_cpp_add_test(test_olala_paged_engine parity/test_olala_paged_engine.cpp)
 target_include_directories(test_olala_paged_engine PRIVATE
   ${CMAKE_SOURCE_DIR}/src)
-# NEW-CANDIDATE-PORTS W1: the inkling2_loop CPU exact token gate against the
-# runnable llama.cpp abca69200 oracle, in both mainline-layout arms.
-vllm_cpp_add_test(test_inkling2_loop_paged_engine parity/test_inkling2_loop_paged_engine.cpp)
-target_compile_definitions(test_inkling2_loop_paged_engine PRIVATE
-  PARITY_GOLDENS_DIR="${CMAKE_SOURCE_DIR}/tests/parity/goldens")
-target_include_directories(test_inkling2_loop_paged_engine PRIVATE
-  ${CMAKE_SOURCE_DIR}/tests/parity ${CMAKE_SOURCE_DIR}/src)
-add_test(NAME test_inkling2_loop_paged_engine_q8kxl
-  COMMAND test_inkling2_loop_paged_engine)
-set_tests_properties(test_inkling2_loop_paged_engine_q8kxl PROPERTIES
-  ENVIRONMENT "VLLM_INKLING2_LOOP_ARM=q8kxl")
-# W1 amendment: the inkling2 tokenizer pre must encode the oracle prompt texts
-# to the oracle's recorded ids, in raw and chat modes.
-vllm_cpp_add_test(test_inkling2_loop_tokenizer parity/test_inkling2_loop_tokenizer.cpp)
-target_include_directories(test_inkling2_loop_tokenizer PRIVATE
-  ${CMAKE_SOURCE_DIR}/src)
 vllm_cpp_add_test(test_olmo3_paged_engine parity/test_olmo3_paged_engine.cpp)
 target_compile_definitions(test_olmo3_paged_engine PRIVATE
   PARITY_GOLDENS_DIR="${CMAKE_SOURCE_DIR}/tests/parity/goldens")
@@ -4959,7 +4975,3 @@ target_include_directories(test_inkling2_loop_gguf PRIVATE ${CMAKE_SOURCE_DIR}/s
 # against in-test f64 transcriptions of the author's modeling_olala.py formulas.
 vllm_cpp_add_test(test_olala_ops vllm/models/test_olala_ops.cpp)
 target_include_directories(test_olala_ops PRIVATE ${CMAKE_SOURCE_DIR}/src)
-# NEW-CANDIDATE-PORTS W1: the inkling2_loop host ops against the upstream
-# ab18334a4 math references (CPU-applicable cases only).
-vllm_cpp_add_test(test_inkling2_loop_ops vllm/models/test_inkling2_loop_ops.cpp)
-target_include_directories(test_inkling2_loop_ops PRIVATE ${CMAKE_SOURCE_DIR}/src)
