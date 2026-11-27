@@ -909,3 +909,15 @@ rc=1
 #     would need explicit developer ratification.
 # Explains the residue chain: att_raw 5e-5 -> wo 7.8e-4 -> moe 5.4e-3 ->
 # l_out 4.2e-3 -> token flip at j=5.
+
+# 2026-11-27 nrc=2 i8mm mmla Q8_0 bit-proof (developer-approved wave)
+# Reused the tree's vt::cpu::QuantMmlaVecDot(kQ8_0) kernel (the sibling lane's
+# ggml-transcribed mmla tier) rather than duplicating the transcription.
+# Bit-proof harness linked to the pinned oracle tap build's ggml vec_dot with
+# nrc=2: 3000 randomized batched cases (k=32..1024, large/tiny scales, block
+# boundaries), 0 mismatches byte-for-byte. Golden output bits pinned in the
+# unit test (194728/194728 assertions). Kernel selects by shape: nrc>=2 uses
+# mmla, nrc==1 keeps the proven generic dot; no env switch.
+# Wiring remains: our paged forward calls the projection MatVec one token at a
+# time, so it cannot yet supply two activation rows to the mmla kernel;
+# batched projection is a structural change. Gate still red at raw j=5.
