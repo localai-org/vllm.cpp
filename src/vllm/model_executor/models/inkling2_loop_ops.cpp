@@ -2,6 +2,7 @@
 // NEW-CANDIDATE-PORTS W1. See inkling2_loop_ops.h for the oracle line anchors.
 #include "vllm/model_executor/models/inkling2_loop_ops.h"
 #include "vllm/model_executor/models/inkling2_ggml_dots.h"
+#include "vt/quant.h"
 
 #include <algorithm>
 #include <atomic>
@@ -149,6 +150,31 @@ void Inkling2MatVec(float* out, const Inkling2LoopTensor& w, const float* x) {
   RowPool::Get().Run(rows, [out, p, cols, x](int64_t a, int64_t b) {
     for (int64_t j = a; j < b; ++j) out[j] = Dot(p + j * cols, x, cols);
   });
+}
+
+void Inkling2MatVecMmla(float* out, const Inkling2LoopTensor& w, const float* x) {
+  auto fn = vt::cpu::QuantMmlaVecDot(vt::DType::kQ8_0);
+  if (fn == nullptr || w.ggml_type != 8 || w.q8_raw.empty()) {
+    Inkling2MatVec(out, w, x);
+    return;
+  }
+  const int64_t rows = w.shape[0];
+  const int64_t cols = w.shape[1];
+  const size_t row_bytes = static_cast<size_t>(cols / inkling2_dots::kQ8_0Group *
+                                               inkling2_dots::kQ8_0BlockBytes);
+  std::vector<uint8_t> qx(2 * row_bytes);
+  inkling2_dots::QuantizeRowQ8_0(x, cols, qx.data());
+  std::memcpy(qx.data() + row_bytes, qx.data(), row_bytes);
+  std::vector<uint8_t> wpair(2 * row_bytes);
+  float s[32] = {0.0F};
+  for (int64_t j = 0; j < rows; ++j) {
+    const uint8_t* src = w.q8_raw.data() + static_cast<size_t>(j) * row_bytes;
+    std::memcpy(wpair.data(), src, row_bytes);
+    std::memcpy(wpair.data() + row_bytes, src, row_bytes);
+    fn(static_cast<int>(cols), s, 16, wpair.data(), row_bytes, qx.data(),
+       row_bytes, 2);
+    out[j] = s[0];
+  }
 }
 
 void Inkling2RmsNorm(float* out, const float* x, const float* w, int64_t rows,
