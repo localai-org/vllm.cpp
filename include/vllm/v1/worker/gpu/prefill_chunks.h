@@ -136,8 +136,18 @@ inline CommonAttentionMetadata SliceCommonAttentionMetadata(
   chunk.max_seq_len = cam.max_seq_len;
   chunk.block_table_tensor = cam.block_table_tensor;
   chunk.block_table_num_cols = cam.block_table_num_cols;
-  chunk.slot_mapping.assign(cam.slot_mapping.begin() + begin,
-                            cam.slot_mapping.begin() + end);
+  // HYBRID NO-FULL-ATTN-GROUP SHAPE (consumer crash, inkling2_loop): when the
+  // model's target attention group is not kFullAttention/kMlaAttention
+  // (inkling2_loop publishes its packed KV group as a SlidingWindowSpec), the
+  // runner's full_attn_group_id_ stays the -1 sentinel and
+  // MakeCommonAttentionMetadata leaves the step's slot_mapping EMPTY — and the
+  // whole-step path passes that empty vector through untouched. Mirror it: an
+  // empty step-level slot_mapping rides through empty. Slicing
+  // `begin() + begin` on the empty vector was the SIGSEGV.
+  if (!cam.slot_mapping.empty()) {
+    chunk.slot_mapping.assign(cam.slot_mapping.begin() + begin,
+                              cam.slot_mapping.begin() + end);
+  }
   chunk.causal = cam.causal;
   chunk.uniform_spec_query_len = 0;
   return chunk;
