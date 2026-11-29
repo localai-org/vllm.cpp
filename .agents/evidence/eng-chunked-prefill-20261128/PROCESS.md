@@ -184,3 +184,47 @@ UNAMBIGUOUS in source — no NEEDS_DECISION. Transcribed from
   3 deletions(-)").
 - Committed as `1f4069521` on `row/ENG-CHUNKED-PREFILL` (base spec commit
   `3a27457bf`). No push.
+
+## 2026-11-29 (repair round) — F1 + F2 review findings repaired, commit 77472837c
+
+- F1 (reachability, critical): added
+  `TEST_CASE("ENG-CHUNKED-PREFILL: execute_model runs ONE forward PER CHUNK")`
+  in `tests/vllm/v1/worker/test_runner.cpp` (tail). It enters through the
+  PRODUCTION entry point `GPUModelRunner::execute_model` on CPU with a
+  counting synthetic model (`ChunkCountingModel` + `ModelFactory` whose
+  forward records call count and each call's token-row width; fixture
+  pattern from `test_device_token_ids_refusal.cpp`; the runner ctor routes
+  through `ModelRegistry::Prepare`, so the fixture also registers a no-op
+  prepare). 10-token single-request prefill, `max_num_batched_tokens=16`:
+  knob 0 → exactly 1 forward of 10 rows; `set_prefill_ubatch(16)` → exactly
+  2 forwards, (6, 4) in order. This supersedes the earlier caveat that T2/T3
+  were never exercised through full runner execution — the forward loop now
+  is.
+- F1 mutation-RED (verbatim): with the PlanPrefillChunks call site neutered
+  at `src/vllm/v1/worker/gpu/runner.cpp:3302` (plan forced empty, exactly the
+  reviewer's mutation), the focused case REDs:
+  `ERROR: CHECK( g_chunk_forward_calls == 2 ) is NOT correct! values: CHECK( 1 == 2 )`
+  and `FATAL ERROR: REQUIRE( g_chunk_forward_token_counts.size() == 2 ) ... (1 == 2)`
+  (doctest, `Status: FAILURE!`, 1 failed / 1). After restoring runner.cpp the
+  case is GREEN (9/9 assertions, `Status: SUCCESS!`).
+- F2 (T1 blind spot): two new subcases in
+  `tests/vllm/v1/worker/test_prefill_chunks.cpp` with n_batch >= n_ubatch + 4:
+  (T=12, b=16, ub=4) → {4, 4, 4} and (T=13, b=16, ub=8) → {1, 8, 4}; plus
+  (T=17, b=16, ub=32) → {1, 12, 4} pinning the min(n_batch, 4+n_ubatch) half.
+  NOTE: the finding's example value {8, 4} for (12,16,4) is wrong under the
+  pinned rule — offsets are iterated in {4 + n_ubatch, 4} order, first match
+  breaks (server-context.cpp:4480-4490 @ abca69200), so {4, 4, 4} is correct
+  and equally distinctive against the reviewer's {n_ubatch, 4} mutation.
+- F2 mutation-RED: applying the reviewer's offset mutation
+  (`{n_ubatch, 4}` in `include/vllm/v1/worker/gpu/prefill_chunks.h:66`),
+  the new cases RED (`PrefillCheckpointChunks(12, 16, 4, true)` != {4, 4, 4}
+  and `(13, 16, 8, true)` != {1, 8, 4} — 1 failed / 5 cases); the min() case
+  stays green under that mutation by design (it pins the min() half, not the
+  order). Header restored byte-for-byte; GREEN (5/5 cases, 1277/1277).
+- Focused set green after restore: test_prefill_chunks, test_runner (full
+  binary, 42 cases 1927 assertions), test_prepare_inputs — all
+  `Status: SUCCESS!`.
+- Preflight `--staged` (PATH=/usr/share/pwsh-7.6): exit 0 after 1582 s.
+- Committed as `77472837c` on `row/ENG-CHUNKED-PREFILL`
+  (`test(ENG-CHUNKED-PREFILL): reach the production chunk-forward loop and
+  pin the 4+ub offset order`). No push.
