@@ -1,0 +1,52 @@
+kv-source stage proof + fix, 2026-11-29
+
+== Stage probe (VT_KOLIBRI11_U3_PROBE, raw probe fwd, pre-fix) ==
+Signature: kept (mask valid cells) healthy 1..nkv on every indexed layer;
+v0 (V cell read at pos 0 via the block table) EXACTLY 0 and asum=0 on EXACTLY
+the kv_source_map consumers {9->4,14->4,34->29,39->29,44->29,49->4}:
+probe	d0	L4	nkv=5	pos=0	kept=1	v0=-0.0175781	qsum=38847	asum=764.597
+probe	d0	L9	nkv=5	pos=0	kept=-1	v0=0	qsum=33878.1	asum=0
+probe	d0	L14	nkv=5	pos=0	kept=1	v0=0	qsum=35322.8	asum=0
+probe	d0	L19	nkv=5	pos=0	kept=1	v0=-0.105469	qsum=22420.7	asum=2317.64
+probe	d0	L29	nkv=5	pos=0	kept=1	v0=0.00683594	qsum=15745.4	asum=2180.1
+probe	d0	L34	nkv=5	pos=0	kept=-1	v0=0	qsum=14754	asum=0
+probe	d0	L44	nkv=5	pos=0	kept=-1	v0=0	qsum=13752.5	asum=0
+probe	d0	L49	nkv=5	pos=0	kept=-1	v0=0	qsum=36277.8	asum=0
+
+Verdict: NOT a mask/top_k defect. The oracle's build_attn_sparse reads the
+DONOR layer's cache cells; our forward resolved kv_ptr by the consumer's own
+name/index while the legacy engine allocates one paged buffer per LAYER, so
+consumers read their own never-written (zeroed) buffer. Mask formula lines
+(kolibri1_sparse.h:165-179, forward:1002) verified healthy; pinned GGUF
+kolibri1.attention.kv_source_map is the layer predicate, not layer_types:
+the zero set = {l : kv_source_map[l] != l} (all six, incl. L49 which the
+earlier table listed as ordinary accumulation — it was 1.000 too).
+
+== RED/GREEN ==
+RED: tests/vllm/models/test_kolibri11_kv_source.cpp before the helper:
+      |                      ^~~~~~~~~~~~~~~~~~~~~~~
+ninja: build stopped: subcommand failed.
+GREEN: 2 cases / 17 assertions (kv-source-fix-green below).
+MUTATION: helper forced to the identity mapping => 8/17 assertions red;
+restored byte-identical => 17/17 green.
+
+== POST-FIX PROBE (u3probe/probe-fix.tsv) ==
+probe	d0	L9	nkv=5	pos=0	kept=-1	v0=-0.0175781	qsum=33878.1	asum=766.154
+probe	d0	L14	nkv=5	pos=0	kept=1	v0=-0.0175781	qsum=35208.6	asum=1468.67
+probe	d0	L34	nkv=5	pos=0	kept=-1	v0=0.00683594	qsum=14327	asum=1586.58
+probe	d0	L44	nkv=5	pos=0	kept=-1	v0=0.00683594	qsum=15555.7	asum=1601.66
+probe	d0	L49	nkv=5	pos=0	kept=-1	v0=-0.0175781	qsum=36314.4	asum=1594.08
+
+== LADDER (N=16, cb-one2.tsv decode 0, pos 0; seam-kvfix-layer-table.txt) ==
+ALL 50 layers attn_out healthy: L0-L15 ULP 1.9e-7..4.4e-7 (the zero layers
+L9/L14 revived to ULP); L16+ ordinary accumulation 6.8e-3..4.9e-2 — the
+recorded N-boundary/bf16-carrier regime. No layer at relRMS 1.000.
+
+== RAW PROBE ==
+./tests/parity/test_kolibri11_raw_probe.cpp:40: MESSAGE: j=0 got=9224 want=9224
+./tests/parity/test_kolibri11_raw_probe.cpp:40: MESSAGE: j=1 got=46 want=46
+./tests/parity/test_kolibri11_raw_probe.cpp:40: MESSAGE: j=2 got=543 want=14147
+./tests/parity/test_kolibri11_raw_probe.cpp:41: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+j=2 DID NOT MOVE: 543 vs want 14147 -> the 24-golden gate was NOT run
+(the gate is the row's judge and the raw target is its precondition).
+All loads under flock -w 7200 /tmp/bigmodel.lock; MemAvailable 214-219 GB logged.

@@ -62,6 +62,37 @@ int64_t g_kolibri1_dbg_dhn_layer = -1;
 
 namespace vllm {
 
+// Kolibri-1.1 shared-KV resolution. A consumer layer (kv_source_layers[l] != l)
+// carries no k/v projection and must READ the source layer's cache entry: the
+// oracle's build_attn_sparse reads the donor's K/V cells, and the engine's
+// legacy per-layer buffer layout otherwise hands the consumer its own
+// never-written buffer — the exactly-zero attn_out defect (V read 0, mask
+// healthy) captured red-first in test_kolibri11_kv_source.cpp. With the
+// by-name channel the source's LAYER NAME resolves the entry; without it the
+// positional index is the source layer itself. 1.0 (empty map) is the
+// identity: every layer reads its own entry, byte-identical.
+int64_t Kolibri1KvEntryForLayer(const MultiKvCacheIndex* multi_kv,
+                                int64_t attn_kv_size,
+                                const std::vector<int64_t>& kv_source_layers,
+                                int64_t l) {
+  int64_t entry = l;
+  if (l >= 0 && l < static_cast<int64_t>(kv_source_layers.size()))
+    entry = kv_source_layers[static_cast<size_t>(l)];
+  if (entry < 0) entry = l;
+  VT_CHECK(entry >= 0 && entry < attn_kv_size,
+           "kolibri1: KV cache missing for layer " + std::to_string(l) +
+               " (source layer " + std::to_string(entry) + ")");
+  if (multi_kv != nullptr) {
+    const std::string name =
+        "model.layers." + std::to_string(entry) + ".self_attn";
+    const int64_t idx = multi_kv->Find(name);
+    VT_CHECK(idx >= 0 && idx < attn_kv_size,
+             "kolibri1: KV cache not found for layer " + name);
+    return idx;
+  }
+  return entry;
+}
+
 using dense_attn::DBuf;
 using dense_attn::Dev;
 using dense_attn::MakeTensor;
@@ -640,6 +671,7 @@ int64_t BTOutN(const Kolibri1Projection& w) {
   return w.IsBf16() ? w.bf16.shape[0] : w.fp8_block.n;
 }
 
+
 // U3 numeric audit: dump full f32 tensor values for layers 0 and 4 at the
 // decode that produces the first divergent token. Env-gated; no cost off.
 int64_t g_u3_decode = 0;
@@ -1010,6 +1042,61 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     vt::PagedAttention(d.q, attn.t(), q3, k_cache, v_cache,
                        si.block_table.t(), si.seq_lens.t(),
                        si.query_start_loc.t(), pa);
+    // U3 stage probe (VT_KOLIBRI11_U3_PROBE=path): ONE compact line per
+    // (decode, layer) naming the discriminator axes for the exactly-zero
+    // attn_out_pre_norm layers — mask kept-cell count on row 0, the absolute
+    // query position, seq_lens[0], the V cell the kernel reads at pos 0 via
+    // the block table, the query magnitude, and the attention-core output
+    // magnitude. kept=0 names an all-masked row; v0=0 names an unwritten
+    // cache; both healthy means the defect is downstream of this call.
+    if (std::getenv("VT_KOLIBRI11_U3_PROBE") != nullptr) {
+      std::FILE* pf = std::fopen(std::getenv("VT_KOLIBRI11_U3_PROBE"), "a");
+      if (pf != nullptr) {
+        int64_t kept = -1;
+        const int64_t n_kv = si.seq_lens.t().Ptr<int32_t>()[0];
+        if (!sparse_mask.empty()) {
+          kept = 0;
+          for (int64_t s2 = 0; s2 < n_kv; ++s2)
+            if (sparse_mask[static_cast<size_t>(s2)] >= 0.0F) ++kept;
+        }
+        float v0 = 0.0F;
+        const int32_t page = si.block_table.t().Ptr<int32_t>()[0];
+        const int64_t voff = page * v_cache.stride[0];
+        const auto* v_cell = static_cast<const uint16_t*>(v_cache.data);
+        if (v_cache.dtype == DType::kF16)
+          v0 = vt::F16ToF32(v_cell[voff + v_cache.stride[2]]);
+        else if (v_cache.dtype == DType::kBF16)
+          v0 = vt::BF16ToF32(v_cell[voff + v_cache.stride[2]]);
+        double qsum = 0.0, asum = 0.0;
+        const int64_t probe_qn = q3.shape[0] * q3.shape[1] * q3.shape[2];
+        const bool qf32 = q3.dtype == DType::kF32;
+        for (int64_t i = 0; i < probe_qn; ++i) {
+          const float qv = qf32
+              ? static_cast<const float*>(q3.data)[i]
+              : vt::BF16ToF32(static_cast<const uint16_t*>(q3.data)[i]);
+          qsum += static_cast<double>(std::fabs(qv));
+        }
+        const int64_t an =
+            attn.t().shape[0] * attn.t().shape[1] * attn.t().shape[2];
+        const bool af32 = attn.t().dtype == DType::kF32;
+        for (int64_t i = 0; i < an; ++i) {
+          const float av = af32
+              ? static_cast<const float*>(attn.t().data)[i]
+              : vt::BF16ToF32(static_cast<const uint16_t*>(attn.t().data)[i]);
+          asum += static_cast<double>(std::fabs(av));
+        }
+        std::fprintf(pf,
+                     "probe\td%d\tL%lld\tnkv=%lld\tpos=%lld\tkept=%lld\t"
+                     "v0=%.6g\tqsum=%.6g\tasum=%.6g\n",
+                     static_cast<int>(g_u3_decode),
+                     static_cast<long long>(layer),
+                     static_cast<long long>(n_kv),
+                     static_cast<long long>(positions.Ptr<int32_t>()[0]),
+                     static_cast<long long>(kept), static_cast<double>(v0),
+                     qsum, asum);
+        std::fclose(pf);
+      }
+    }
     if (layer == 0) U3Dump("attn_out-0", layer, attn.t(), t * hq * dh);
     if (layer == 4) U3Dump("attn_out-4", layer, attn.t(), t * hq * dh);
   }
@@ -1846,18 +1933,10 @@ ForwardLogits ForwardKolibri1Forward(
     const Kolibri1LayerWeights& lw = weights.layers[static_cast<size_t>(l)];
 
     const PagedKvCache* kv_ptr = nullptr;
-    if (multi_kv != nullptr) {
-      const std::string name =
-          "model.layers." + std::to_string(l) + ".self_attn";
-      const int64_t idx = multi_kv->Find(name);
-      VT_CHECK(idx >= 0 && idx < static_cast<int64_t>(attn_kv.size()),
-               "kolibri1: KV cache not found for layer " + std::to_string(l));
-      kv_ptr = &attn_kv[static_cast<size_t>(idx)];
-    } else {
-      VT_CHECK(l < static_cast<int64_t>(attn_kv.size()),
-               "kolibri1: KV cache missing for layer " + std::to_string(l));
-      kv_ptr = &attn_kv[static_cast<size_t>(l)];
-    }
+    const int64_t kv_entry =
+        Kolibri1KvEntryForLayer(multi_kv, static_cast<int64_t>(attn_kv.size()),
+                                p.kv_source_layers, l);
+    kv_ptr = &attn_kv[static_cast<size_t>(kv_entry)];
 
     dense_attn::StepInputs si = Kolibri1BuildStepInputs(d, attn_meta, positions);
     const bool lf32 = u3_f32_layers > 0 && l < u3_f32_layers;
