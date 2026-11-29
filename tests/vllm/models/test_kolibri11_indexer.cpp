@@ -242,3 +242,53 @@ TEST_CASE("kolibri11_u3: block pool activates past 16384 with 1024 blocks") {
   CHECK(starts[1249] == 19984);
   CHECK(ends[1249] == 19999);
 }
+
+// RED-FIRST (indexed-attention mirror): the score must bit-match the oracle's
+// accumulation, not approximate it. ggml_compute_forward_lightning_indexer
+// (ggml/src/ggml-cpu/ops.cpp:12491-12583) weights each head's ReLU dot BEFORE
+// summing (w_route filled once at kolibri1.cpp:350-351) and the dot itself is
+// ggml_vec_dot_f32's 4x4-lane FMA order (ggml/src/ggml-cpu/vec.cpp:11).
+// The previous implementation summed unweighted dots sequentially and scaled
+// once at the end — different rounding at real shapes.
+TEST_CASE("kolibri11_u3: indexer score bit-matches the oracle accumulation") {
+  constexpr int64_t kRoute = 12, kD = 128, kKv = 7;
+  std::vector<float> q(static_cast<size_t>(kRoute * kD));
+  std::vector<float> k(static_cast<size_t>(kKv * kD));
+  uint64_t st = 0x9e3779b97f4a7c15ull;
+  auto next = [&st] {
+    st = st * 6364136223846793005ull + 1442695040888963407ull;
+    return static_cast<float>(static_cast<int32_t>(st >> 33)) /
+           static_cast<float>(0x40000000);
+  };
+  for (auto& v : q) v = next();
+  for (auto& v : k) v = next();
+
+  std::vector<float> got(static_cast<size_t>(kKv));
+  IndexerScores(q.data(), k.data(), 1, kRoute, kD, kKv, got.data());
+
+  const float w =
+      1.0F / (static_cast<float>(kRoute) * std::sqrt(static_cast<float>(kD)));
+  // Reference replica of ggml_vec_dot_f32's 4x4-lane FMA order, kept local so
+  // the case compiles against any revision of the header.
+  auto ref_dot = [](const float* x, const float* y, int64_t n) {
+    float a[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+    const int64_t np = n & ~int64_t{15};
+    for (int64_t i = 0; i < np; i += 16)
+      for (int64_t j = 0; j < 4; ++j)
+        for (int64_t l = 0; l < 4; ++l)
+          a[static_cast<size_t>(j)] =
+              std::fma(x[i + j * 4 + l], y[i + j * 4 + l], a[static_cast<size_t>(j)]);
+    float sum = (a[0] + a[1]) + (a[2] + a[3]);
+    for (int64_t i = np; i < n; ++i) sum += x[i] * y[i];
+    return sum;
+  };
+  for (int64_t s = 0; s < kKv; ++s) {
+    float score = 0.0F;
+    for (int64_t h = 0; h < kRoute; ++h) {
+      const float dot = ref_dot(q.data() + h * kD, k.data() + s * kD, kD);
+      score += std::fmax(0.0F, dot) * w;
+    }
+    CAPTURE(s);
+    CHECK(got[static_cast<size_t>(s)] == score);
+  }
+}

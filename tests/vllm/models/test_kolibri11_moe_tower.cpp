@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <unordered_map>
 #include <map>
 #include <sstream>
 #include <string>
@@ -220,4 +221,63 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
       of << "0\tffn_moe_out_full\t2\t" << j << "\t" << moe_out[static_cast<size_t>(j)] << "\n";
   }
 
+}
+
+// U3 wo-seam adjudication (scratch, env-gated): project the dumped L4 core
+// output (kqv_pos0-4, 6144 values) through the stored-quant attn_o weight and
+// compare against the oracle's attn_out-4 tap for the same position. Skips
+// unless VT_U3_WO_REF points at the dump TSV.
+static std::unordered_map<std::string, std::vector<float>> LoadTsvTags(
+    const char* path, const char* decode) {
+  std::unordered_map<std::string, std::vector<float>> out;
+  std::ifstream in(path);
+  std::string dec, tg, ll, idxs, vs;
+  while (in >> dec >> tg >> ll >> idxs >> vs)
+    if (dec == decode) out[tg].push_back(std::stof(vs));
+  return out;
+}
+
+TEST_CASE("kolibri11_u3: wo seam projects the L4 core onto the oracle tap") {
+  const char* env = std::getenv("VT_U3_WO_REF");
+  if (env == nullptr || env[0] == '\0') { MESSAGE("SKIP: no VT_U3_WO_REF"); return; }
+  const char* model_env = std::getenv("KOLIBRI11_GGUF");
+  const std::string model = model_env != nullptr && model_env[0] != '\0'
+      ? std::string(model_env)
+      : "/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf";
+  REQUIRE(fs::exists(model));
+  const auto tags = LoadTsvTags(env, "1");
+  REQUIRE(tags.count("kqv_pos0-4"));
+  REQUIRE(tags.count("oproj_pos0-4"));
+  // The dump guard covers the first decodes; every record is hard-tagged
+  // decode "1", so take the FIRST record of each tag (the record boundary is
+  // the size itself — see the two false alarms from concatenated records).
+  std::vector<float> core = tags.at("kqv_pos0-4");
+  std::vector<float> ours = tags.at("oproj_pos0-4");
+  REQUIRE(core.size() % 6144 == 0);
+  REQUIRE(ours.size() % 2560 == 0);
+  core.resize(6144);
+  ours.resize(2560);
+
+  const int64_t K = 6144, N = 2560;
+  auto g = vllm::GgufFile::Open(model);
+  const auto& t = g.Get("blk.4.attn_output.weight");
+  auto wq = vllm::OwnGgufQuantBlocks(t, N, K, 0, nullptr, false, false, false);
+  vt::Queue q{vt::DeviceType::kCPU};
+  vt::Tensor xt = vllm::dense_attn::MakeTensor(
+      const_cast<float*>(core.data()), vt::DType::kF32, q.device, {1, K});
+  std::vector<float> got(static_cast<size_t>(N), 0.0F);
+  vt::Tensor wt = vllm::dense_attn::MakeTensor(wq.bytes.data(), wq.dtype,
+                                               q.device, {N, K});
+  vt::Tensor ot = vllm::dense_attn::MakeTensor(got.data(), vt::DType::kF32,
+                                               q.device, {1, N});
+  vt::MatmulBT(q, ot, xt, wt);
+  double mx = 0, sum = 0;
+  for (int64_t i = 0; i < N; ++i) {
+    const double d = std::fabs((double)got[static_cast<size_t>(i)] -
+                               (double)ours[static_cast<size_t>(i)]);
+    if (d > mx) mx = d;
+    sum += d;
+  }
+  MESSAGE("wo seam vs live oproj: max=" << mx << " mean=" << sum / N);
+  CHECK(mx == 0.0);
 }
