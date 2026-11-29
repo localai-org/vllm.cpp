@@ -1,0 +1,46 @@
+# Live MoE f32-mirror verdict (2026-11-29)
+
+Hypothesis: the live MoE ran bf16-DEQUANTIZED expert/shared-expert masters
+(eager dequant in the loader) with bf16 activations, while the pinned oracle
+dots STORED quantized towers with Q8_K activation quantization in an f32
+chain. CONFIRMED and fixed.
+
+Change: keep-quant loader path (1.1 U3 only, g_u3_keep_quant) now stores the
+stacked expert towers as per-expert OwnGgufQuantBlocks slices, the shared
+expert through the keep-quant-aware OwnProjection, the dense prefix the same
+way, and the router gate as stored F32 verbatim. Forward adds
+DenseBlockF32/MoeBlockF32 (f32 interiors, stored-quant MatmulBTQuant weights,
+bf16 in/out so the residual stream is untouched) dispatched on
+indexer_top_k > 0.
+
+Per-stage results (raw probe decode 1 = prompt position 0, layer 2):
+- Router unbiased logits vs oracle taps: max 6.9e-3, mean 1.4e-3 (384/384;
+  our biased top-6 = [120, 228, 0, 155, 287, 181] = the oracle ids EXACTLY).
+- Routed sum (all 2560 elements) vs the oracle hermetic output computed from
+  the oracle's own input (moe-out-full.tsv, the tower fixture sequence):
+  max 1.38e-2, mean 5.5e-4 - bf16-input-stream level, no outliers.
+- Routed vs oracle ffn_moe_out-2 tap (32 values): max 3.6e-3, mean 6.4e-4.
+- Shared expert ungated, added after the routed sum (kolibri1.cpp:510-520).
+- Raw probe unchanged: 9224, 46, 543 (golden j=2 is 14147); deterministic
+  across two runs with and without the tap env.
+
+Layer table (l_out, layer-dump-after-moef32.tsv vs cb_eval layers.tsv, pos 0):
+L0 max 5.38 mean 0.235, L2 max 68.5 mean 0.265, L4 max 82.0 mean 0.381.
+The table did NOT collapse as predicted: the divergence at the L2 MoE input
+is dominated by upstream bf16-residual-stream effects (post-norm gammas are
+stored bf16 via OwnNormBf16 against the oracle's F32; the attention core
+divergence of the STOPPED f64-flash hunt), not by the MoE. The MoE call site
+itself is now clean: with the ORACLE's own input the identical sequence is
+ULP-proven (tests/vllm/models/test_kolibri11_moe_tower.cpp, 627/627 at 1e-6).
+
+NEW FINDING, OPEN: the dumped ffn_post_norm L2 cannot be reproduced from our
+own routed+shared dumps with the RmsNorm formula (max 16.4), and the oracle
+tap at i=1591 is +4.62 where its own pre-norm value is negative with a
+positive gamma - the tap semantics or the dump sync are wrong somewhere in
+the moe -> post_ffn_norm leg. Recorded as the next step; not adjudicated in
+this change. The dump-sync hazard (taps read before pool kernels finish)
+claimed one false finding already (moe_ffn_inp tap, now read after the
+router dot's host read).
+
+Hermetic gates after the change: tower 627/627, dense 134/134, layer0
+132/132 - all green.

@@ -1,0 +1,12 @@
+Dense-layer (L0) attention self-consistency verdict:
+Oracle PR head 5f4d22289 uses ggml_flash_attn_ext at dense layers
+(src/llama-graph.cpp:3223), not soft_max_ext. Captured by cb_eval OP NAME
+(Qcur_rope-0, Kcur_rope-0, Vcur-0, kqv_out-0) in the single-token pass.
+At position 0 the causal/sliding mask admits only the current key, so the
+online softmax is degenerate and kqv_out per q-head must equal V of its
+GQA kv-head. Expanding Vcur-0 (4 kv heads) to 48 q heads at 12:1 and
+comparing with kqv_out-0:
+  max 0.0001007620, mean 0.0000195744
+consistent with F16 rounding of V in the oracle cache. The dense-layer
+attention stage passes its own reference at the achievable precision;
+no defect is localized at this stage.
