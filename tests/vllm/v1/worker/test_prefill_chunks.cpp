@@ -200,6 +200,49 @@ TEST_CASE("T2: SliceCommonAttentionMetadata yields the chunk's token rows") {
   CHECK(begin == 10);
 }
 
+// ── T2b: the hybrid no-full-attn-group shape (the consumer crash) ────────────
+//
+// The Inkling-2-Mini crash (ENG-CHUNKED-PREFILL, consumer report, gdb frame
+// `vllm::v1::SliceCommonAttentionMetadata`): inkling2_loop publishes its packed
+// KV group as a `SlidingWindowSpec` (kind kSlidingWindow), so the runner's
+// `full_attn_group_id_` stays the -1 sentinel (runner.cpp only selects
+// kFullAttention/kMlaAttention groups) and `MakeCommonAttentionMetadata` leaves
+// the step's `slot_mapping` EMPTY (the `group < slot_mapping.size()` guard is
+// false for the cast sentinel). The whole-step path passes that empty
+// slot_mapping through untouched — the hybrid forward reads its pages through
+// the runner's per-group tables, not through cam.slot_mapping. The chunk loop
+// must mirror that: an empty step-level slot_mapping rides through empty, never
+// sliced (slicing `begin()+begin` on an empty vector is the SIGSEGV).
+TEST_CASE("T2b: SliceCommonAttentionMetadata rides the empty slot_mapping through") {
+  CommonAttentionMetadata cam = OneReqCam(/*computed0=*/0, /*t=*/10,
+                                          /*block_table_cols=*/0);
+  // MakeCommonAttentionMetadata with the -1 group sentinel: no slot rows, no
+  // block table — exactly the shape the whole-step path hands the model.
+  cam.slot_mapping.clear();
+  cam.block_table_tensor.clear();
+  cam.block_table_num_cols = 0;
+  const auto plan = PlanPrefillChunks(16, 16, 1, 10, false, false, true, false);
+  REQUIRE(plan == std::vector<int32_t>{6, 4});
+
+  int begin = 0;
+  for (const int len : plan) {
+    const int end = begin + len;
+    const CommonAttentionMetadata chunk =
+        vllm::v1::SliceCommonAttentionMetadata(cam, begin, end);
+    // THE WHOLE-STEP MIRROR: the step carried no slot rows, so the chunk
+    // carries none either — not a sliced-out-of-empty-vector read.
+    CHECK(chunk.slot_mapping.empty());
+    CHECK(chunk.block_table_tensor.empty());
+    CHECK(chunk.block_table_num_cols == 0);
+    // Everything the step DID carry is still sliced normally.
+    CHECK(chunk.num_actual_tokens == len);
+    CHECK(chunk.query_start_loc == std::vector<int32_t>{0, len});
+    CHECK(chunk.seq_lens == std::vector<int32_t>{end});
+    begin = end;
+  }
+  CHECK(begin == 10);
+}
+
 // ── T3: the state hand-off across a chunk boundary ──────────────────────────
 TEST_CASE("T3: chunk k+1 reads the state slot chunk k wrote") {
   CommonAttentionMetadata cam = OneReqCam(0, 10, 4);

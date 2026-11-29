@@ -228,3 +228,46 @@ UNAMBIGUOUS in source — no NEEDS_DECISION. Transcribed from
 - Committed as `77472837c` on `row/ENG-CHUNKED-PREFILL`
   (`test(ENG-CHUNKED-PREFILL): reach the production chunk-forward loop and
   pin the 4+ub offset order`). No push.
+
+## 2026-11-29 — consumer crash repair: hybrid empty slot_mapping in the slice
+
+- Consumer report: the Inkling-2-Mini exact-token gate SIGSEGVs inside
+  `vllm::v1::SliceCommonAttentionMetadata` on ce128190e with
+  `EngineParams::prefill_ubatch=16`; knob unset → gate green. gdb frame named
+  the slice, before any token comparison.
+- ROOT CAUSE (source-level, no live gate run needed — the W1 tree
+  `/tmp/inkling2-w1` @ 25983a7bd carries the shape): `MakeInkling2LoopKVCache`
+  publishes the packed KV group as a `SlidingWindowSpec` (kind kSlidingWindow,
+  `inkling2_loop_registry.cpp:122`); the runner's group selector only takes
+  kFullAttention/kMlaAttention groups (`runner.cpp:846`), so
+  `full_attn_group_id_` stays the -1 sentinel; `MakeCommonAttentionMetadata`
+  casts the sentinel and the `group < step.slot_mapping.size()` guard is false
+  (`backend.cpp:86-89`), leaving the whole-step `slot_mapping` EMPTY. The
+  whole-step path passes it through untouched (the hybrid forward reads pages
+  through the runner's per-group tables); the chunk loop sliced
+  `cam.slot_mapping.begin() + begin` on the empty vector (`prefill_chunks.h:139`
+  pre-fix) — the consumer's SIGSEGV. T2's fixture populated slot_mapping, so
+  the shape was never covered: a fixture gap, not a transcription error.
+- RED FIRST: new case `T2b: SliceCommonAttentionMetadata rides the empty
+  slot_mapping through` (`test_prefill_chunks.cpp:216`) builds the crashing
+  shape (10-token prefill, empty slot_mapping + empty block table). Verbatim
+  red on the pre-fix header (this build's allocator turned the UB into garbage
+  rather than a segfault; the consumer's binary died in the same assign):
+  `test_prefill_chunks.cpp:234: ERROR: CHECK( chunk.slot_mapping.empty() ) is
+  NOT correct! values: CHECK( false )` — 1 failed / 6 cases, `Status: FAILURE!`.
+- FIX (`include/vllm/v1/worker/gpu/prefill_chunks.h:139-149`): guard the slice
+  on `!cam.slot_mapping.empty()`; an empty step-level slot_mapping rides
+  through empty — byte-identical to what the whole-step path hands the model.
+  Populated slot_mappings slice exactly as before (T2 unchanged, green).
+- GREEN after: test_prefill_chunks 6/6 (1291/1291), test_prepare_inputs 9/9,
+  test_runner 42/42 (1927/1927) — all `Status: SUCCESS!`, CPU-only.
+- Mutation checks (tree restored byte-for-byte after each, `cmp` verified):
+  1. runner.cpp plan forced empty → F1
+     (`ENG-CHUNKED-PREFILL: execute_model runs ONE forward PER CHUNK`) RED
+     (7 assertions, 2 failed, `Status: FAILURE!`); restored.
+  2. header guard reverted (`if (true)`) → T2b RED (14 assertions, 2 failed,
+     `Status: FAILURE!`); restored.
+- Focused gate re-run green after both restores. Preflight `--staged`
+  (PATH=/usr/share/pwsh-7.6) launched; result recorded below.
+- Consumer re-verification of the staged W1 gate is OWED to the consumer
+  (no committed W1 config in this row).
