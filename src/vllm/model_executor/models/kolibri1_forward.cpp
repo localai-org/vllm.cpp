@@ -857,7 +857,12 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   // window of W tokens (the mimo-v2 house convention).
   Tensor k_cache = dense_attn::KvSlice(kv, d.q.device, 0);
   Tensor v_cache = dense_attn::KvSlice(kv, d.q.device, 1);
-  DBuf attn(d, DType::kBF16, {t, hq, dh});
+  // The attention-core buffer carries the arm's boundary dtype: bf16 by
+  // default (byte-identical), f32 in the L0-f32 arm — the oracle's kqv_out
+  // is f32, and a bf16 buffer here re-narrows the F16 cache read onto the
+  // bf16 grid, which is exactly the residual the F16 cache was added to
+  // remove (l0-f32-residual-20261129.txt).
+  DBuf attn(d, attn_out_dt, {t, hq, dh});
   {
     prof::Scope prof("attn_core");
     vt::PagedAttentionArgs pa{};

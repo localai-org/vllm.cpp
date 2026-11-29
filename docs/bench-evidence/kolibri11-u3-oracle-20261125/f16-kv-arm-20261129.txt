@@ -1,0 +1,92 @@
+# F16 KV-CACHE ARM + L0 FLOOR (2026-11-29)
+
+Coordinator ruling 2026-11-29 authorized option (a): the F16 KV cache arm in
+the shared seam, additive, default unchanged, red-first at the seam, citing the
+W1 Inkling pattern (llama-context.cpp:4441-4442; commit e8e8b3d3b).
+
+## Seam change (commit cbc052296)
+
+- `v1::ResolveKvCacheDType()` (include/vllm/v1/kv_cache_dtype.h): new
+  `VT_KV_CACHE_F16=1` arm -> `kF16`; `VT_KV_CACHE_F32=1` keeps precedence; the
+  default with no env stays bf16. vt::PagedAttention needed NO change: the CPU
+  kernel already carries a typed kF16 read arm and the wrapper accepts F16
+  float caches.
+- Model-local (kolibri1_forward.cpp): the cache-write site narrows the f32 K/V
+  with `vt::CastF16` (F32ToF16 round-to-nearest-even) into the F16 cache —
+  the Inkling pattern — and keeps the bf16 cast on the default path
+  (byte-identical); the model-local U3 sparse-mask reader decodes F16 cache
+  rows instead of refusing them.
+
+## Seam test red/green + mutation (tests/vt/test_kv_cache_f16_arm.cpp)
+
+- RED before the arm: T-inert (default bf16; F32 wins) green throughout;
+  T-arm resolver assertions red (2 failures: kF16 never returned under
+  VT_KV_CACHE_F16=1). 49 assertions, 47 passed / 2 failed.
+- GREEN after the arm: 3 cases / 49 assertions, all pass. The T-arm store/read
+  case pins the F16 page bytes as CONSTANT round-to-nearest-even bit patterns
+  (not recomputed through F32ToF16) and asserts the F16-cache PagedAttention
+  output equals the reference computed from the F16-rounded keys, distinct
+  from the bf16-cache output.
+- MUTATION: bending F32ToF16 to truncation reds 16 assertions (e.g. stored
+  12904 vs pinned 12905); restore byte-identical (`git diff` empty), green
+  again.
+
+## Model-local core-buffer repair (this commit)
+
+The L0-f32 arm reached 9.66e-4 relRMS at ffn_norm-0 because the ATTENTION CORE
+buffer was hard-coded bf16 (`DBuf attn(d, DType::kBF16, ...)` in
+AttentionBlock): the oracle's kqv_out is f32, and a bf16 core buffer
+re-narrows the F16 cache read onto the bf16 grid. The buffer now carries the
+arm's boundary dtype (`attn_out_dt`); the default path keeps bf16 and is
+byte-identical.
+
+## L0 floor result (VT_KV_CACHE_F16=1 VT_KOLIBRI11_U3_F32_LAYERS=1)
+
+| stage                    | before            | after            |
+|--------------------------|------------------:|-----------------:|
+| ffn_norm-0 (dh2) relRMS  | 9.66e-4           | **3.08e-07** (ULP) |
+| raw probe tokens         | 9224, 46, 543     | 9224, 46, 543    |
+
+Acceptance bar was "within the oracle's own F16 rounding floor (~1e-4)";
+3.1e-7 is two orders below it. Raw tokens stay 9224, 46, 543 during the
+L0-only stage, as required. Tap: oracle cb-one2.tsv decode 0 (raw prompt token
+325, pos 0), our dump u3-f16l0-coref32.tsv fwd0 (forward alignment re-derived:
+fwd0 is the prompt forward, the bit-exact embedding check).
+
+## Raw-probe matrix (all under flock /tmp/bigmodel.lock, MemAvailable logged)
+
+| config                                        | j=0   | j=1  | j=2  |
+|-----------------------------------------------|-------|------|------|
+| F16 cache only                                | 9224  | 46   | 543  |
+| F16 + f32 L0 (the L0 arm)                     | 9224  | 46   | 543  |
+| F16 + f32 chain N=2/4/8/12                    | 9224  |      |      |
+| F16 + f32 chain N=16/24/32/50                 | diverged (941/346/2150/76953) |
+| f32 chain N=50, bf16 cache                    | diverged (7141,7141,7141) |
+
+j=2 DID NOT MOVE (543, want 14147) on any valid configuration, so the
+24-golden exact-token gate was NOT run (its condition was "if j=2 moves").
+
+## Full-chain per-layer table (F16 cache, default bf16 residual arm)
+
+See f16-layer-table-20261129.txt (tap file named per row; ours fwd0 vs oracle
+cb-one2.tsv decode 0). attn_out matches at 2e-3..1e-1 through all 50 layers;
+the normed MoE input (ours dh2 vs oracle ffn_norm) starts at 3.97e-3 at L0 and
+grows with depth — the same shape the pre-F16 table showed; the F16 cache did
+not move the full chain because the divergence enters the residual stream
+through the bf16 chain, and with the f32 chain it enters the indexed layers
+(first token divergence between N=12 and N=16, i.e. layers ~12-16, where the
+STOPPED deeper attention-core class mirror (f64 flash) and the sparse path
+live). Localization against the hermetic proofs: layer-0, dense-FFN, MoE
+tower and router proofs are all ULP-green; no arithmetic was changed to chase
+the N>12 break.
+
+## Gates
+
+- Hermetic: indexer / layer0 / moe_tower / dense / stagedump / f16-arm all
+  green after the full rebuild.
+- Full ctest: 851/866 pass; the 14 failures fail IDENTICALLY on the un-patched
+  tree in this build environment (missing model assets, host-dependent checks:
+  safetensors RSS, deepseek/flint/qwen3 asset loads, kolibri1 model-loaded
+  tests, raw probe without a memory window). None introduced here.
+
+No tolerance tuning, no checker weakened, no push.
