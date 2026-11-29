@@ -26,4 +26,17 @@ void InterleaveQ8_0Rows4(const BlockQ8_0* row0, const BlockQ8_0* row1,
                          const BlockQ8_0* row2, const BlockQ8_0* row3,
                          BlockQ8_0x4* dst, int64_t nblocks);
 
+// Interleave EIGHT plain Q4_K rows (each `nblocks` contiguous BlockQ4_K) into
+// `nblocks` BlockQ4Kx8 written to `dst`. make_block_q4_Kx8 (ggml-cpu/repack.cpp
+// :3177 @ 5f4d22289) with interleave_block = 8, under
+// repack_q4_K_to_q4_K_8_bl (:3572). Pure byte permutation.
+void RepackQ4KRows8(const BlockQ4_K* rows0_7, BlockQ4Kx8* dst,
+                    int64_t nblocks);
+
+// Interleave EIGHT plain Q6_K rows into `nblocks` BlockQ6Kx8.
+// make_block_q6_Kx8 (ggml-cpu/repack.cpp:3433 @ 5f4d22289) with
+// interleave_block = 8, under repack_q6_K_to_q6_K_8_bl (:3761).
+void RepackQ6KRows8(const BlockQ6_K* rows0_7, BlockQ6Kx8* dst,
+                    int64_t nblocks);
+
 }  // namespace vt::cpu

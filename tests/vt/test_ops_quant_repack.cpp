@@ -97,13 +97,28 @@ TEST_CASE("G7 InterleaveQ8_0Rows4 matches make_block_q8_0x4 and round-trips") {
 }
 
 TEST_CASE("G7 repack eligibility gating is total") {
-  // q8_0 only, N%4==0, K%32==0, and only when the i8mm tier is live.
+  // q8_0: N%4==0, K%32==0; Q4_K/Q6_K (the q4k/q6k repack seam): N%8==0,
+  // K%256==0 — all only when the i8mm tier is live, mirroring the pinned
+  // oracle's repack selection (repack.cpp:5011-5017/:5052-5059 @ 5f4d22289).
   const bool live = vt::cpu::QuantRepackActive();
   CHECK(vt::cpu::QuantRepackEligible(vt::DType::kQ8_0, 8, 64) == live);
+  // The Q4_K/Q6_K repack is OPT-IN (VT_CPU_QUANT_REPACK_KQ) until every
+  // consumer is re-proofed against the repacked class (see vt/quant.h).
+  CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ4_K, 8, 256));
+  CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ6_K, 16, 512));
+  if (live) {
+    ::setenv("VT_CPU_QUANT_REPACK_KQ", "1", 1);
+    CHECK(vt::cpu::QuantRepackEligible(vt::DType::kQ4_K, 8, 256));
+    CHECK(vt::cpu::QuantRepackEligible(vt::DType::kQ6_K, 16, 512));
+    ::unsetenv("VT_CPU_QUANT_REPACK_KQ");
+  }
   // Never eligible regardless of the tier:
-  CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ4_K, 8, 256));  // wrong dtype
+  CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ3_K, 8, 256));  // no repack layout
   CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ8_0, 6, 64));   // N%4!=0
   CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ8_0, 8, 48));   // K%32!=0
+  CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ4_K, 12, 256)); // N%8!=0
+  CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ4_K, 8, 384));  // K%256!=0
+  CHECK_FALSE(vt::cpu::QuantRepackEligible(vt::DType::kQ6_K, 12, 512)); // N%8!=0
   if (!live) {
     // On a non-i8mm box the transform is unreachable and must fail loud, never
     // silently produce a mis-laid buffer.

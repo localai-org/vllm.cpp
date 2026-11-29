@@ -1,0 +1,9 @@
+=== Inertness rerun with the OPT-IN default (VT_CPU_QUANT_REPACK_KQ unset): model-gate subset ===
+
+Total Test time (real) = 268.41 sec
+
+The following tests FAILED:
+	 40 - test_kolibri1_gguf (Failed)
+	214 - test_flint_paged_engine (Failed)
+	235 - test_deepseek_v4_gguf_load (Failed)
+Errors while running CTest

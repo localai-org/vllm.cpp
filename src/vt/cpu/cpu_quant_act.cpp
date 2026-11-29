@@ -133,6 +133,113 @@ void QuantizeRowQ8_K(const float* x, void* vy, int64_t k) {
 
 }  // namespace
 
+// --- Oracle-contract arms (see vt/quant.h for the contract divergence) ------
+// Both are verbatim quantize_row_q8_K_ref / ggml_quantize_mat_q8_K_4x8 (tap
+// 5f4d22289) with the fused nearest_int the oracle binary emits under
+// -ffp-contract=fast. ADDITIVE: BlockFromFloat still hands out the non-fused
+// default; only the repack seam selects these.
+
+// ggml-quants.c quantize_row_q8_K_ref with std::fma == the oracle binary's
+// single vfma. See QuantizeRowQ8_K above for the body it mirrors.
+void QuantizeRowQ8KFused(const float* x, void* vy, int64_t k) {
+  VT_CHECK(k % kQK_K == 0,
+           "quantize_row_q8_K_fused: k must be a whole 256-block count");
+  const int64_t nb = k / kQK_K;
+  BlockQ8_K* y = static_cast<BlockQ8_K*>(vy);
+
+  for (int64_t i = 0; i < nb; i++) {
+    float max = 0;
+    float amax = 0;
+    for (int j = 0; j < kQK_K; ++j) {
+      float ax = std::fabs(x[j]);
+      if (ax > amax) {
+        amax = ax;
+        max = x[j];
+      }
+    }
+    if (!amax) {
+      y[i].d = 0;
+      std::memset(y[i].qs, 0, kQK_K);
+      std::memset(y[i].bsums, 0, sizeof(y[i].bsums));
+      x += kQK_K;
+      continue;
+    }
+    const float iscale = -127.0f / max;
+    for (int j = 0; j < kQK_K; ++j) {
+      // The oracle binary fuses `iscale * x[j] + 12582912.0f` into one vfma;
+      // std::fma is the same correctly-rounded operation spelled explicitly.
+      float val = std::fma(iscale, x[j], 12582912.0f);
+      int i32 = 0;
+      std::memcpy(&i32, &val, sizeof(int));
+      int v = (i32 & 0x007fffff) - 0x00400000;
+      y[i].qs[j] = static_cast<int8_t>(v < 127 ? v : 127);
+    }
+    for (int j = 0; j < kQK_K / 16; ++j) {
+      int sum = 0;
+      for (int ii = 0; ii < 16; ++ii) {
+        sum += y[i].qs[j * 16 + ii];
+      }
+      y[i].bsums[j] = static_cast<int16_t>(sum);
+    }
+    y[i].d = 1 / iscale;
+    x += kQK_K;
+  }
+}
+
+// ggml-cpu/repack.cpp:262 ggml_quantize_mat_q8_K_4x8_generic, fused nearest_int
+// (same contract note). FOUR rows (stride `k`) -> kQK_K/256 BlockQ8Kx4.
+void QuantizeRowQ8K4x8Fused(const float* x, void* vy, int64_t k) {
+  VT_CHECK(k % kQK_K == 0,
+           "quantize_mat_q8_K_4x8_fused: k must be a whole 256-block count");
+  const int64_t nb = k / kQK_K;
+  BlockQ8Kx4* y = static_cast<BlockQ8Kx4*>(vy);
+
+  constexpr int kBlckSizeInterleave = 8;
+  float srcv[4][kQK_K];
+  float iscale[4];
+
+  for (int64_t i = 0; i < nb; i++) {
+    for (int row_iter = 0; row_iter < 4; row_iter++) {
+      float amax = 0.0f;  // absolute max
+      float max = 0;
+
+      for (int j = 0; j < kQK_K; j++) {
+        srcv[row_iter][j] = x[row_iter * k + i * kQK_K + j];
+        // Upstream's MAX() is a ternary, NOT fmaxf (NaN propagation).
+        if (amax < std::fabs(srcv[row_iter][j])) {
+          amax = std::fabs(srcv[row_iter][j]);
+          max = srcv[row_iter][j];
+        }
+      }
+
+      iscale[row_iter] = amax ? -127.f / max : 0;
+      y[i].d[row_iter] = amax ? 1 / iscale[row_iter] : 0;
+    }
+
+    for (int j = 0; j < kQK_K / 4; j++) {
+      y[i].bsums[j] = 0;
+    }
+
+    // Quants values are interleaved in sequence of eight bytes from
+    // corresponding super blocks; bsums accumulate through upstream's index
+    // formula verbatim (NOT row-major).
+    for (int j = 0; j < kQK_K * 4; j++) {
+      const int src_offset =
+          (j / (4 * kBlckSizeInterleave)) * kBlckSizeInterleave +
+          (j % kBlckSizeInterleave);
+      const int src_id = (j % (4 * kBlckSizeInterleave)) / kBlckSizeInterleave;
+      const int index = (((j & 31) >> 3) << 2) + ((j >> 8) << 4) + ((j >> 6) & 3);
+
+      float val = std::fma(iscale[src_id], srcv[src_id][src_offset], 12582912.0f);
+      int i32 = 0;
+      std::memcpy(&i32, &val, sizeof(int));
+      const int v = (i32 & 0x007fffff) - 0x00400000;
+      y[i].qs[j] = static_cast<int8_t>(v);
+      y[i].bsums[index] += static_cast<int16_t>(y[i].qs[j]);
+    }
+  }
+}
+
 FromFloatFn BlockFromFloat(DType dtype) {
   switch (dtype) {
     case DType::kQ8_0: return &QuantizeRowQ8_0;
