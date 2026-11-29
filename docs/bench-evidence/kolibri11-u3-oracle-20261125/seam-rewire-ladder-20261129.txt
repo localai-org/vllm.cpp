@@ -1,0 +1,53 @@
+QUANT-GGUF-CIQ-GEMM shared-seam rewire — ladder re-run, 2026-11-29
+===================================================================
+Rebase: lane row/MODEL-TEXT-kolibri-1-1-u3-indexed-attention rebased onto the
+seam commit 6c510a9eb (branch row/QUANT-GGUF-CIQ-GEMM-q4k-q6k-repack,
+/tmp/quant-q4k-seam); the model-local twin transcription
+(src/vt/cpu/cpu_quant_repack_q4k_arm.cpp) DELETED, the loader now repacks
+eligible Q4_K AND Q6_K projections with the shared vt::cpu::QuantRepackWeight
+and LinearBT routes every row count through vt::cpu::QuantRepackMatmul with
+the tensor repacked flag set. Rewire commit: see git log.
+
+BIT-IDENTITY old-twin vs shared seam: tests/vt/test_quant_repack_q4k_gemv.cpp,
+rerouted through the shared seam (QuantRepackWeight + QuantRepackMatmul,
+repacked flag), SAME oracle fixture (12 cases: live kqv_out-4/kqv_out-0/
+attn_norm-4/ffn_norm-0 rows + seeded random rows, outputs from the tap build):
+53/53 assertions, 0 byte mismatches. Seam's own gate test_quant_repack_kq_
+repack 393/393. Hermetic set green: layer0 132/132, dense 134/134, tower
+627/627, indexer 98/98.
+
+Config: VT_KOLIBRI1_BATCH_GEMV=0 VT_KV_CACHE_F16=1 VT_KOLIBRI11_U3_F32_LAYERS=N
+VT_CPU_QUANT_REPACK_KQ=1; all model loads under flock -w 7200 /tmp/bigmodel.lock,
+MemAvailable 203-204 GB logged (kolibri11-u3-oracle-tap/mem.log).
+
+RAW PROBE (3 tokens, deterministic): j=0 9224 (want 9224), j=1 46 (want 46),
+j=2 543 (want 14147) — UNCHANGED at N=1 and N=16. The 24-golden exact-token
+gate was NOT run (its judge is the raw target).
+
+PER-LAYER TABLE (relRMS ours vs oracle taps, cb-one2.tsv decode 0 = raw prompt
+token 325, pos 0; tap file named per row):
+
+N=1 (seam-layer-table-n1-20261129.txt, full 50 layers committed):
+  L0 attn_out 2.358e-07 ffn_norm 3.291e-07  (ULP — was 2.09e-3/3.97e-3)
+  L1 attn_out 4.524e-03 ...  (bf16 residual carrier after the L0 cast,
+     the recorded blocker)
+
+N=16 (seam-layer-table-n16-20261129.txt):
+  L0-L8 attn_out AND ffn_norm ALL 1.7e-07..9.1e-07 (ULP) — the L4 wo
+  divergence (was 4.4e-2) is CLOSED by the shared seam's repacked class
+  (gemv AND the i8mm prefill GEMM plus the fused Q8_K activation quantizers;
+  Q6_K projections now repacked too).
+  FIRST DIVERGENCE NOW L9: attn_out relRMS 1.000 (our dumped attn_out_pre_norm
+  is EXACTLY ZERO — verified element-wise across all 3 forwards), ffn_norm
+  1.771e-01. The same zero signature repeats at L14, L34, L39, L44
+  (rel 1.000); L10-13/L15+ are ordinary accumulation (1e-2..1e-1). The L9
+  signature is IDENTICAL in the pre-rewire f16 table, so it is the standing
+  next blocker, now localized: a DISCRETE indexed-attention defect at a
+  specific layer subset (9, 14, 34, 39, 44) — the sparse mask / indexer
+  candidate path yields an all-masked or empty-candidate attention at those
+  layers. Stage bit-proofs against own inputs (the standing method) owe the
+  sparse_mask/k_route/top_k taps at L9.
+
+Scratch: /tmp/kolibri11-u3-oracle-tap/{u3-seam-layers.tsv,u3-seam-n16-layers.tsv,
+seam-layer-table.txt,probe-seam.log,probe-seam-n16.log}. No tolerance tuning,
+no checker weakened, no push.
