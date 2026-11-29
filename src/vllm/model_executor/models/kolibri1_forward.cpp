@@ -760,7 +760,7 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
                     bool is_sliding, bool is_indexed, bool shares_kv,
                     int64_t layer, const Tensor& dhn, const Tensor& positions,
                     const dense_attn::StepInputs& si, const PagedKvCache& kv,
-                    int64_t t) {
+                    int64_t t, DType attn_out_dt = DType::kBF16) {
   const int64_t hq = p.num_attention_heads;
   const int64_t hkv = p.num_key_value_heads;
   const int64_t dh = p.head_dim;
@@ -910,7 +910,8 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   }
 
   Tensor o_in = Reshape(attn.t(), {t, hq * dh});
-  if (std::getenv("VT_KOLIBRI1_TT_STAGE_DUMP") != nullptr) {
+  if (std::getenv("VT_KOLIBRI1_TT_STAGE_DUMP") != nullptr &&
+      attn.t().dtype == DType::kBF16) {
     std::vector<uint8_t> tmp(static_cast<size_t>(t) * hq * dh * 2);
     attn.Download(d, tmp.data());
     const auto* bf = reinterpret_cast<const uint16_t*>(tmp.data());
@@ -925,7 +926,9 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     for (int64_t i = 0; i < n; ++i) s += val(bf[i]);
     std::fprintf(stderr, "[STAGE][CPU] pa_out sum=%.6f first=%.6f\n", s, val(bf[0]));
   }
-  return LinearBT(d, o_in, w.o_proj, t, DType::kBF16, "attn_o");  // [T, H]
+  // The U3 f32-residual arm asks for an f32 attention output (the oracle's
+  // attn_out leg is f32); the bf16 arm keeps the model-dtype boundary.
+  return LinearBT(d, o_in, w.o_proj, t, attn_out_dt, "attn_o");  // [T, H]
 }
 
 // Kolibri-1.1 dense-prefix FFN (mlp_only_layers): one unsplit gate/up/down,
@@ -952,16 +955,19 @@ void SiluMulF32(const float* g, const float* u, float* a, int64_t n) {
 // the STORED quantized gate/up/down through vt::MatmulBTQuant, f32 SiLU-mul,
 // bf16 out so the residual stream is untouched.
 DBuf DenseBlockF32(Dev d, const Kolibri1LayerWeights& lw, const Tensor& x,
-                   int64_t t) {
+                   int64_t t, bool f32_out = false) {
   DBuf x32(d, DType::kF32, {t, x.shape[1]});
-  vt::CastF32(d.q, x32.t(), x);
-  DBuf g = LinearBT(d, x32.t(), lw.dense_gate, t, DType::kF32, "dense_gate");
-  DBuf u = LinearBT(d, x32.t(), lw.dense_up, t, DType::kF32, "dense_up");
+  const Tensor& xin = x.dtype == DType::kF32
+      ? x
+      : (vt::CastF32(d.q, x32.t(), x), x32.t());
+  DBuf g = LinearBT(d, xin, lw.dense_gate, t, DType::kF32, "dense_gate");
+  DBuf u = LinearBT(d, xin, lw.dense_up, t, DType::kF32, "dense_up");
   DBuf a(d, DType::kF32, {t, BTOutN(lw.dense_up)});
   SiluMulF32(static_cast<const float*>(g.ptr()),
              static_cast<const float*>(u.ptr()),
              static_cast<float*>(a.ptr()), t * BTOutN(lw.dense_up));
   DBuf o = LinearBT(d, a.t(), lw.dense_down, t, DType::kF32, "dense_down");
+  if (f32_out) return o;  // the f32-residual arm keeps the oracle's f32 leg
   DBuf out(d, DType::kBF16, {t, BTOutN(lw.dense_down)});
   vt::CastBf16(d.q, out.t(), o.t());
   return out;
@@ -1299,7 +1305,8 @@ DBuf MoeBlock(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
 // loader-side dequant-at-use fix replaces the weight source, only the
 // loader's residency changes — this seam stays.
 DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
-                 const Tensor& dhn, int64_t t, int64_t layer) {
+                 const Tensor& dhn, int64_t t, int64_t layer,
+                 bool u3_f32_out = false) {
   const int64_t h = p.hidden_size;
   const int64_t e = p.num_experts;
   const int64_t top_k = p.num_experts_per_tok;
@@ -1308,7 +1315,7 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
 
   // f32 activation copy: bf16 values are f32-exact, so the cast is lossless.
   DBuf x32(d, DType::kF32, {t, h});
-  vt::CastF32(d.q, x32.t(), dhn);
+  if (dhn.dtype != DType::kF32) vt::CastF32(d.q, x32.t(), dhn);
 
   // Router logits: the stored F32 gate with the ggml_vec_dot_f32
   // accumulation order (ggml/src/ggml-cpu/vec.cpp:11 at 5f4d22289): 4 NEON
@@ -1316,7 +1323,8 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
   // the scalar leftovers — the order the hermetic router gate proves.
   Tensor rt = ResidentWeight(d, w.router_gate, {e, h});
   const auto* rw = static_cast<const float*>(rt.data);
-  const auto* xh = static_cast<const float*>(x32.ptr());
+  const auto* xh = static_cast<const float*>(
+      dhn.dtype == DType::kF32 ? dhn.data : x32.ptr());
   std::vector<float> logits(static_cast<size_t>(t) * e);
   for (int64_t i = 0; i < t; ++i) {
     const float* xr = xh + i * h;
@@ -1426,6 +1434,7 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
     U3Dump("moe_out32-2", layer, out32.t(), t * h);
   }
 
+  if (u3_f32_out) return out32;  // the f32-residual arm keeps the f32 leg
   DBuf out(d, DType::kBF16, {t, h});
   vt::CastBf16(d.q, out.t(), out32.t());
   return out;
@@ -1668,7 +1677,17 @@ ForwardLogits ForwardKolibri1Forward(
     const char* v = std::getenv("VT_KOLIBRI1_F32_RESIDUAL");
     return v != nullptr && v[0] != '\0' && std::strcmp(v, "0") != 0;
   }();
-  DBuf res(d, f32_residual ? DType::kF32 : DType::kBF16, {t, h});
+  // U3 f32-residual arm, L0-FIRST step-wise (VT_KOLIBRI11_U3_F32_LAYERS=N):
+  // the leading N layers run the whole residual chain in f32 — embedding,
+  // add-norms, attention output, dense FFN / MoE leg, post-norms — mirroring
+  // the oracle's f32 graph, and the chain is then cast back to the model
+  // dtype so layers N.. keep their recorded numerics byte-for-byte.
+  const int64_t u3_f32_layers = [] {
+    const char* v = std::getenv("VT_KOLIBRI11_U3_F32_LAYERS");
+    return v != nullptr && v[0] != '\0' ? std::atoll(v) : int64_t{0};
+  }();
+  DBuf res(d, (f32_residual || u3_f32_layers > 0) ? DType::kF32 : DType::kBF16,
+           {t, h});
   res.Zero(d);
 
   const float eps = static_cast<float>(p.rms_norm_eps);
@@ -1692,6 +1711,7 @@ ForwardLogits ForwardKolibri1Forward(
     }
 
     dense_attn::StepInputs si = Kolibri1BuildStepInputs(d, attn_meta, positions);
+    const bool lf32 = u3_f32_layers > 0 && l < u3_f32_layers;
 
     // input_layernorm + residual (the vLLM fused add-norm contract).
     DBuf dhn(d, f32_embed ? DType::kF32 : DType::kBF16, {t, h});
@@ -1748,9 +1768,11 @@ ForwardLogits ForwardKolibri1Forward(
     }
     DBuf attn = AttentionBlock(d, lw.attn, p, lw.is_sliding, p.IsIndexedLayer(l),
                                lw.shares_kv, l, dhn.t(), si.positions.t(), si,
-                               *kv_ptr, t);
+                               *kv_ptr, t,
+                               lf32 ? DType::kF32 : DType::kBF16);
     StageDump("attn", l, attn, d);
-    DBuf attn_n(d, DType::kBF16, {t, h});
+    if (l == 0) U3Dump("attn_oproj-0", l, attn.t(), t * h);
+    DBuf attn_n(d, lf32 ? DType::kF32 : DType::kBF16, {t, h});
     Tensor w_pa = ResidentWeight(d, lw.post_attn_norm, {h});
     if (f32_embed) {
       // no residual add: reuse the local norm on a zero scratch residual.
@@ -1765,11 +1787,16 @@ ForwardLogits ForwardKolibri1Forward(
 
     // post_attention_layernorm carries the residual: residual += the
     // POST-NORMED attention output (kolibri1.py:250).
-    DBuf dh2(d, DType::kBF16, {t, h});
+    // The f32 arm uses the model-local add-norm on f32 buffers:
+    // dh2 = norm(attn_n + res), res = attn_n + res = the oracle's ffn_inp,
+    // so dh2 IS the oracle's ffn_norm tap.
+    DBuf dh2(d, lf32 ? DType::kF32 : DType::kBF16, {t, h});
     Tensor w_pal = ResidentWeight(d, lw.post_attention_layernorm, {h});
     Tensor dh2_t = dh2.t();
     res_t = res.t();
-    if (dense_attn::FusedChainAdoptEnabled()) {
+    if (lf32) {
+      Kolibri11AddRmsNormF32(attn_n.t(), w_pal, res_t, dh2_t, eps, true);
+    } else if (dense_attn::FusedChainAdoptEnabled()) {
       prof::Scope prof("norms");
       vt::FusedChain(d.q, dh2_t, attn_n.t(), w_pal, &res_t,
                      vt::kFusedAddRmsNormStd, eps);
@@ -1779,24 +1806,49 @@ ForwardLogits ForwardKolibri1Forward(
                   &res_t);
     }
     StageDump("dh2", l, dh2, d);
+    if (l == 0) U3Dump("ffn_norm-0", l, dh2.t(), t * h);
 
     // Kolibri-1.1 dense prefix replaces the MoE tower on mlp_only_layers.
     // The U3 f32-graph mirror (indexer_top_k > 0) routes both arms through
     // the f32-interior, bf16-interfaced blocks; 1.0 keeps its path.
     const bool u3_f32_moe = p.indexer_top_k > 0;
     DBuf moe =
-        lw.is_dense ? (u3_f32_moe ? DenseBlockF32(d, lw, dh2.t(), t)
+        lw.is_dense ? (u3_f32_moe ? DenseBlockF32(d, lw, dh2.t(), t, lf32)
                                   : DenseBlock(d, lw, dh2.t(), t))
-                    : (u3_f32_moe ? MoeBlockF32(d, lw.moe, p, dh2.t(), t, l)
+                    : (u3_f32_moe ? MoeBlockF32(d, lw.moe, p, dh2.t(), t, l, lf32)
                                   : MoeBlock(d, lw.moe, p, dh2.t(), t, l));
     StageDump("moe", l, moe, d);
-    DBuf moe_n(d, DType::kBF16, {t, h});
+    DBuf moe_n(d, lf32 ? DType::kF32 : DType::kBF16, {t, h});
     Tensor w_pf = ResidentWeight(d, lw.post_ffn_norm, {h});
-    {
+    if (lf32) {
+      // No residual add on this leg; a zero scratch absorbs the primitive's
+      // res write (res must keep ffn_inp for the final norm).
+      DBuf zero(d, DType::kF32, {t, h});
+      zero.Zero(d);
+      Tensor mz = zero.t();
+      Tensor mn_t = moe_n.t();
+      Kolibri11AddRmsNormF32(moe.t(), w_pf, mz, mn_t, eps, false);
+    } else {
       prof::Scope prof("norms");
       vt::RmsNorm(d.q, moe_n.t(), moe.t(), w_pf, vt::RmsNormArgs{eps, false});
     }
     StageDump("moe_n", l, moe_n, d);
+
+    if (lf32 && l + 1 == u3_f32_layers) {
+      // The f32 prefix ends here: cast the residual stream and the hidden
+      // state back to the model dtype so layers N.. reproduce the recorded
+      // bf16-arm numerics exactly.
+      DBuf res_bf(d, DType::kBF16, {t, h});
+      vt::CastBf16(d.q, res_bf.t(), res.t());
+      res = std::move(res_bf);
+      DBuf hid_bf(d, DType::kBF16, {t, h});
+      vt::CastBf16(d.q, hid_bf.t(), hidden);
+      auto* hh = new DBuf(std::move(hid_bf));
+      hidden = hh->t();
+      hidden_hold = std::shared_ptr<void>(hh, [](void* q) {
+        delete static_cast<DBuf*>(q);
+      });
+    }
     // SCRATCH MEASUREMENT INSTRUMENT (the f32-residual A/B; NOT for main).
     LayerDumpAll(d, l, attn, attn_n, moe_n, res, dh2, moe, t, h, hidden_buf.t());
 

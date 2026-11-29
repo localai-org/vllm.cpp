@@ -1,0 +1,53 @@
+# L0-FIRST F32 RESIDUAL MEASUREMENT (2026-11-29)
+
+Arm: VT_KOLIBRI11_U3_F32_LAYERS=1 (leading 1 layer runs the whole residual
+chain in f32: embedding -> add-norm -> attention (f32 output) -> attn_n ->
+dh2 = norm(attn_n+res) -> dense FFN f32 leg -> moe_n; the residual stream and
+hidden state are then cast back to bf16 so layers 1.. reproduce the recorded
+bf16 numerics exactly). Default (env unset) is byte-neutral.
+
+Runs: raw-only probe (test_kolibri11_raw_probe), flock /tmp/bigmodel.lock,
+MemAvailable 184-218 GB before each load, from the worktree root.
+
+## L0 per-stage table (ours vs oracle cb-one2.tsv decode 0, 2560 values each)
+
+| stage                          | max        | mean       | relRMS    |
+|--------------------------------|-----------:|-----------:|----------:|
+| attn_norm-0 (input norm)       | 1.900e-06  | 2.695e-08  | 1.16e-07  | ULP
+| attn o_proj out vs attn_out-0  | 2.054e-04  | 1.202e-05  | 1.21e-03  | attention core
+| ffn_norm-0 (= dh2)             | 8.733e-02  | 5.510e-04  | 9.66e-04  |
+
+Baseline for ffn_norm-0 before this arm: 0.40% relRMS (the bf16 residual
+stream, layer-table-vs-real-oracle-20261129.txt). Result: 4.1x improvement
+(0.40% -> 0.097% relRMS) but NOT ULP.
+
+## Attribution of the remaining 9.7e-4
+
+- attn_norm-0 is ULP: the f32 residual input and the input norm are exact.
+- The first non-ULP stage is the attention core leg (o_proj output at
+  1.2e-3 relRMS). Everything inside it is proven: q/k/v projections,
+  o_proj bit-exact against their own valid references; the NVFP4 round
+  bit-identical; the qk-norm ULP. At the prompt position the degenerate
+  softmax makes the core output the cached V (dense-attention-verdict.txt:
+  the oracle's own kqv_out carries F16 V rounding at max 1.0e-4). Our cache
+  stores bf16, the oracle's F16 — the bf16/F16 grid difference is the same
+  order as the observed residual.
+- Reaching the oracle floor needs an F16 KV cache. That touches SHARED
+  seams: v1::ResolveKvCacheDType (no F16 selection exists) and the
+  vt::PagedAttention kernel that reads the cache (plus the model-local
+  Kolibri11SparseMask reader and the K-rounding/cache-write sites).
+  Reported NEEDS_DECISION on that seam rather than changed model-locally.
+  The deeper attention-core class mirror remains the stopped f64
+  flash-attention reference item (out of scope by direction).
+
+## Token behavior
+
+Raw probe with the arm ON: 9224, 46, 543 (j=0,1 match; j=2 unchanged, as
+expected — the j=2 divergence forms downstream of layer 0). Raw probe with
+the arm OFF (default): identical 9224, 46, 543. Hermetic gates green after
+the change: layer0 132/132, moe_tower 627/627, dense 134/134, indexer green,
+stagedump 9/9.
+
+Scratch: /tmp/kolibri11-u3-oracle-tap/{u3-l0f32-dump.tsv,u3-l0f32-dump2.tsv}
+(U3 dump, decode 1 = the prompt forward; ffn_norm-0 = our dh2 at L0,
+attn_oproj-0 = our post-o_proj attention output).
