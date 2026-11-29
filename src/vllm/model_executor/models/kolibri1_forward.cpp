@@ -877,6 +877,34 @@ DBuf DenseBlock(Dev d, const Kolibri1LayerWeights& lw, const Tensor& x,
   return LinearBT(d, a.t(), lw.dense_down, t, DType::kBF16, "dense_down");
 }
 
+// f32 SiLU-and-mul, the oracle's op on the f32 stream (the hermetic dense
+// and tower gates prove the exact form: x/(1+e^-x) * y, kolibri1.cpp:497-540).
+void SiluMulF32(const float* g, const float* u, float* a, int64_t n) {
+  for (int64_t i = 0; i < n; ++i) {
+    const float v = g[i];
+    a[i] = (v / (1.0F + std::exp(-v))) * u[i];
+  }
+}
+
+// Kolibri-1.1 U3 dense prefix, the f32-graph mirror: f32 activations over
+// the STORED quantized gate/up/down through vt::MatmulBTQuant, f32 SiLU-mul,
+// bf16 out so the residual stream is untouched.
+DBuf DenseBlockF32(Dev d, const Kolibri1LayerWeights& lw, const Tensor& x,
+                   int64_t t) {
+  DBuf x32(d, DType::kF32, {t, x.shape[1]});
+  vt::CastF32(d.q, x32.t(), x);
+  DBuf g = LinearBT(d, x32.t(), lw.dense_gate, t, DType::kF32, "dense_gate");
+  DBuf u = LinearBT(d, x32.t(), lw.dense_up, t, DType::kF32, "dense_up");
+  DBuf a(d, DType::kF32, {t, BTOutN(lw.dense_up)});
+  SiluMulF32(static_cast<const float*>(g.ptr()),
+             static_cast<const float*>(u.ptr()),
+             static_cast<float*>(a.ptr()), t * BTOutN(lw.dense_up));
+  DBuf o = LinearBT(d, a.t(), lw.dense_down, t, DType::kF32, "dense_down");
+  DBuf out(d, DType::kBF16, {t, BTOutN(lw.dense_down)});
+  vt::CastBf16(d.q, out.t(), o.t());
+  return out;
+}
+
 // ── MoE block (kolibri1.py:126-207) ─────────────────────────────────────────
 
 // SCRATCH DEBUG (layer-1 moe localization, defined after StageDump below;
@@ -1197,6 +1225,148 @@ DBuf MoeBlock(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
   prof::Scope prof_combine("moe_combine");
   vt::MoeCombine(d.q, out.t(), expert_out.t(), dtw.t(), &shared_t,
                  /*routed_scale=*/1.0f);
+  return out;
+}
+
+// Kolibri-1.1 U3 MoE, the f32-graph mirror of the pinned oracle
+// (llama.cpp 5f4d22289 kolibri1.cpp:440-540). The routed and shared experts
+// project through vt::MatmulBTQuant on the STORED quantized towers — the
+// seam tests/vllm/models/test_kolibri11_moe_tower.cpp proves at ULP against
+// the oracle taps; the router dot, bias add, sigmoid gating, SiLU-mul and
+// the weighted combine run in f32 with the oracle's own accumulation order.
+// In and out stay bf16 so the residual stream is untouched; when the Owed
+// loader-side dequant-at-use fix replaces the weight source, only the
+// loader's residency changes — this seam stays.
+DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
+                 const Tensor& dhn, int64_t t, int64_t layer) {
+  const int64_t h = p.hidden_size;
+  const int64_t e = p.num_experts;
+  const int64_t top_k = p.num_experts_per_tok;
+  const int64_t inter = p.moe_intermediate_size;
+  const int64_t sinter = p.shared_expert_intermediate_size;
+
+  // f32 activation copy: bf16 values are f32-exact, so the cast is lossless.
+  DBuf x32(d, DType::kF32, {t, h});
+  vt::CastF32(d.q, x32.t(), dhn);
+
+  // Router logits: the stored F32 gate with the ggml_vec_dot_f32
+  // accumulation order (ggml/src/ggml-cpu/vec.cpp:11 at 5f4d22289): 4 NEON
+  // partial accumulators of 4 lanes with FMA, reduced (a0+a1)+(a2+a3), then
+  // the scalar leftovers — the order the hermetic router gate proves.
+  Tensor rt = ResidentWeight(d, w.router_gate, {e, h});
+  const auto* rw = static_cast<const float*>(rt.data);
+  const auto* xh = static_cast<const float*>(x32.ptr());
+  std::vector<float> logits(static_cast<size_t>(t) * e);
+  for (int64_t i = 0; i < t; ++i) {
+    const float* xr = xh + i * h;
+    for (int64_t n = 0; n < e; ++n) {
+      const float* wr = rw + n * h;
+      float acc[4] = {0, 0, 0, 0};
+      const int64_t np = h & ~int64_t{15};
+      for (int64_t k = 0; k < np; k += 16)
+        for (int j = 0; j < 4; ++j)
+          for (int l = 0; l < 4; ++l)
+            acc[j] = std::fma(xr[k + j * 4 + l], wr[k + j * 4 + l], acc[j]);
+      float sum = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+      for (int64_t k = np; k < h; ++k) sum += xr[k] * wr[k];
+      logits[static_cast<size_t>(i) * e + n] = sum;
+    }
+  }
+  std::vector<float> bias(static_cast<size_t>(e));
+  {
+    prof::Scope prof("moe_d2h");
+    Tensor bt = ResidentWeight(d, w.e_score_correction_bias, {e});
+    vt::Backend& be = vt::GetBackend(d.q.device.type);
+    be.Copy(d.q, bias.data(), bt.data, static_cast<size_t>(e) * sizeof(float));
+    be.Synchronize(d.q);
+  }
+  Kolibri1HostRouting route;
+  {
+    prof::Scope prof("moe_topk");
+    route = SigmoidLogitAddRouting(logits, bias, t, e, top_k);
+  }
+  RouteDump(layer, logits, route, t, e, top_k);
+
+  // Shared expert: UNGATED, always added (kolibri1.cpp:494-509). f32
+  // interior over the stored-quant shared projections.
+  DBuf sg =
+      LinearBT(d, x32.t(), w.shared_experts.gate_proj, t, DType::kF32,
+               "moe_shared_gate");
+  DBuf su =
+      LinearBT(d, x32.t(), w.shared_experts.up_proj, t, DType::kF32,
+               "moe_shared_up");
+  DBuf sa(d, DType::kF32, {t, sinter});
+  SiluMulF32(static_cast<const float*>(sg.ptr()),
+             static_cast<const float*>(su.ptr()),
+             static_cast<float*>(sa.ptr()), t * sinter);
+  DBuf sdown =
+      LinearBT(d, sa.t(), w.shared_experts.down_proj, t, DType::kF32,
+               "moe_shared_down");
+
+  // Routed experts: one selected expert at a time, in the routing's own
+  // descending-score order (the oracle's raw argsort order the hermetic
+  // gate pins), each projection through MatmulBTQuant with f32 activations.
+  DBuf out32(d, DType::kF32, {t, h});
+  out32.Zero(d);
+  // SCRATCH AUDIT TAP (VT_KOLIBRI11_U3_DUMP): the routed-only sum, so the
+  // oracle's ffn_moe_out-2 (routed, pre-shared) is comparable directly.
+  const bool u3_audit = std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr;
+  DBuf routed32(d, DType::kF32, u3_audit ? std::vector<int64_t>{t, h}
+                                         : std::vector<int64_t>{});
+  if (u3_audit) routed32.Zero(d);
+  auto row_view = [](const Tensor& src, int64_t row) {
+    Tensor v = src;
+    v.shape[0] = 1;
+    v.data = static_cast<char*>(v.data) +
+             row * v.stride[0] * vt::SizeOf(src.dtype);
+    return v;
+  };
+  for (int64_t i = 0; i < t; ++i) {
+    for (int64_t kk = 0; kk < top_k; ++kk) {
+      const size_t slot = static_cast<size_t>(i * top_k + kk);
+      const int64_t id = route.ids[slot];
+      const float weight = route.weights[slot];
+      const Kolibri1ExpertWeights& ex = w.experts[static_cast<size_t>(id)];
+      DBuf g = LinearBT(d, row_view(x32.t(), i), ex.gate_proj, 1, DType::kF32,
+                        "routed_gate");
+      DBuf u = LinearBT(d, row_view(x32.t(), i), ex.up_proj, 1, DType::kF32,
+                        "routed_up");
+      DBuf a(d, DType::kF32, {1, inter});
+      SiluMulF32(static_cast<const float*>(g.ptr()),
+                 static_cast<const float*>(u.ptr()),
+                 static_cast<float*>(a.ptr()), inter);
+      DBuf dwn = LinearBT(d, a.t(), ex.down_proj, 1, DType::kF32,
+                          "routed_down");
+      const auto* dr = static_cast<const float*>(dwn.ptr());
+      auto* orow = static_cast<float*>(out32.ptr()) + i * h;
+      auto* rrow = u3_audit ? static_cast<float*>(routed32.ptr()) + i * h
+                            : nullptr;
+      for (int64_t j = 0; j < h; ++j) {
+        orow[j] += weight * dr[j];
+        if (rrow != nullptr) rrow[j] += weight * dr[j];
+      }
+    }
+    // The shared term joins AFTER the routed sum (kolibri1.cpp:510-520).
+    const auto* sr = static_cast<const float*>(sdown.ptr()) + i * h;
+    auto* orow = static_cast<float*>(out32.ptr()) + i * h;
+    for (int64_t j = 0; j < h; ++j) orow[j] += sr[j];
+  }
+
+  if (layer == 2) {
+    // NOTE: read AFTER the router dot — a tap read straight after CastF32
+    // races the pool thread and has already produced one false finding here
+    // (PROCESS 2026-11-26). The dot's host read is the sync point.
+    U3Dump("moe_ffn_inp-2", layer, x32.t(), t * h);
+    Tensor lt = dense_attn::MakeTensor(logits.data(), DType::kF32, d.q.device,
+                                       {t, e});
+    U3Dump("moe_logits-2", layer, lt, t * e);
+    if (u3_audit) U3Dump("moe_routed-2", layer, routed32.t(), t * h);
+    U3Dump("moe_shared-2", layer, sdown.t(), t * h);
+    U3Dump("moe_out32-2", layer, out32.t(), t * h);
+  }
+
+  DBuf out(d, DType::kBF16, {t, h});
+  vt::CastBf16(d.q, out.t(), out32.t());
   return out;
 }
 
@@ -1561,8 +1731,14 @@ ForwardLogits ForwardKolibri1Forward(
     StageDump("dh2", l, dh2, d);
 
     // Kolibri-1.1 dense prefix replaces the MoE tower on mlp_only_layers.
-    DBuf moe = lw.is_dense ? DenseBlock(d, lw, dh2.t(), t)
-                           : MoeBlock(d, lw.moe, p, dh2.t(), t, l);
+    // The U3 f32-graph mirror (indexer_top_k > 0) routes both arms through
+    // the f32-interior, bf16-interfaced blocks; 1.0 keeps its path.
+    const bool u3_f32_moe = p.indexer_top_k > 0;
+    DBuf moe =
+        lw.is_dense ? (u3_f32_moe ? DenseBlockF32(d, lw, dh2.t(), t)
+                                  : DenseBlock(d, lw, dh2.t(), t))
+                    : (u3_f32_moe ? MoeBlockF32(d, lw.moe, p, dh2.t(), t, l)
+                                  : MoeBlock(d, lw.moe, p, dh2.t(), t, l));
     StageDump("moe", l, moe, d);
     DBuf moe_n(d, DType::kBF16, {t, h});
     Tensor w_pf = ResidentWeight(d, lw.post_ffn_norm, {h});

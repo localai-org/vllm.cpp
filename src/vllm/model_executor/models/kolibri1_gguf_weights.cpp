@@ -155,6 +155,38 @@ Kolibri1ExpertWeights OwnExpert(const std::vector<uint16_t>& gate_dq,
   return x;
 }
 
+Kolibri1ExpertWeights OwnExpertQuant(const GgufTensorInfo& gate,
+                                     const GgufTensorInfo& up,
+                                     const GgufTensorInfo& down, int64_t e,
+                                     int64_t inter, int64_t hidden) {
+  // Kolibri-1.1 U3: keep the expert's slice of the stacked tower in its
+  // STORED quant type (the same OwnGgufQuantBlocks row_offset cut the
+  // hermetic tower gate proves against the oracle taps,
+  // tests/vllm/models/test_kolibri11_moe_tower.cpp). The eager bf16 masters
+  // the 1.0 path builds cannot mirror the oracle's quantized dots, and they
+  // double the tower's resident bytes.
+  Kolibri1ExpertWeights x;
+  x.gate_proj.bf16 = vllm::OwnGgufQuantBlocks(gate, inter, hidden,
+                                              e * inter, nullptr, false, false,
+                                              false);
+  x.up_proj.bf16 = vllm::OwnGgufQuantBlocks(up, inter, hidden, e * inter,
+                                            nullptr, false, false, false);
+  x.down_proj.bf16 = vllm::OwnGgufQuantBlocks(down, hidden, inter, e * hidden,
+                                              nullptr, false, false, false);
+  return x;
+}
+
+// The router gate read verbatim in its stored dtype. The oracle's graph runs
+// the F32 router with an f32 dot (kolibri1.cpp:460-479); a bf16 master
+// cannot mirror it.
+OwnedTensor OwnVerbatim(const GgufFile& g, const std::string& name,
+                        vt::DType dt, std::vector<int64_t> shape) {
+  const GgufTensorInfo& t = g.Get(name);
+  OwnedTensor o = MakeOwned(dt, shape);
+  std::memcpy(o.bytes.data(), t.data, ShapeNumel(shape) * vt::SizeOf(dt));
+  return o;
+}
+
 std::string Blk(int64_t il, const char* suffix) {
   return "blk." + std::to_string(il) + "." + suffix;
 }
@@ -471,18 +503,35 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
                                  p.head_dim);
 
     if (lw.is_dense) {
-      // Kolibri-1.1 dense prefix: one FFN, no expert tower.
+      // Kolibri-1.1 dense prefix: one FFN, no expert tower. The U3
+      // keep-quant path stores the projections in their stored quant type
+      // (OwnProjection), the same treatment the attention projections get;
+      // DenseBlockF32 runs the f32 interior on them.
       const std::string dg = Blk(l, "ffn_gate.weight");
       const std::string du = Blk(l, "ffn_up.weight");
       const std::string dd = Blk(l, "ffn_down.weight");
-      lw.dense_gate.bf16 = OwnBf16(gguf, dg, gguf.Get(dg).shape);
-      lw.dense_up.bf16 = OwnBf16(gguf, du, gguf.Get(du).shape);
-      lw.dense_down.bf16 = OwnBf16(gguf, dd, gguf.Get(dd).shape);
+      if (g_u3_keep_quant) {
+        lw.dense_gate = OwnProjection(gguf, dg, gguf.Get(dg).shape[0],
+                                      gguf.Get(dg).shape[1]);
+        lw.dense_up = OwnProjection(gguf, du, gguf.Get(du).shape[0],
+                                    gguf.Get(du).shape[1]);
+        lw.dense_down = OwnProjection(gguf, dd, gguf.Get(dd).shape[0],
+                                      gguf.Get(dd).shape[1]);
+      } else {
+        lw.dense_gate.bf16 = OwnBf16(gguf, dg, gguf.Get(dg).shape);
+        lw.dense_up.bf16 = OwnBf16(gguf, du, gguf.Get(du).shape);
+        lw.dense_down.bf16 = OwnBf16(gguf, dd, gguf.Get(dd).shape);
+      }
     } else {
-    // Router gate [num_experts, hidden], verbatim (the reader's row-major
-    // [out, in] IS LinearBTRaw's orientation).
+    // Router gate [num_experts, hidden]: the U3 keep-quant path reads the
+    // stored F32 bytes verbatim (OwnVerbatim), because the oracle's router
+    // dot is f32 (kolibri1.cpp:460-479) and MoeBlockF32 reproduces it.
     lw.moe.router_gate =
-        OwnBf16(gguf, Blk(l, "ffn_gate_inp.weight"), {p.num_experts, h});
+        g_u3_keep_quant
+            ? OwnVerbatim(gguf, Blk(l, "ffn_gate_inp.weight"), vt::DType::kF32,
+                          {p.num_experts, h})
+            : OwnBf16(gguf, Blk(l, "ffn_gate_inp.weight"),
+                      {p.num_experts, h});
     // e_score_correction_bias stays F32 — the same widening the safetensors
     // loader does (kolibri1_weights.cpp), already at its resident dtype here.
     {
@@ -497,10 +546,19 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
     }
 
     // Dequantize each stacked tower ONCE for the layer, then cut the 384
-    // experts out of the resident decode (see OwnBf16RowSlice).
+    // experts out of the resident decode (see OwnBf16RowSlice). The U3
+    // keep-quant path skips the eager dequant entirely: every expert stays
+    // a stored-quant slice (OwnExpertQuant) that routes to MatmulBTQuant.
     const GgufTensorInfo& gate = gguf.Get(Blk(l, "ffn_gate_exps.weight"));
     const GgufTensorInfo& up = gguf.Get(Blk(l, "ffn_up_exps.weight"));
     const GgufTensorInfo& down = gguf.Get(Blk(l, "ffn_down_exps.weight"));
+    lw.moe.experts.resize(static_cast<size_t>(p.num_experts));
+    if (g_u3_keep_quant) {
+      for (int64_t e = 0; e < p.num_experts; ++e) {
+        lw.moe.experts[static_cast<size_t>(e)] =
+            OwnExpertQuant(gate, up, down, e, inter, h);
+      }
+    } else {
     std::vector<uint16_t> gate_dq = DequantGgufRowToBf16(
         gate.ggml_type, gate.data,
         gate.shape[0] * gate.shape[1] * gate.shape[2], 1.0F);
@@ -509,17 +567,19 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
     std::vector<uint16_t> down_dq = DequantGgufRowToBf16(
         down.ggml_type, down.data,
         down.shape[0] * down.shape[1] * down.shape[2], 1.0F);
-    lw.moe.experts.resize(static_cast<size_t>(p.num_experts));
     for (int64_t e = 0; e < p.num_experts; ++e) {
       lw.moe.experts[static_cast<size_t>(e)] =
           OwnExpert(gate_dq, up_dq, down_dq, gate, up, down, e, inter, h);
     }
+    }
+    // The shared expert gets the same keep-quant treatment as the routed
+    // ones (OwnProjection is the keep-quant-aware loader).
     lw.moe.shared_experts.gate_proj =
-        OwnProjectionBf16(gguf, Blk(l, "ffn_gate_shexp.weight"), inter, h);
+        OwnProjection(gguf, Blk(l, "ffn_gate_shexp.weight"), inter, h);
     lw.moe.shared_experts.up_proj =
-        OwnProjectionBf16(gguf, Blk(l, "ffn_up_shexp.weight"), inter, h);
+        OwnProjection(gguf, Blk(l, "ffn_up_shexp.weight"), inter, h);
     lw.moe.shared_experts.down_proj =
-        OwnProjectionBf16(gguf, Blk(l, "ffn_down_shexp.weight"), h, inter);
+        OwnProjection(gguf, Blk(l, "ffn_down_shexp.weight"), h, inter);
     }
   }
   return w;
