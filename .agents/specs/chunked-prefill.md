@@ -29,7 +29,9 @@ In scope:
 - An engine-level prefill chunk size (the `-ub` analog), plumbed from
   `EngineParams`/CLI through the runner to the forward boundary.
 - The split rule that turns a scheduled token range into chunks, pinned from
-  llama.cpp source at the oracle revision (see Upstream anchors).
+  llama.cpp source at the oracle revision (see Upstream anchors). The pinned
+  mechanism is the SERVER prompt-fill checkpoint policy, not `llama-batch.cpp`
+  splitting (amended 2026-11-29 after the decisive experiment, below).
 - Conv/recurrent-state hand-off across chunk boundaries, mirroring how
   llama.cpp carries hybrid state from one ubatch to the next.
 - A focused test proving the chunk sequence for a fixed prompt shape.
@@ -49,18 +51,37 @@ Out of scope:
 
 ## Upstream anchors
 
-- Oracle: llama.cpp `abca69200` (pinned in the W1 row's evidence,
-  `docs/bench-evidence/new-candidate-inkling2-w1-20261125/oracle-revision.txt`).
-- Batch splitting: `src/llama-batch.cpp`, `llama_batch_allocr::split` and
-  `llama_batch_allocr::ubatch_add` at `abca69200` — the implementer pins the
-  exact rule (file:line) before coding. The observed denominator: a 10-token
-  prompt with `-b 16 -ub 16` produced graphs of **1, 2, 6, 4 tokens** in one
-  request (`focused.log` 2026-11-26 record); the 1-token graph is the first
-  prefill graph, warmup graphs are separate and excluded by `--no-warmup`.
-- Server prompt processing loop: `tools/server/server.cpp` prompt-processing
-  path at `abca69200` (how the server hands batches to the context).
-- Hybrid state carry: `src/llama-context.cpp` / `src/llama-graph.cpp`
-  memory-hybrid input handling at `abca69200`.
+Oracle: llama.cpp `abca69200` (pinned in the W1 row's evidence,
+`docs/bench-evidence/new-candidate-inkling2-w1-20261125/oracle-revision.txt`).
+
+AMENDED 2026-11-29 — the decisive instrumented experiment (two clean passes,
+exact 10-token golden prompt, `cache_prompt=false`, `--no-warmup`, `-b 16
+-ub 16`; logs `/tmp/ubatch-exp-pass{1,2,5,6,7}.log`; fprintf at the ubatch
+consumption point `/tmp/llamacpp-inkling-tap/src/llama-context.cpp:2355`)
+observed the oracle's real prefill graph formation and falsified the original
+anchor:
+
+- The observed prefill sequence is **6, then 4** ubatches (`tokens_evaluated=10`).
+- The 6/4 split is the **server prompt-fill checkpoint policy**:
+  `tools/server/server-context.cpp` `pre_decode()` breaks the fill early at
+  `checkpoint_offsets[] = {4 + n_ubatch, 4}` when
+  `task->n_tokens() == prompt_n + min(n_batch, offset)` (upstream PR #20288,
+  `n_ctx_checkpoints` default ON for completion tasks). It is NOT
+  `llama-batch.cpp` splitting: `llama_memory_hybrid_iswa::init_batch`
+  (`src/llama-memory-hybrid-iswa.cpp:92`) calls
+  `split_equal(n_ubatch, ..., n_keep_tail = n_rs_seq > 0 ? n_rs_seq+1 : 0)`;
+  with `n_rs_seq = 0` the fill is greedy — one ubatch per server batch
+  (`src/llama-batch.cpp:665-833`, `split_equal`, `split_seq`, `split_simple`,
+  `ubatch_add`).
+- **The 1- and 2-token graphs in the old W1 record are LOAD-TIME PROBES**, not
+  prompt tokens: the 2-token graph fires before `srv load_model: initializing`
+  and survives `--no-warmup`. This resolves the record's internal contradiction
+  (1+2+6+4 = 13 ≠ 10). Probe graphs are excluded by CONSTRUCTION (they precede
+  serving), not by `--no-warmup` — the original spec's claim is falsified and
+  stands withdrawn.
+- Server anchor: `tools/server/server-context.cpp` `pre_decode()` at
+  `abca69200` — the implementer pins the exact checkpoint-offset rule
+  (file:line) and encodes IT, not a fitted sequence.
 
 ## Design
 
@@ -78,7 +99,8 @@ Out of scope:
 3. The split rule is transcribed, not invented: pin the llama.cpp rule from
    source, record `file:line` in this spec's Outcome, and encode the rule in one
    function with a table test. The observed 10-token/`-ub 16` sequence
-   (1, 2, 6, 4) is the concrete case.
+   (6, 4) is the concrete case; load-time probe graphs are excluded by
+   construction, not by `--no-warmup`.
 4. Bit-parity contract: with the oracle's serving batch shape pinned
    (`-b`/`-ub` equivalents) and this row's chunking enabled, a consuming model
    port running the exact token gate must reproduce the oracle's graph
@@ -88,17 +110,17 @@ Out of scope:
 
 ## Risks
 
-- R1: The pinned split rule may not reproduce 1,2,6,4 from first principles
-  (the observed sequence could depend on server-side prompt-cache state, not
-  only `-b`/`-ub`). Evidence: the W1 probe with growing prefixes hit cache hits
-  and produced no further graphs (`focused.log` 2026-11-26). Mitigation: pin
-  from `llama-batch.cpp` source, not from logs alone; if source and observation
-  disagree, stop and report `NEEDS_DECISION` — do not invent a rule that fits
-  the logs.
+- R1: RESOLVED by the 2026-11-29 experiment — the observed sequence is server
+  checkpoint policy (`pre_decode()` `checkpoint_offsets`), which the original
+  reading missed; the 1/2-token graphs are load-time probes. The remaining risk
+  is checkpoint-policy gating (`n_ctx_checkpoints` defaults, task type): the
+  split rule must encode those gates, not a hard-coded {6,4}. If a gate is
+  ambiguous in source, stop and report `NEEDS_DECISION`.
 - R2: Within-graph position dependence is not yet fully explained: in the W1
-  per-position table, position 1 (inside the oracle's 2-token graph) differs
-  pre-conv at 2.0e-4 while position 0 (same graph) matches at 9.1e-8. Chunking
-  alone may not close the residue. Mitigation: this row lands the seam + tests;
+  per-position table, position 1 differs pre-conv at 2.0e-4 while position 0
+  (same 6-token oracle graph; the old "2-token graph" attribution was a
+  load-time probe mislabel) matches at 9.1e-8. Chunking alone may not close the
+  residue. Mitigation: this row lands the seam + tests;
   the consuming row's gate is the judge. If the gate stays red with boundaries
   matched, the residue hunt returns to the consuming row with the new
   instrument (planner-allocated wdata capture) — that is a stop condition for
@@ -117,9 +139,10 @@ Out of scope:
 Red-first, smallest failing test first:
 
 - T1: the split-rule function, table-driven: 10-token prompt with ub=16 yields
-  chunks (1, 2, 6, 4); boundary cases (prompt <= ub, prompt == ub, prompt >
-  ub with remainder, multi-sequence ranges) each asserted against the pinned
-  rule. RED before the rule exists.
+  chunks (6, 4) under the pinned server checkpoint rule; boundary cases (prompt
+  <= ub, prompt == ub, prompt > ub with remainder, checkpoints disabled
+  (`n_ctx_checkpoints` off -> no split), multi-sequence ranges) each asserted
+  against the pinned rule. RED before the rule exists.
 - T2: runner-level: with the knob set, one scheduled prefill step of N tokens
   produces N_chunk forward calls with the pinned chunk sizes, in order. RED
   before plumbing.
