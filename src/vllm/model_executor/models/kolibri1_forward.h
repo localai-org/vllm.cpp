@@ -27,6 +27,17 @@ namespace vllm {
 // `multi_kv` resolves each layer's PagedKvCache by layer name; null falls back
 // to `attn_kv[layer]` (the single-group layout). Logits gather follows
 // `logits_indices` when it is a strict subset of the step.
+// Shared-KV resolution (Kolibri-1.1): a layer whose `kv_source_layers[l]`
+// names a DIFFERENT layer owns no K/V projection and must read the SOURCE
+// layer's cache entry — the oracle's consumer layers read the donor's cells
+// (llama.cpp PR #32891 build_attn_sparse), and the engine's per-layer legacy
+// buffer layout otherwise gives a consumer its own never-written buffer (the
+// exactly-zero attn_out defect; test_kolibri11_kv_source.cpp). Returns the
+// index into `attn_kv` that layer `l` must read.
+int64_t Kolibri1KvEntryForLayer(const MultiKvCacheIndex* multi_kv,
+                                int64_t attn_kv_size,
+                                const std::vector<int64_t>& kv_source_layers,
+                                int64_t l);
 // The PRODUCTION UNCACHED fp8-block dequant: the exact bytes the CPU
 // forward feeds to the GEMM when the dequant cache is disabled (the
 // `DequantFp8Block` body in kolibri1_forward.cpp). Exposed for the
