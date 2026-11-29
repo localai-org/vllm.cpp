@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01M8FKEEA4VJBDK75035DR365J
 Title: Prefill graph formation must follow the oracle server's ubatch chunking
 Row: ENG-CHUNKED-PREFILL
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-11-27
-Updated: 2026-11-27
-Closed: -
+Updated: 2026-11-29
+Closed: 2026-11-29
 
 ## Problem
 
@@ -16,4 +16,4 @@ Our CPU prefill computes projections one token at a time (per-token matvec), so 
 
 ## Resolution
 
--
+Falsified by measurement (2026-11-28, consumer-measured): the premise that divergence comes from batch-shape-dependent matmul accumulation fixable by matching the oracle's graph boundaries does not hold on our side. The consuming Inkling-2-Mini W1 raw token gate ran with chunking ENGAGED at the oracle shape (knob=16): the runner's chunk plan was (1,4) for the 5-token prompt, two ModelRegistry::Forward calls, stderr-verified in the exact failing run (probe record, /tmp/inkling2-w1/docs/bench-evidence/new-candidate-inkling2-w1-20261125/focused.log lines 1041-1050, worktree a2fdde9f6), and the raw gate did NOT move (j=5 flips 151663 vs oracle 161721, unchanged), with the per-position pre/post-conv table byte-identical with and without chunking. Our quantized kernels compute each output row independently, so the oracle server's graph formation does not change per-row numerics here. The residue's actual mechanism is the kernel CLASS (repacked vs vec_dot), owned by the consuming row. The seam itself landed mutation-verified and inert-by-default; the falsification closes this issue per the falsified-by-the-tree rule.
