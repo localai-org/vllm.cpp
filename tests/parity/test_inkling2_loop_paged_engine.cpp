@@ -167,6 +167,7 @@ TEST_CASE("inkling2_loop first-divergence map across all oracle prompts") {
   ep.device = vllm::Device::kCPU;
   ep.max_model_len = 512;
   ep.max_num_seqs = 1;
+    ep.prefill_ubatch = 16;
   auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
   int prompts = 0;
   for (const char* mode : {"raw", "chat"}) {
@@ -263,6 +264,10 @@ TEST_CASE("inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200")
     ep.device = vllm::Device::kCPU;
     ep.max_model_len = 512;
     ep.max_num_seqs = 1;
+    // Gate config: pin the oracle server's serving shape (-b 16 -ub 16), so
+    // prefill graph formation and thus the dispatched kernel family match
+    // llama.cpp abca69200. Not an arithmetic or tolerance change.
+    ep.prefill_ubatch = 16;
     MESSAGE("inkling2_loop: loading " << model << " through FromModelDir");
     auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
     MESSAGE("inkling2_loop: loaded; starting generation");
