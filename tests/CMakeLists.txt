@@ -4122,6 +4122,12 @@ vllm_cpp_add_test(test_ops_paged_attn_dtype vt/test_ops_paged_attn_dtype.cpp)
 # ops.cpp:8858-9076 @ 5f4d22289), inert-by-default, bit-exact vs the
 # transcription reference.
 vllm_cpp_add_test(test_ops_paged_attn_ggml_flash_order vt/test_ops_paged_attn_ggml_flash_order.cpp)
+# KOLIBRI11-U3: the F16 KV-cache arm — the resolver stays T-inert by default,
+# VT_KV_CACHE_F16=1 selects F16 rows distinct from the bf16 default.
+vllm_cpp_add_test(test_kv_cache_f16_arm vt/test_kv_cache_f16_arm.cpp)
+# KOLIBRI11-U3: the F16 KV-cache arm — the resolver stays T-inert by default,
+# VT_KV_CACHE_F16=1 selects F16 rows distinct from the bf16 default.
+vllm_cpp_add_test(test_kv_cache_f16_arm vt/test_kv_cache_f16_arm.cpp)
 vllm_cpp_add_test(test_ops_sample vt/test_ops_sample.cpp)
 if(UNIX)
   add_test(NAME test_rocm_sample_scratch

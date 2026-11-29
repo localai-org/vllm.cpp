@@ -701,20 +701,19 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
   const int64_t bs = k_cache.shape[1];
   const int64_t kc_blk = k_cache.stride[0], kc_pg = k_cache.stride[1],
                 kc_hd = k_cache.stride[2];
-  VT_CHECK(k_cache.dtype == DType::kBF16,
-           "kolibri1: U3 sparse mask requires a bf16 K cache");
+  VT_CHECK(k_cache.dtype == DType::kBF16 || k_cache.dtype == DType::kF16,
+           "kolibri1: U3 sparse mask requires a bf16 or F16 K cache");
 
   // Routing key: first KV head of every cached position, rounded to NVFP4.
   std::vector<float> k_route(static_cast<size_t>(n_kv * dh));
   const auto* kb = static_cast<const uint16_t*>(k_cache.data);
+  const bool k_f16 = k_cache.dtype == DType::kF16;
   for (int64_t s = 0; s < n_kv; ++s) {
     const int64_t base = (s / bs) * kc_blk + (s % bs) * kc_pg;
     for (int64_t e = 0; e < dh; ++e) {
       const uint16_t bits = kb[base + kc_hd + e];
-      const uint32_t u = static_cast<uint32_t>(bits) << 16;
-      float f;
-      std::memcpy(&f, &u, sizeof(f));
-      k_route[static_cast<size_t>(s * dh + e)] = f;
+      k_route[static_cast<size_t>(s * dh + e)] =
+          k_f16 ? vt::F16ToF32(bits) : vt::BF16ToF32(bits);
     }
   }
   RoundNvfp4(k_route.data(), k_route.data(), n_kv * dh);
@@ -880,12 +879,24 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
         RoundKvNvfp4F32(v3, t * hkv * dh);
         if (layer == 4) U3Dump("post_Kcur_nvfp4-4", layer, k3, t * hkv * dh);
       }
-      // The paged cache stays bf16; NVFP4 values are exact in bf16.
-      // Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
-      DBuf k3c(d, DType::kBF16, {t, hkv, dh});
-      DBuf v3c(d, DType::kBF16, {t, hkv, dh});
-      vt::CastBf16(d.q, k3c.t(), k3);
-      vt::CastBf16(d.q, v3c.t(), v3);
+      // The paged cache holds the resolved KV dtype: bf16 by default (NVFP4
+      // values are exact in bf16), F16 when the VT_KV_CACHE_F16 arm is
+      // selected — mirroring llama-context.cpp:4441-4442, whose flash kernel
+      // reads F16-rounded K/V (W1 Inkling pattern, e8e8b3d3b). The F16
+      // narrowing is F32ToF16 round-to-nearest-even off the f32 K/V, the
+      // same round the oracle's F16 cache write does.
+      const DType cache_dt = k_cache.dtype;
+      VT_CHECK(cache_dt == DType::kBF16 || cache_dt == DType::kF16,
+               "kolibri1: unsupported KV-cache dtype for the write path");
+      DBuf k3c(d, cache_dt, {t, hkv, dh});
+      DBuf v3c(d, cache_dt, {t, hkv, dh});
+      if (cache_dt == DType::kF16) {
+        vt::CastF16(d.q, k3c.t(), k3);
+        vt::CastF16(d.q, v3c.t(), v3);
+      } else {
+        vt::CastBf16(d.q, k3c.t(), k3);
+        vt::CastBf16(d.q, v3c.t(), v3);
+      }
       dense_attn::WriteKvCache(d.q, kv, k3c.t(), v3c.t(), k_cache, v_cache,
                                si.slot_mapping.t());
     }

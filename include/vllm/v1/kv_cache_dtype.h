@@ -28,8 +28,20 @@ namespace vllm::v1 {
 
 inline vt::DType ResolveKvCacheDType() {
   const char* kv_f32_env = std::getenv("VT_KV_CACHE_F32");
-  return (kv_f32_env != nullptr && kv_f32_env[0] == '1') ? vt::DType::kF32
-                                                         : vt::DType::kBF16;
+  if (kv_f32_env != nullptr && kv_f32_env[0] == '1') return vt::DType::kF32;
+  // F16 arm (KOLIBRI11-U3, 2026-11-29): `VT_KV_CACHE_F16=1` selects the F16
+  // KV storage llama.cpp itself defaults to (llama-context.cpp:4441-4442 sets
+  // the KV cache type to F16, and the W1 Inkling row mirrored exactly that
+  // rounding on cache write, inkling2_loop_paged.cpp @ e8e8b3d3b). The model
+  // narrows K/V with F16 round-to-nearest-even BEFORE the store, so the
+  // existing same-dtype ReshapeAndCache memcpy path and the CPU
+  // PagedAttention kF16 read arm serve it unchanged. ADDITIVE: the default
+  // with no env stays bf16 and `VT_KV_CACHE_F32=1` keeps precedence, so
+  // every existing model and path is byte-identical when not selected
+  // (tests/vt/test_kv_cache_f16_arm.cpp pins both).
+  const char* kv_f16_env = std::getenv("VT_KV_CACHE_F16");
+  if (kv_f16_env != nullptr && kv_f16_env[0] == '1') return vt::DType::kF16;
+  return vt::DType::kBF16;
 }
 
 // ── The CacheDType surface as an ENUM (KV-NVFP4-TURBO W0, #2620) ─────────────
