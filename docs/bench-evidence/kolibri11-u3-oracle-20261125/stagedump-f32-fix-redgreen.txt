@@ -1,0 +1,12 @@
+# StageDump F32 underallocation red/green (ISSUE-LOCAL-01M8K5E8SE3M2BT5AR70D290Q5, 2026-11-29)
+
+RED (pre-fix body: n*2 allocation, unconditional bf16-pair decode), test_kolibri11_stagedump:
+  exit 134 (SIGABRT) — heap corruption abort before doctest could flush any output; the double-free/abort signature matches the field observation on the F32 embedding dump.
+  log: /tmp/stagedump-red.log (empty: process aborted inside StageDump's Download overflow)
+
+GREEN (fix: buffer sized vt::SizeOf(t.dtype), decode branches on dtype):
+  assertions: 9 | 9 passed | 0 failed | Status: SUCCESS!
+  F32 case asserts the printed sum equals the exact float sum and the F32 head values;
+  bf16 control case asserts the unchanged bf16 semantics (sum 31.5 over 1.0,-2.0,0.5,32.0).
+
+The TT arm copy (kolibri1_tt_forward.cpp StageDump) received the same dtype-aware fix; vllm target rebuilds clean.
