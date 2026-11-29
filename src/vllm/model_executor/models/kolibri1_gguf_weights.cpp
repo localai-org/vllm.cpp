@@ -91,20 +91,25 @@ OwnedTensor OwnBf16RowSlice(const std::vector<uint16_t>& dq,
   return o;
 }
 
-// An RMS-norm gamma: F32 on disk in this container, converted to the bf16 the
-// forward's ResidentWeight scratch consumes (the safetensors arm ships the
-// gammas as BF16 directly).
-OwnedTensor OwnNormBf16(const GgufFile& g, const std::string& name,
-                        int64_t dim) {
+// An RMS-norm gamma. The GGUF container stores every norm gamma as F32
+// (verified by direct header parse of the pinned Kolibri-1.1-Q4_K_M.gguf:
+// attn_norm / post_attention_norm / ffn_norm / post_ffw_norm / output_norm /
+// attn_q_norm / attn_k_norm are all GGML_TYPE_F32), and the pinned oracle
+// (llama.cpp PR #32891) keeps them F32 in memory and feeds them to an f32
+// rms_norm. Downcasting to bf16 here rounded the residual stream's scale
+// vector by up to 2^-8 relative, a divergence the oracle does not have. Keep
+// the STORED type verbatim. The safetensors arm ships its gammas as BF16
+// directly (verified in the Kolibri-1 shard headers), so that arm's loaders
+// are untouched and each arm mirrors its own oracle's dtype policy.
+OwnedTensor OwnNormF32(const GgufFile& g, const std::string& name,
+                       int64_t dim) {
   const GgufTensorInfo& t = g.Get(name);
   VT_CHECK(t.ggml_type == 0,  // GGML_TYPE_F32
            "kolibri1 gguf: " + name + " is not F32");
   VT_CHECK(t.shape.size() == 1 && t.shape[0] == dim,
            "kolibri1 gguf: " + name + " is not [" + std::to_string(dim) + "]");
-  OwnedTensor o = MakeOwned(vt::DType::kBF16, {dim});
-  auto* dst = reinterpret_cast<uint16_t*>(o.bytes.data());
-  const auto* src = reinterpret_cast<const float*>(t.data);
-  for (int64_t i = 0; i < dim; ++i) dst[i] = vt::F32ToBF16(src[i]);
+  OwnedTensor o = MakeOwned(vt::DType::kF32, {dim});
+  std::memcpy(o.bytes.data(), t.data, static_cast<size_t>(dim) * sizeof(float));
   return o;
 }
 
@@ -471,7 +476,7 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
   if (HasTensor(gguf, "output.weight")) {
     w.lm_head = OwnBf16(gguf, "output.weight", {v, h});
   }
-  w.final_norm = OwnNormBf16(gguf, "output_norm.weight", h);
+  w.final_norm = OwnNormF32(gguf, "output_norm.weight", h);
 
   w.layers.resize(static_cast<size_t>(p.num_hidden_layers));
   for (int64_t l = 0; l < p.num_hidden_layers; ++l) {
@@ -479,27 +484,27 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
     lw.is_sliding = p.IsSlidingLayer(l);
     lw.is_dense = p.IsDenseLayer(l);
     lw.shares_kv = p.KvSourceLayer(l) != l;
-    lw.input_layernorm = OwnNormBf16(gguf, Blk(l, "attn_norm.weight"), h);
+    lw.input_layernorm = OwnNormF32(gguf, Blk(l, "attn_norm.weight"), h);
     // The sandwich's four gammas under the converter's own names: attn_norm ->
     // input_layernorm, post_attention_norm -> post_attn_norm, ffn_norm ->
     // post_attention_layernorm (the residual-carrying norm before the MoE),
     // post_ffw_norm -> post_ffn_norm. Read off the file's own blk.0 tensor
     // table (2026-10-23), not from the issue's summary.
     lw.post_attn_norm =
-        OwnNormBf16(gguf, Blk(l, "post_attention_norm.weight"), h);
-    lw.post_attention_layernorm = OwnNormBf16(gguf, Blk(l, "ffn_norm.weight"), h);
-    lw.post_ffn_norm = OwnNormBf16(gguf, Blk(l, "post_ffw_norm.weight"), h);
+        OwnNormF32(gguf, Blk(l, "post_attention_norm.weight"), h);
+    lw.post_attention_layernorm = OwnNormF32(gguf, Blk(l, "ffn_norm.weight"), h);
+    lw.post_ffn_norm = OwnNormF32(gguf, Blk(l, "post_ffw_norm.weight"), h);
 
     lw.attn.q_proj = OwnProjection(gguf, Blk(l, "attn_q.weight"), q, h);
     if (!lw.shares_kv) {
       lw.attn.k_proj = OwnProjection(gguf, Blk(l, "attn_k.weight"), kv, h);
       lw.attn.v_proj = OwnProjection(gguf, Blk(l, "attn_v.weight"), kv, h);
-      lw.attn.k_norm = OwnNormBf16(gguf, Blk(l, "attn_k_norm.weight"),
+      lw.attn.k_norm = OwnNormF32(gguf, Blk(l, "attn_k_norm.weight"),
                                    p.head_dim);
     }
     lw.attn.o_proj =
         OwnProjection(gguf, Blk(l, "attn_output.weight"), h, q);
-    lw.attn.q_norm = OwnNormBf16(gguf, Blk(l, "attn_q_norm.weight"),
+    lw.attn.q_norm = OwnNormF32(gguf, Blk(l, "attn_q_norm.weight"),
                                  p.head_dim);
 
     if (lw.is_dense) {

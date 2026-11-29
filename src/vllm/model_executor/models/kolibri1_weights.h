@@ -145,7 +145,7 @@ struct Kolibri1Weights {
 
   OwnedTensor embed_tokens;  // BF16 [vocab_size, hidden_size]
   OwnedTensor lm_head;       // BF16, untied
-  OwnedTensor final_norm;    // BF16 [hidden_size]
+  OwnedTensor final_norm;    // stored dtype (F32 in GGUF, BF16 in safetensors)
 
   std::vector<Kolibri1LayerWeights> layers;
 };
