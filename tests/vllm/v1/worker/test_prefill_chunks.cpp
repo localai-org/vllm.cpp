@@ -93,6 +93,28 @@ TEST_CASE("T1: PrefillCheckpointChunks transcribes the pinned server rule") {
           std::vector<int32_t>{16, 8, 12, 4});
   }
 
+  SUBCASE("F2: n_batch >= n_ubatch + 4 — the 4 + n_ubatch offset fires FIRST") {
+    // offsets are iterated in `{4 + n_ubatch, 4}` order and the FIRST match
+    // breaks (server-context.cpp:4480-4490 @ abca69200). With ub=4 the 8
+    // offset fires before the 4 offset can, so T=12 splits into three 4s —
+    // NOT {8, 4}, which is what swapping the array to {n_ubatch, 4} yields.
+    CHECK(PrefillCheckpointChunks(12, 16, 4, true) ==
+          std::vector<int32_t>{4, 4, 4});
+    // Same ordering at ub=8: the 12 offset breaks at 1, then the 4 offset at
+    // 9. The {n_ubatch, 4} reading gives {5, 4, 4} here instead.
+    CHECK(PrefillCheckpointChunks(13, 16, 8, true) ==
+          std::vector<int32_t>{1, 8, 4});
+  }
+
+  SUBCASE("F2: 4 + n_ubatch exceeds n_batch — the min() half pins the cap") {
+    // With ub=32, b=16 the first offset is 36 and min(n_batch, 36) == 16: the
+    // break fires at n == T - 16 == 1, so the FIRST chunk is 1 and the rest
+    // follows the 4 offset. Without the min() this offset could never fire
+    // inside one batch.
+    CHECK(PrefillCheckpointChunks(17, 16, 32, true) ==
+          std::vector<int32_t>{1, 12, 4});
+  }
+
   SUBCASE("checkpoints disabled -> no split (n_ctx_checkpoints off)") {
     CHECK(PrefillCheckpointChunks(10, 16, 16, false) ==
           std::vector<int32_t>{10});
