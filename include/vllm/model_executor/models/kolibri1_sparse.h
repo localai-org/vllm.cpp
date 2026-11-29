@@ -100,24 +100,45 @@ inline void RoundNvfp4(const float* x, float* y, int64_t n) {
   }
 }
 
-// Lightning-indexer score: mean over the n_route routing query heads of
-// ReLU(dot(q_head, k)) / sqrt(d), mirroring ggml_lightning_indexer with
-// w_route = 1/(n_route*sqrt(d)) (kolibri1.cpp:265-270). q is [n_tokens,
-// n_route, d], k is [n_kv, d]; out is [n_tokens, n_kv], row-major.
+// ggml_vec_dot_f32 (PR head 5f4d22289, ggml/src/ggml-cpu/vec.cpp:11) on this
+// host's NEON path: GGML_F32_STEP=16, GGML_F32_EPR=4 — 4 partial
+// accumulators of 4 lanes with FMA, reduced as (a0+a1)+(a2+a3), then scalar
+// leftovers. A strictly sequential sum is NOT bit-identical (the router
+// lesson recorded in PROCESS.md).
+inline float VecDotF32Ggml(const float* x, const float* y, int64_t n) {
+  float a[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+  const int64_t np = n & ~int64_t{15};
+  for (int64_t i = 0; i < np; i += 16)
+    for (int64_t j = 0; j < 4; ++j)
+      for (int64_t l = 0; l < 4; ++l)
+        a[static_cast<size_t>(j)] = std::fma(
+            x[i + j * 4 + l], y[i + j * 4 + l], a[static_cast<size_t>(j)]);
+  float sum = (a[0] + a[1]) + (a[2] + a[3]);
+  for (int64_t i = np; i < n; ++i) sum += x[i] * y[i];
+  return sum;
+}
+
+// Lightning-indexer score, bit-mirroring ggml_compute_forward_lightning_indexer
+// (ggml/src/ggml-cpu/ops.cpp:12491-12583): w_route is filled ONCE with
+// 1/(n_route*sqrt(d)) (kolibri1.cpp:350-351) and each head contributes
+// relu(dot(q_h,k)) * w accumulated in f32 — the weight multiplies PER HEAD,
+// not once at the end. q is [n_tokens, n_route, d], k is [n_kv, d]; out is
+// [n_tokens, n_kv], row-major. The caller applies the cand mask on the score
+// (the kernel adds it after the sum, ops.cpp:12579).
 inline void IndexerScores(const float* q, const float* k, int64_t n_tokens,
                           int64_t n_route, int64_t d, int64_t n_kv, float* out) {
-  const float inv = 1.0F / (static_cast<float>(n_route) * std::sqrt(static_cast<float>(d)));
+  const float w =
+      1.0F / (static_cast<float>(n_route) * std::sqrt(static_cast<float>(d)));
   for (int64_t t = 0; t < n_tokens; ++t) {
     for (int64_t s = 0; s < n_kv; ++s) {
-      float sum = 0.0F;
+      float score = 0.0F;
       for (int64_t h = 0; h < n_route; ++h) {
         const float* qh = q + (t * n_route + h) * d;
         const float* ks = k + s * d;
-        float dot = 0.0F;
-        for (int64_t j = 0; j < d; ++j) dot += qh[j] * ks[j];
-        sum += std::fmax(0.0F, dot);
+        const float dot = VecDotF32Ggml(qh, ks, d);
+        score += std::fmax(0.0F, dot) * w;
       }
-      out[t * n_kv + s] = sum * inv;
+      out[t * n_kv + s] = score;
     }
   }
 }
