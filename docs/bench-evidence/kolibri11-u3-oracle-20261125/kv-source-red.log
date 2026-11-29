@@ -1,0 +1,25 @@
+[1/2] Building CXX object tests/CMakeFiles/test_kolibri11_kv_source.dir/vllm/models/test_kolibri11_kv_source.cpp.o
+FAILED: [code=1] tests/CMakeFiles/test_kolibri11_kv_source.dir/vllm/models/test_kolibri11_kv_source.cpp.o 
+ccache /usr/bin/c++ -DGGML_USE_CPU -DVLLM_CPP_SERVER -DVLLM_WITH_DIARIZATION=1 -I/tmp/kolibri11-u3/tests -I/tmp/kolibri11-u3/src -I/tmp/kolibri11-u3/include -I/tmp/build-kolibri11-u3/include -I/tmp/build-kolibri11-u3/_deps/parakeet_cpp-src/include -I/tmp/kolibri11-u3/third_party/blake3 -I/tmp/build-kolibri11-u3/_deps/parakeet_cpp-src/third_party/ggml/src/../include -isystem /tmp/kolibri11-u3/third_party -O3 -DNDEBUG -std=c++20 -fPIE -ffp-contract=off -ffile-prefix-map=/tmp/kolibri11-u3=. -ffile-prefix-map=/tmp/build-kolibri11-u3=. -Wall -Wextra -Werror -Wno-error=array-bounds -MD -MT tests/CMakeFiles/test_kolibri11_kv_source.dir/vllm/models/test_kolibri11_kv_source.cpp.o -MF tests/CMakeFiles/test_kolibri11_kv_source.dir/vllm/models/test_kolibri11_kv_source.cpp.o.d -o tests/CMakeFiles/test_kolibri11_kv_source.dir/vllm/models/test_kolibri11_kv_source.cpp.o -c /tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp: In lambda function:
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp:52:18: error: ‘Kolibri1KvEntryForLayer’ is not a member of ‘vllm’
+   52 |     return vllm::Kolibri1KvEntryForLayer(&mk, 50, src, l);
+      |                  ^~~~~~~~~~~~~~~~~~~~~~~
+In file included from /tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp:17:
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp: In function ‘void DOCTEST_ANON_FUNC_3()’:
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp:71:15: error: ‘Kolibri1KvEntryForLayer’ is not a member of ‘vllm’
+   71 |   CHECK(vllm::Kolibri1KvEntryForLayer(nullptr, 50, src, 9) == 4);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp:72:15: error: ‘Kolibri1KvEntryForLayer’ is not a member of ‘vllm’
+   72 |   CHECK(vllm::Kolibri1KvEntryForLayer(nullptr, 50, src, 44) == 29);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp:73:15: error: ‘Kolibri1KvEntryForLayer’ is not a member of ‘vllm’
+   73 |   CHECK(vllm::Kolibri1KvEntryForLayer(nullptr, 50, src, 7) == 7);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp:76:15: error: ‘Kolibri1KvEntryForLayer’ is not a member of ‘vllm’
+   76 |   CHECK(vllm::Kolibri1KvEntryForLayer(nullptr, 50, empty, 9) == 9);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_kv_source.cpp:78:22: error: ‘Kolibri1KvEntryForLayer’ is not a member of ‘vllm’
+   78 |   CHECK_THROWS(vllm::Kolibri1KvEntryForLayer(nullptr, 50, src, 60));
+      |                      ^~~~~~~~~~~~~~~~~~~~~~~
+ninja: build stopped: subcommand failed.

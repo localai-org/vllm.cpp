@@ -83,6 +83,7 @@ Stop with `NEEDS_DECISION` if the gate diverges at an index whose cause is the r
 - Speed measurement at the end: keep-quant matmuls with f32 activations may be faster or slower than the bf16 master path; measure TPOT and record it.
 - Batched block-quant matmul in `vt::MatmulBTBatch`: it refuses block-quant weights, so the U3 keep-quant path requires `VT_KOLIBRI1_BATCH_GEMV=0`. U3 runs `max_num_seqs=1` and is not blocked, but any future batched user of the same seam is.
 - [ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN](../issues/_owed/ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN.md): dequantize on demand for the kolibri1 GGUF weight path (rowless; this spec is its single reference). Its reason is now BOTH parity (the oracle's quantized-dot arithmetic) and memory: stored-type loading also removes the ~149 GB bf16 master copy measured earlier, so the parity fix and the memory fix are the same change.
+- [ISSUE-LOCAL-01M8MF8KGV1MD6VJDM5YMVS6XA](../issues/_owed/ISSUE-LOCAL-01M8MF8KGV1MD6VJDM5YMVS6XA.md): shared-KV consumers (kv_source_map != l) read their own never-written KV buffer — exactly-zero attn_out at L9/14/34/39/44/49 (rowless; this spec is its single reference; fixed in-flow 2026-11-29, see the issue).
 
 ## Now
 
