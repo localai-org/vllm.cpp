@@ -1,0 +1,155 @@
+# Per-layer table, ours vs REAL pinned-oracle taps (cb_eval, llama.cpp PR 32891 head 5f4d22289).
+# Capture: cb_eval_dump U3_ONE_TOKEN=1, decode 0 = raw prompt token 325, pos 0.
+# Our side: raw probe (prompt forward, verified by the dumped f32 embedding = token 325 row).
+# Mapping per kolibri1.cpp:464-558: attn_out=pre-norm attn output; ffn_norm=post-attn norm OUTPUT
+# (normed MoE input); ffn_moe_out=MoE output; l_out = ffn_post_norm(moe+shared) + ffn_inp (not captured).
+
+layer qty_vs_tap            oracle_rms   max_abs      mean_abs     rel_rms
+ 0 attn_out_pre_norm  attn_out-0         0.01962    0.0003741    1.741e-05   0.00208
+ 0 ffn_inp            ffn_norm-0           3.073       0.2975      0.00315   0.00396
+ 1 attn_out_pre_norm  attn_out-1         0.01788      0.00174     5.36e-05   0.00558
+ 1 ffn_inp            ffn_norm-1           3.552        0.539     0.002923   0.00495
+ 2 attn_out_pre_norm  attn_out-2         0.01967    0.0008148    7.623e-05   0.00654
+ 2 ffn_inp            ffn_norm-2           3.717       0.6049      0.01109   0.00744
+ 2 ffn_moe_out        ffn_moe_out-2       0.1172        0.231     0.005967    0.0848
+ 3 attn_out_pre_norm  attn_out-3         0.01105     0.001214    6.178e-05   0.00849
+ 3 ffn_inp            ffn_norm-3           2.593       0.2266       0.0106   0.00773
+ 3 ffn_moe_out        ffn_moe_out-3      0.02575       0.1712     0.002899     0.249
+ 4 attn_out_pre_norm  attn_out-4         0.00135    0.0004531    3.686e-05    0.0453
+ 4 ffn_inp            ffn_norm-4           1.328       0.2146     0.008527    0.0147
+ 4 ffn_moe_out        ffn_moe_out-4      0.00432       0.1061    0.0008315     0.541
+ 5 attn_out_pre_norm  attn_out-5        0.002801    0.0002073    2.889e-05     0.015
+ 5 ffn_inp            ffn_norm-5           3.274       0.4834      0.02211    0.0128
+ 5 ffn_moe_out        ffn_moe_out-5       0.0462       0.8286     0.009171     0.443
+ 6 attn_out_pre_norm  attn_out-6        0.002093    0.0002674    1.631e-05    0.0113
+ 6 ffn_inp            ffn_norm-6           1.137       0.1605     0.006255    0.0104
+ 6 ffn_moe_out        ffn_moe_out-6    0.0007187       0.2257     0.002136      7.48
+ 7 attn_out_pre_norm  attn_out-7        0.001314    0.0001936    1.024e-05    0.0102
+ 7 ffn_inp            ffn_norm-7            0.79        0.121     0.004067   0.00932
+ 7 ffn_moe_out        ffn_moe_out-7     0.001242       0.0719    0.0009894      1.92
+ 8 attn_out_pre_norm  attn_out-8        0.001635    0.0001416    1.083e-05   0.00858
+ 8 ffn_inp            ffn_norm-8          0.9323      0.06539     0.003706   0.00671
+ 8 ffn_moe_out        ffn_moe_out-8    0.0004692       0.2101     0.002302      11.5
+ 9 attn_out_pre_norm  attn_out-9        0.001359      0.01283    0.0009401         1
+ 9 ffn_inp            ffn_norm-9          0.6273        1.037      0.06003     0.178
+ 9 ffn_moe_out        ffn_moe_out-9     0.003775      0.02828    0.0009424     0.376
+10 attn_out_pre_norm  attn_out-10       0.001561     0.001459     6.45e-05     0.056
+10 ffn_inp            ffn_norm-10         0.7306       0.9313      0.06512     0.154
+10 ffn_moe_out        ffn_moe_out-10   0.0002534      0.06061       0.0014      8.77
+11 attn_out_pre_norm  attn_out-11       0.002028    0.0009165    5.877e-05    0.0385
+11 ffn_inp            ffn_norm-11         0.7682       0.7465      0.05846     0.128
+11 ffn_moe_out        ffn_moe_out-11   3.914e-05      0.05681     0.001383      61.6
+12 attn_out_pre_norm  attn_out-12       0.001669     0.001271    9.867e-05    0.0803
+12 ffn_inp            ffn_norm-12         0.8833        0.814      0.06888     0.123
+12 ffn_moe_out        ffn_moe_out-12   0.0002518      0.04859      0.00168      9.77
+13 attn_out_pre_norm  attn_out-13       0.001231    0.0008096    6.205e-05    0.0663
+13 ffn_inp            ffn_norm-13         0.9565       0.6125       0.0567    0.0907
+13 ffn_moe_out        ffn_moe_out-13    0.001207      0.06105    0.0007815      1.68
+14 attn_out_pre_norm  attn_out-14       0.001501      0.02017     0.001013         1
+14 ffn_inp            ffn_norm-14          1.081        2.042       0.2033     0.258
+14 ffn_moe_out        ffn_moe_out-14    0.004871      0.02988     0.003613     0.992
+15 attn_out_pre_norm  attn_out-15       0.001346       0.0059    0.0003089     0.316
+15 ffn_inp            ffn_norm-15          3.688        8.146        1.062      0.38
+15 ffn_moe_out        ffn_moe_out-15     0.07343        2.266      0.01404     0.659
+16 attn_out_pre_norm  attn_out-16       0.001751     0.004285    0.0001387     0.123
+16 ffn_inp            ffn_norm-16         0.9496        1.276       0.1489      0.21
+16 ffn_moe_out        ffn_moe_out-16    0.001886      0.02103    0.0005678     0.469
+17 attn_out_pre_norm  attn_out-17       0.002731     0.005641    0.0001637     0.093
+17 ffn_inp            ffn_norm-17         0.8458        1.005       0.1221     0.194
+17 ffn_moe_out        ffn_moe_out-17    0.002492       0.0122    0.0009948     0.521
+18 attn_out_pre_norm  attn_out-18       0.002316     0.004284    0.0002003     0.125
+18 ffn_inp            ffn_norm-18          1.046       0.8911        0.109      0.14
+18 ffn_moe_out        ffn_moe_out-18    0.008538       0.0311     0.001875     0.302
+19 attn_out_pre_norm  attn_out-19       0.005886     0.002699    0.0004247    0.0919
+19 ffn_inp            ffn_norm-19          1.069       0.6427      0.09345     0.116
+19 ffn_moe_out        ffn_moe_out-19   0.0001488        0.197     0.003294      40.1
+20 attn_out_pre_norm  attn_out-20       0.002798     0.001808    9.197e-05    0.0458
+20 ffn_inp            ffn_norm-20         0.7574       0.5377      0.07833     0.137
+20 ffn_moe_out        ffn_moe_out-20    0.001624      0.07952     0.000779      1.14
+21 attn_out_pre_norm  attn_out-21        0.00143     0.001666    7.812e-05    0.0742
+21 ffn_inp            ffn_norm-21         0.7315       0.4792      0.07645     0.138
+21 ffn_moe_out        ffn_moe_out-21   0.0006176     0.005751    0.0001718       0.4
+22 attn_out_pre_norm  attn_out-22       0.002589     0.002684    8.696e-05    0.0477
+22 ffn_inp            ffn_norm-22         0.8707       0.5534      0.08269     0.124
+22 ffn_moe_out        ffn_moe_out-22     0.00263     0.002963     0.000313     0.155
+23 attn_out_pre_norm  attn_out-23       0.002406     0.002188    9.759e-05    0.0585
+23 ffn_inp            ffn_norm-23          1.103        0.521      0.08575     0.101
+23 ffn_moe_out        ffn_moe_out-23    0.001838       0.0504      0.00203      1.56
+24 attn_out_pre_norm  attn_out-24        0.01005     0.006129    0.0004685    0.0614
+24 ffn_inp            ffn_norm-24           1.33       0.5785       0.1097     0.106
+24 ffn_moe_out        ffn_moe_out-24    0.002979      0.02845      0.00046     0.275
+25 attn_out_pre_norm  attn_out-25       0.002028     0.001138    5.083e-05    0.0342
+25 ffn_inp            ffn_norm-25         0.8218       0.3441      0.06068    0.0962
+25 ffn_moe_out        ffn_moe_out-25   0.0001828      0.06749     0.001233        13
+26 attn_out_pre_norm  attn_out-26       0.002301    0.0009097    3.977e-05    0.0241
+26 ffn_inp            ffn_norm-26         0.8478       0.3359      0.06189    0.0943
+26 ffn_moe_out        ffn_moe_out-26    0.001412      0.07019    0.0009129      1.38
+27 attn_out_pre_norm  attn_out-27       0.002097    0.0008854     4.71e-05    0.0297
+27 ffn_inp            ffn_norm-27         0.8796       0.4351      0.06591     0.097
+27 ffn_moe_out        ffn_moe_out-27    0.003203     0.003821    0.0003224     0.131
+28 attn_out_pre_norm  attn_out-28        0.00182    0.0009861    4.694e-05     0.036
+28 ffn_inp            ffn_norm-28          1.068       0.4828      0.06961    0.0838
+28 ffn_moe_out        ffn_moe_out-28    0.001766     0.004544    0.0003587     0.272
+29 attn_out_pre_norm  attn_out-29       0.004914     0.002071    0.0003321    0.0857
+29 ffn_inp            ffn_norm-29          1.549       0.4879       0.1117    0.0917
+29 ffn_moe_out        ffn_moe_out-29    0.004407       0.1239     0.001697     0.755
+30 attn_out_pre_norm  attn_out-30       0.002096    0.0007984    3.743e-05    0.0246
+30 ffn_inp            ffn_norm-30         0.9856       0.3597      0.06161    0.0802
+30 ffn_moe_out        ffn_moe_out-30    0.002642      0.09349     0.001521      1.04
+31 attn_out_pre_norm  attn_out-31       0.001311    0.0004509    2.385e-05    0.0269
+31 ffn_inp            ffn_norm-31         0.9039       0.2959       0.0494    0.0707
+31 ffn_moe_out        ffn_moe_out-31    0.004223      0.02649    0.0005872      0.22
+32 attn_out_pre_norm  attn_out-32       0.001349    0.0003878    2.133e-05    0.0211
+32 ffn_inp            ffn_norm-32         0.9346       0.3179       0.0491    0.0689
+32 ffn_moe_out        ffn_moe_out-32   0.0008014      0.04854    0.0004261      1.38
+33 attn_out_pre_norm  attn_out-33       0.001295    0.0005019    2.487e-05    0.0263
+33 ffn_inp            ffn_norm-33         0.9961        0.353      0.05011    0.0657
+33 ffn_moe_out        ffn_moe_out-33   0.0006465      0.07361    0.0009102      2.95
+34 attn_out_pre_norm  attn_out-34        0.01088       0.1346     0.007359         1
+34 ffn_inp            ffn_norm-34         0.9991         1.43       0.2172     0.283
+34 ffn_moe_out        ffn_moe_out-34   0.0007391      0.03169    0.0006432      1.48
+35 attn_out_pre_norm  attn_out-35       0.001369     0.002965     0.000127     0.131
+35 ffn_inp            ffn_norm-35          1.053       0.7118       0.1342     0.163
+35 ffn_moe_out        ffn_moe_out-35    0.004605      0.01615    0.0006099     0.189
+36 attn_out_pre_norm  attn_out-36       0.001502     0.001539    4.601e-05    0.0497
+36 ffn_inp            ffn_norm-36           1.02       0.6379       0.1121      0.14
+36 ffn_moe_out        ffn_moe_out-36    0.002362     0.003827    0.0003824      0.21
+37 attn_out_pre_norm  attn_out-37      0.0009591    0.0006074    3.757e-05    0.0541
+37 ffn_inp            ffn_norm-37          1.031        0.545      0.09604     0.119
+37 ffn_moe_out        ffn_moe_out-37     0.00156      0.08825     0.001145      1.58
+38 attn_out_pre_norm  attn_out-38       0.001345     0.001672    6.932e-05    0.0707
+38 ffn_inp            ffn_norm-38          1.071       0.4997      0.09338     0.112
+38 ffn_moe_out        ffn_moe_out-38   8.942e-05       0.1432     0.002069      48.3
+39 attn_out_pre_norm  attn_out-39       0.007712       0.1054     0.004808         1
+39 ffn_inp            ffn_norm-39          1.135        1.269       0.1817      0.21
+39 ffn_moe_out        ffn_moe_out-39   2.442e-05      0.09361     0.001451       127
+40 attn_out_pre_norm  attn_out-40       0.001345     0.001626    0.0001052     0.104
+40 ffn_inp            ffn_norm-40          1.057         1.16       0.1509     0.189
+40 ffn_moe_out        ffn_moe_out-40   0.0009268       0.1217     0.002232      4.22
+41 attn_out_pre_norm  attn_out-41      0.0005874    0.0003491    4.262e-05    0.0938
+41 ffn_inp            ffn_norm-41         0.9895        1.113       0.1458     0.195
+41 ffn_moe_out        ffn_moe_out-41   6.587e-05      0.07883    0.0009043      30.6
+42 attn_out_pre_norm  attn_out-42       0.000526    0.0008803    6.046e-05     0.155
+42 ffn_inp            ffn_norm-42         0.8165        1.238       0.1428     0.233
+42 ffn_moe_out        ffn_moe_out-42   0.0004572     0.001592    0.0001999      0.58
+43 attn_out_pre_norm  attn_out-43      0.0006614     0.001104    5.991e-05     0.121
+43 ffn_inp            ffn_norm-43         0.8715        1.239       0.1277     0.195
+43 ffn_moe_out        ffn_moe_out-43    0.001866      0.02296    0.0004766     0.413
+44 attn_out_pre_norm  attn_out-44       0.005864      0.08967     0.003329         1
+44 ffn_inp            ffn_norm-44         0.8501        2.492         0.27     0.439
+44 ffn_moe_out        ffn_moe_out-44   0.0005755      0.02194     0.000584       1.7
+45 attn_out_pre_norm  attn_out-45      0.0007839     0.002036    0.0001167     0.205
+45 ffn_inp            ffn_norm-45         0.9036        1.685       0.2313      0.34
+45 ffn_moe_out        ffn_moe_out-45     0.00152      0.03002    0.0004842     0.598
+46 attn_out_pre_norm  attn_out-46       0.001695    0.0004425    7.177e-05    0.0545
+46 ffn_inp            ffn_norm-46         0.7528        1.683       0.2542     0.444
+46 ffn_moe_out        ffn_moe_out-46   0.0004623     0.004428    0.0002556     0.777
+47 attn_out_pre_norm  attn_out-47      0.0009937    0.0009691    9.675e-05     0.129
+47 ffn_inp            ffn_norm-47         0.7693        2.852       0.2899     0.498
+47 ffn_moe_out        ffn_moe_out-47   0.0003712     0.006922    0.0002378     0.967
+48 attn_out_pre_norm  attn_out-48       0.001331     0.001494    0.0001531     0.151
+48 ffn_inp            ffn_norm-48         0.8861            4       0.3963     0.588
+48 ffn_moe_out        ffn_moe_out-48    0.000716      0.02125    0.0002936     0.798
+49 attn_out_pre_norm  attn_out-49       0.000751      0.02237    0.0004413         1
+49 ffn_inp            ffn_norm-49          2.331        11.58       0.9732     0.567
+49 ffn_moe_out        ffn_moe_out-49    0.001501       0.1294     0.001997      2.44
