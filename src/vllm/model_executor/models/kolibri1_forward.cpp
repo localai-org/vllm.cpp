@@ -1445,7 +1445,8 @@ void RouteDump(int64_t layer, const std::vector<float>& logits,
 //   of the block = res + moe_n), for positions {0, 5}, as
 //   layer<TAB>quantity<TAB>position<TAB>hidden_index<TAB>value.
 static void LayerDumpAll(Dev d, int64_t layer, DBuf& attn, DBuf& attn_n,
-                         DBuf& moe_n, DBuf& res, int64_t t, int64_t h) {
+                         DBuf& moe_n, DBuf& res, DBuf& dh2, DBuf& moe,
+                         int64_t t, int64_t h, const Tensor& emb) {
   const char* path = std::getenv("VT_KOLIBRI1_LAYER_DUMP");
   if (path == nullptr || path[0] == '\0') return;
   const size_t n = static_cast<size_t>(t) * static_cast<size_t>(h);
@@ -1468,11 +1469,24 @@ static void LayerDumpAll(Dev d, int64_t layer, DBuf& attn, DBuf& attn_n,
       for (size_t i = 0; i < n; ++i) out[i] = fp[i];
     }
   };
-  std::vector<float> a, an, mn, r;
+  std::vector<float> a, an, mn, r, d2, mo, e;
   read(attn, a);
   read(attn_n, an);
   read(moe_n, mn);
   read(res, r);
+  read(dh2, d2);
+  read(moe, mo);
+  if (emb.dtype == DType::kF32 || emb.dtype == DType::kBF16) {
+    const size_t en = static_cast<size_t>(t) * static_cast<size_t>(h);
+    e.resize(en);
+    for (size_t i = 0; i < en; ++i) {
+      if (emb.dtype == DType::kF32) {
+        e[i] = static_cast<const float*>(emb.data)[i];
+      } else {
+        e[i] = widen(static_cast<const uint16_t*>(emb.data)[i]);
+      }
+    }
+  }
   static FILE* out = nullptr;
   static std::string open_path;
   if (out == nullptr || open_path != path) {
@@ -1498,6 +1512,16 @@ static void LayerDumpAll(Dev d, int64_t layer, DBuf& attn, DBuf& attn_n,
       std::fprintf(out, "%lld\tffn_post_norm\t%lld\t%lld\t%.9g\n",
                    (long long)layer, (long long)pos, (long long)i,
                    (double)mn[k]);
+      std::fprintf(out, "%lld\tffn_inp\t%lld\t%lld\t%.9g\n",
+                   (long long)layer, (long long)pos, (long long)i,
+                   (double)d2[k]);
+      std::fprintf(out, "%lld\tffn_moe_out\t%lld\t%lld\t%.9g\n",
+                   (long long)layer, (long long)pos, (long long)i,
+                   (double)mo[k]);
+      if (layer == 0)
+        std::fprintf(out, "%lld\temb\t%lld\t%lld\t%.9g\n",
+                     (long long)layer, (long long)pos, (long long)i,
+                     (double)e[k]);
       std::fprintf(out, "%lld\tl_out\t%lld\t%lld\t%.9g\n",
                    (long long)layer, (long long)pos, (long long)i,
                    (double)(r[k] + mn[k]));
@@ -1748,7 +1772,7 @@ ForwardLogits ForwardKolibri1Forward(
     }
     StageDump("moe_n", l, moe_n, d);
     // SCRATCH MEASUREMENT INSTRUMENT (the f32-residual A/B; NOT for main).
-    LayerDumpAll(d, l, attn, attn_n, moe_n, res, t, h);
+    LayerDumpAll(d, l, attn, attn_n, moe_n, res, dh2, moe, t, h, hidden_buf.t());
 
     auto* held = new DBuf(std::move(moe_n));
     hidden = held->t();
