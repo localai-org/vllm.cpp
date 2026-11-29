@@ -3609,3 +3609,92 @@ TEST_CASE("A2-2: the verify download staging is page-locked and a grow RETAINS t
   staging.Get(backend, 256);
   CHECK(staging.live_blocks() == 3);
 }
+
+// ─── ENG-CHUNKED-PREFILL F1 (reachability): the PRODUCTION chunk loop ────────
+// The other ENG-CHUNKED-PREFILL cases gate the pure rule and the seam helpers;
+// none of them could see the runner's own chunk-forward loop at
+// runner.cpp (the PlanPrefillChunks consult + the per-chunk Forward). A
+// reviewer mutation that forces the plan EMPTY left every one of those green.
+// This case enters through `execute_model` — the production entry point — with
+// a counting forward, and asserts the NUMBER of ModelRegistry::Forward calls:
+// one per chunk, with the chunk sizes in order, when the knob is set; exactly
+// one when it is 0.
+namespace {
+
+// A registration whose forward COUNTS that it ran and records each call's
+// token-row width. The runner sees only LoadedModel + the factory table, so a
+// fake with a counting forward is the whole fixture.
+int g_chunk_forward_calls = 0;
+std::vector<int32_t> g_chunk_forward_token_counts;
+
+vllm::ForwardLogits ChunkCountingForward(vllm::LoadedModel& model,
+                                         const vllm::ModelForwardInput& input) {
+  (void)model;
+  ++g_chunk_forward_calls;
+  g_chunk_forward_token_counts.push_back(
+      static_cast<int32_t>(input.token_ids.size()));
+  return {};
+}
+
+// The runner's constructor routes through ModelRegistry::Prepare, which
+// dispatches on the registration's table — a no-op for this probe.
+void ChunkCountingPrepare(vllm::LoadedModel& model, const HfConfig& config,
+                          vt::Queue& queue) {
+  (void)model;
+  (void)config;
+  (void)queue;
+}
+
+class ChunkCountingModel : public vllm::LoadedModel {
+ public:
+  explicit ChunkCountingModel(const vllm::ModelRegistration& reg)
+      : vllm::LoadedModel(reg) {}
+};
+
+}  // namespace
+
+TEST_CASE("ENG-CHUNKED-PREFILL: execute_model runs ONE forward PER CHUNK") {
+  vllm::ModelFactory factory;
+  factory.prepare = &ChunkCountingPrepare;
+  factory.forward = &ChunkCountingForward;
+  constexpr std::string_view kCountingArch = "ChunkCountProbeModel";
+  const vllm::ModelRegistration reg{kCountingArch, &factory, vllm::ModelInfo{}};
+
+  const HfConfig c = MakeConfig();
+  const int kNumBatched = 16;
+  // A single fresh 10-token prefill: the row shape the oracle split (6, 4).
+  const auto MakeStep = [] {
+    NewRequestData p = MakeNewReq("P", {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, {},
+                                  /*num_computed=*/0, /*fa_blocks=*/{2, 3},
+                                  /*gdn_block=*/1, Greedy());
+    return NewStep({p}, {{"P", 10}});
+  };
+
+  // THE DEFAULT (knob 0): exactly ONE forward over the whole range.
+  {
+    ChunkCountingModel model(reg);
+    GPUModelRunner runner(c, model, MakeKvConfig(c), Q(),
+                          /*max_num_reqs=*/8, kMaxModelLen, kNumBatched);
+    g_chunk_forward_calls = 0;
+    g_chunk_forward_token_counts.clear();
+    CHECK_FALSE(runner.execute_model(MakeStep()).has_value());
+    CHECK(g_chunk_forward_calls == 1);
+    REQUIRE(g_chunk_forward_token_counts.size() == 1);
+    CHECK(g_chunk_forward_token_counts[0] == 10);
+  }
+
+  // THE KNOB (prefill_ubatch 16): ONE forward PER CHUNK, (6, 4) in order.
+  {
+    ChunkCountingModel model(reg);
+    GPUModelRunner runner(c, model, MakeKvConfig(c), Q(),
+                          /*max_num_reqs=*/8, kMaxModelLen, kNumBatched);
+    runner.set_prefill_ubatch(16);
+    g_chunk_forward_calls = 0;
+    g_chunk_forward_token_counts.clear();
+    CHECK_FALSE(runner.execute_model(MakeStep()).has_value());
+    CHECK(g_chunk_forward_calls == 2);
+    REQUIRE(g_chunk_forward_token_counts.size() == 2);
+    CHECK(g_chunk_forward_token_counts[0] == 6);
+    CHECK(g_chunk_forward_token_counts[1] == 4);
+  }
+}
