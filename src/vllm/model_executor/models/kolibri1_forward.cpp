@@ -69,6 +69,68 @@ using dense_attn::ResidentWeight;
 using vt::DType;
 using vt::Tensor;
 
+// SCRATCH DEBUG (root-cause the host-free decode corruption): per-stage
+// activation checksums mirroring the TT arm's dump (same tags, same env), so
+// the TT stage outputs diff against the CPU reference stage by stage.
+// At vllm scope (not in the anonymous namespaces below) so the F32-buffer
+// regression test can call it (ISSUE-LOCAL-01M8K5E8SE3M2BT5AR70D290Q5).
+bool StageDumpOn() {
+  static const bool on = std::getenv("VT_KOLIBRI1_TT_STAGE_DUMP") != nullptr;
+  return on;
+}
+
+// The download buffer is sized from the DTYPE, not a hard-coded 2 bytes per
+// element, and the decode branches on `t.dtype`. The earlier n*2 allocation
+// let DBuf::Download write n*4 F32 bytes into it (heap overflow, observed as
+// a double-free abort) and decoded the checksum as bf16 pairs, so every F32
+// stage checksum was garbage (ISSUE-LOCAL-01M8K5E8SE3M2BT5AR70D290Q5).
+void StageDump(const char* tag, int64_t layer, DBuf& buf, Dev d) {
+  if (!StageDumpOn()) return;
+  const Tensor& t = buf.t();
+  const int64_t n = t.shape[0] * t.shape[1];
+  const size_t esz = vt::SizeOf(t.dtype);
+  std::vector<uint8_t> tmp(static_cast<size_t>(n) * esz);
+  buf.Download(d, tmp.data());
+  auto val_bf16 = [](uint16_t bits) {
+    uint32_t u = static_cast<uint32_t>(bits) << 16;
+    float f;
+    std::memcpy(&f, &u, 4);
+    return f;
+  };
+  double sum = 0, sq = 0;
+  float mx = 0;
+  float first[4] = {0, 0, 0, 0};
+  uint32_t hash = 2166136261u;
+  if (t.dtype == DType::kBF16) {
+    const auto* bf = reinterpret_cast<const uint16_t*>(tmp.data());
+    for (int64_t i = 0; i < n; ++i) {
+      const float v = val_bf16(bf[i]);
+      sum += v;
+      sq += static_cast<double>(v) * v;
+      if (std::fabs(v) > mx) mx = std::fabs(v);
+      hash = (hash ^ bf[i]) * 16777619u;
+    }
+    for (int i = 0; i < 4; ++i) first[i] = val_bf16(bf[i]);
+  } else {
+    const auto* fp = reinterpret_cast<const float*>(tmp.data());
+    uint32_t bits;
+    for (int64_t i = 0; i < n; ++i) {
+      const float v = fp[i];
+      sum += v;
+      sq += static_cast<double>(v) * v;
+      if (std::fabs(v) > mx) mx = std::fabs(v);
+      std::memcpy(&bits, &v, 4);
+      hash = (hash ^ (bits & 0xffffu)) * 16777619u;
+    }
+    for (int i = 0; i < 4; ++i) first[i] = fp[i];
+  }
+  std::fprintf(stderr,
+               "[STAGE][CPU] L%lld %s sum=%.6f sq=%.6e hash=%08x max=%.6f "
+               "first=[%.6f %.6f %.6f %.6f]\n",
+               static_cast<long long>(layer), tag, sum, sq, hash, mx, first[0],
+               first[1], first[2], first[3]);
+}
+
 namespace {
 
 constexpr const char* kGpuRefusal =
@@ -909,7 +971,6 @@ DBuf DenseBlockF32(Dev d, const Kolibri1LayerWeights& lw, const Tensor& x,
 
 // SCRATCH DEBUG (layer-1 moe localization, defined after StageDump below;
 // forward-declared here because MoeBlock calls it):
-void StageDump(const char* tag, int64_t layer, DBuf& buf, Dev d);
 void RouteDump(int64_t layer, const std::vector<float>& logits,
                const Kolibri1HostRouting& route, int64_t t, int64_t e,
                int64_t top_k);
@@ -1370,41 +1431,6 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
   return out;
 }
 
-// SCRATCH DEBUG (root-cause the host-free decode corruption): per-stage
-// activation checksums mirroring the TT arm's dump (same tags, same env), so
-// the TT stage outputs diff against the CPU reference stage by stage.
-bool StageDumpOn() {
-  static const bool on = std::getenv("VT_KOLIBRI1_TT_STAGE_DUMP") != nullptr;
-  return on;
-}
-
-void StageDump(const char* tag, int64_t layer, DBuf& buf, Dev d) {
-  if (!StageDumpOn()) return;
-  const Tensor& t = buf.t();
-  const int64_t n = t.shape[0] * t.shape[1];
-  std::vector<uint8_t> tmp(static_cast<size_t>(n) * 2);
-  buf.Download(d, tmp.data());
-  const auto* bf = reinterpret_cast<const uint16_t*>(tmp.data());
-  double sum = 0, sq = 0;
-  float mx = 0;
-  uint32_t hash = 2166136261u;
-  auto val = [](uint16_t bits) {
-    uint32_t u = static_cast<uint32_t>(bits) << 16;
-    float f;
-    std::memcpy(&f, &u, 4);
-    return f;
-  };
-  for (int64_t i = 0; i < n; ++i) {
-    const float v = val(bf[i]);
-    sum += v;
-    sq += static_cast<double>(v) * v;
-    if (std::fabs(v) > mx) mx = std::fabs(v);
-    hash = (hash ^ bf[i]) * 16777619u;
-  }
-  std::fprintf(stderr, "[STAGE][CPU] L%lld %s sum=%.6f sq=%.6e hash=%08x max=%.6f first=[%.6f %.6f %.6f %.6f]\n",
-               static_cast<long long>(layer), tag, sum, sq, hash, mx, val(bf[0]), val(bf[1]),
-               val(bf[2]), val(bf[3]));
-}
 // SCRATCH DEBUG (layer-1 moe localization, same env as StageDump): the
 // router's raw logits, top-k selection and weights per token — the
 // discrete-selection leg of the OFF-vs-CPU stage diff.

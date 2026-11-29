@@ -5000,6 +5000,8 @@ vllm_cpp_add_test(test_kolibri11_moe_tower vllm/models/test_kolibri11_moe_tower.
 target_include_directories(test_kolibri11_moe_tower PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(test_kolibri11_moe_tower PRIVATE
                            KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_kolibri11_stagedump vllm/models/test_kolibri11_stagedump.cpp)
+target_include_directories(test_kolibri11_stagedump PRIVATE ${CMAKE_SOURCE_DIR}/src)
 vllm_cpp_add_test(test_kolibri11_dense vllm/models/test_kolibri11_dense.cpp)
 target_include_directories(test_kolibri11_dense PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(test_kolibri11_dense PRIVATE

@@ -105,7 +105,11 @@ void StageDump(const char* tag, int64_t layer, DBuf& buf, Dev d) {
   if (!StageDumpOn()) return;
   const Tensor& t = buf.t();
   const int64_t n = t.shape[0] * t.shape[1];
-  std::vector<uint8_t> tmp(static_cast<size_t>(n) * 2);
+  // Same F32-buffer fix as the CPU arm (ISSUE-LOCAL-01M8K5E8SE3M2BT5AR70D290Q5):
+  // the buffer is sized from the DTYPE, not a hard-coded 2 bytes per element;
+  // the earlier n*2 allocation let Download write n*4 F32 bytes into it.
+  const size_t esz = vt::SizeOf(t.dtype);
+  std::vector<uint8_t> tmp(static_cast<size_t>(n) * esz);
   buf.Download(d, tmp.data());
   const auto* bf = reinterpret_cast<const uint16_t*>(tmp.data());
   double sum = 0, sq = 0;
@@ -117,6 +121,20 @@ void StageDump(const char* tag, int64_t layer, DBuf& buf, Dev d) {
     std::memcpy(&f, &u, 4);
     return f;
   };
+  if (t.dtype == DType::kF32) {
+    const auto* fp = reinterpret_cast<const float*>(tmp.data());
+    for (int64_t i = 0; i < n; ++i) {
+      const float v = fp[i];
+      sum += v;
+      sq += static_cast<double>(v) * v;
+      if (std::fabs(v) > mx) mx = std::fabs(v);
+      hash = (hash ^ i) * 16777619u;  // position-hash: F32 has no 16-bit tail
+    }
+    std::fprintf(stderr, "[STAGE][TT] L%lld %s sum=%.6f sq=%.6e hash=%08x max=%.6f first=[%.6f %.6f %.6f %.6f]\n",
+                 static_cast<long long>(layer), tag, sum, sq, hash, mx, fp[0],
+                 fp[1], fp[2], fp[3]);
+    return;
+  }
   for (int64_t i = 0; i < n; ++i) {
     const float v = val(bf[i]);
     sum += v;

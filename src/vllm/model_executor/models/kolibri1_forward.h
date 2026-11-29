@@ -116,4 +116,11 @@ const std::map<std::string, Kolibri1ClassRecord>& Kolibri1ComputeClassRecords();
 // calls that selected the bf16-dot class. The profile report prints it.
 void ReportKolibri1ComputeClasses();
 
+// The CPU-arm per-stage activation checksum, reached out of the anonymous
+// namespace so the F32-buffer regression test (ISSUE-LOCAL-01M8K5E8SE3M2BT5AR70D290Q5)
+// can call it directly. Prints to stderr under VT_KOLIBRI1_TT_STAGE_DUMP;
+// a no-op otherwise.
+void StageDump(const char* tag, int64_t layer,
+               vllm::dense_attn::DBuf& buf, vllm::dense_attn::Dev d);
+
 }  // namespace vllm
