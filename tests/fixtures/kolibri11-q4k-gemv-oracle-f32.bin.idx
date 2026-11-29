@@ -1,0 +1,5 @@
+blk.4.attn_output.weight|kqv_out-4 4
+blk.0.attn_output.weight|kqv_out-0 2
+blk.4.attn_q.weight|attn_norm-4 2
+blk.4.attn_k.weight|attn_norm-4 2
+blk.0.ffn_gate.weight|ffn_norm-0 2

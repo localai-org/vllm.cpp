@@ -41,6 +41,19 @@ bool HasTensor(const GgufFile& g, const std::string& name) {
   return false;
 }
 
+// MakeOwned for a BLOCK-QUANT dtype: SizeOf has no per-element value, so the
+// byte count comes from the row size. (KOLIBRI11-U3 repacked-gemv twin.)
+OwnedTensor MakeOwnedBytes(vt::DType dt, const std::vector<int64_t>& shape,
+                           size_t nbytes) {
+  OwnedTensor o;
+  o.dtype = dt;
+  o.rank = static_cast<int>(shape.size());
+  VT_CHECK(o.rank <= vt::kMaxRank, "kolibri1 gguf: rank exceeds kMaxRank");
+  for (int i = 0; i < o.rank; ++i) o.shape[i] = shape[i];
+  o.bytes.resize(nbytes);
+  return o;
+}
+
 OwnedTensor MakeOwned(vt::DType dt, const std::vector<int64_t>& shape) {
   OwnedTensor o;
   o.dtype = dt;
@@ -141,8 +154,32 @@ bool KeepQuantProjection(const GgufTensorInfo& t) {
 Kolibri1Projection OwnProjection(const GgufFile& g, const std::string& name,
                                  int64_t out, int64_t in) {
   const GgufTensorInfo& t = g.Get(name);
-  if (g_u3_keep_quant && KeepQuantProjection(t))
-    return {{}, vllm::OwnGgufQuantBlocks(t, out, in, 0, nullptr, false, false, false)};
+  if (g_u3_keep_quant && KeepQuantProjection(t)) {
+    Kolibri1Projection p;
+    p.bf16 = vllm::OwnGgufQuantBlocks(t, out, in, 0, nullptr, false, false,
+                                      false);
+    // KOLIBRI11-U3 repacked k-quant copy (QUANT-GGUF-CIQ-GEMM shared seam):
+    // the pinned oracle repacks every Q4_K AND Q6_K weight with ne[1] % 8 == 0
+    // on a NEON+i8mm host (ggml-cpu/repack.cpp:5011-5017/:5052-5059) and runs
+    // rows <= 3 through the 8x8 gemv, rows > 3 through the i8mm 4-row gemm —
+    // bit-exact vs its own taps, while our ggml_vec_dot twins differ at
+    // f32-rounding level (3.5e-3 relRMS on blk.4.attn_output, the first
+    // token-diverging op). Eligibility and the repack itself are the SHARED
+    // seam's vt::cpu::QuantRepackEligible / QuantRepackWeight behind
+    // VT_CPU_QUANT_REPACK_KQ=1 (the model-local twin transcription was
+    // superseded and deleted); the PLAIN blocks in `bf16` keep serving every
+    // path that does not set the repacked flag (expert slices, mul_mat_id) and
+    // the vec_dot fallback. Non-eligible shapes carry no copy.
+    vt::DType wdt;
+    if (vllm::KeepQuantDType(t.ggml_type, &wdt) &&
+        vt::cpu::QuantRepackEligible(wdt, out, in)) {
+      p.rep = MakeOwnedBytes(wdt, {out, in}, vt::RowSizeBytes(wdt, in) * out);
+      std::memcpy(p.rep.bytes.data(), p.bf16.bytes.data(),
+                  p.bf16.bytes.size());
+      vt::cpu::QuantRepackWeight(wdt, p.rep.bytes.data(), out, in);
+    }
+    return p;
+  }
   return OwnProjectionBf16(g, name, out, in);
 }
 

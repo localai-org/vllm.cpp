@@ -51,6 +51,7 @@
 #include "vllm/model_executor/models/kv_cache_route.h"     // WriteKvCache
 #include "vllm/model_executor/models/host_parallel.h"  // the ONE pool (#1664)
 #include "vt/ops.h"
+#include "vt/quant.h"
 
 // SCRATCH DEBUG (layer-1 moe localization): the CPU arm's last router logits,
 // read by the TT arm's RouteDump for the direct per-expert diff.
@@ -343,6 +344,18 @@ DBuf DequantFp8Block(Dev d, const Fp8BlockWeight& w) {
   return out;
 }
 
+// KOLIBRI11-U3 repack dispatch (QUANT-GGUF-CIQ-GEMM shared seam): eligible
+// Q4_K/Q6_K projections the loader repacked under the oracle's own predicate
+// (vt::cpu::QuantRepackEligible, VT_CPU_QUANT_REPACK_KQ=1;
+// kolibri1_gguf_weights.cpp) run ALL row counts through the seam's
+// vt::cpu::QuantRepackMatmul — rows <= 3 the dotprod gemv, rows > 3 the i8mm
+// 4-row gemm with leftover rows on the gemv, exactly the pinned oracle's
+// forward_mul_mat dispatch. This replaces the model-local gemv twin
+// (superseded by the seam commit; the twin transcription was deleted).
+// Bit-proof: tests/vt/test_quant_repack_q4k_gemv.cpp (0 mismatches vs the
+// oracle taps, routed through the shared seam) and the seam's own
+// tests/vt/test_quant_repack_kq_repack.cpp (393/393).
+
 // One linear projection out[T, N] = x[T, K] @ W[N, K]^T (MatmulBT; the loader
 // stores every projection in the raw [N, K] on-disk orientation). The bf16
 // arm (the router gate) and the fp8-block arm (everything else) resolve here.
@@ -382,11 +395,20 @@ struct ResolvedBT {
   Tensor wt;
   DBuf wt_buf;
   kolibri1_dequant_cache::Lease dequant_lease;
+  // KOLIBRI11-U3: the oracle-class repacked k-quant copy (QUANT-GGUF-CIQ-GEMM
+  // shared seam; kolibri1_gguf_weights.cpp OwnProjection, repacked by
+  // vt::cpu::QuantRepackWeight). Non-empty routes EVERY row count through
+  // vt::cpu::QuantRepackMatmul with `rep.repacked` set (the flag is what
+  // MatmulBTQuant keys on); expert tower slices stay unrepacked (mul_mat_id
+  // over a repacked tower is an owed arm).
+  Tensor rep;
+  bool has_rep = false;
 };
 
 ResolvedBT ResolveBTWithCache(Dev d, const Kolibri1Projection& w,
                                kolibri1_dequant_cache::Cache& cache) {
   ResolvedBT r;
+  r.has_rep = !w.rep.Empty();
   if (w.IsBf16()) {
     // THE PLAIN BF16 ARM: the weight is already bf16 on disk, so there is
     // nothing to dequant and the dequant cache does NOT engage — no entry,
@@ -394,6 +416,10 @@ ResolvedBT ResolveBTWithCache(Dev d, const Kolibri1Projection& w,
     // class as the fp8 arm's decoded bytes (the bf16-dot class, see
     // LinearBT).
     r.wt = ResidentWeight(d, w.bf16);
+    if (r.has_rep) {
+      r.rep = ResidentWeight(d, w.rep);
+      r.rep.repacked = true;
+    }
     return r;
   }
   if (cache.enabled()) {
@@ -550,6 +576,10 @@ DBuf LinearBT(Dev d, const Tensor& x, const Kolibri1Projection& w,              
   DBuf out(d, out_dtype, {t, r.wt.shape[0]});
   gemvprof::Call gc(gsite, static_cast<uint64_t>(t) * r.wt.shape[0] *
                                r.wt.shape[1]);
+  if (r.has_rep) {
+    vt::cpu::QuantRepackMatmul(out.t(), x, r.rep);
+    return out;
+  }
   vt::MatmulBT(d.q, out.t(), x, r.wt);
   return out;
 }
@@ -958,7 +988,7 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
           const float kv_val = v3c.t().dtype == DType::kF16
               ? vt::F16ToF32(static_cast<const uint16_t*>(v3c.ptr())[i])
               : vt::BF16ToF32(static_cast<const uint16_t*>(v3c.ptr())[i]);
-          std::fprintf(df, "1\tkvwrite4_v\tL4\t%lld\t%.9g\n", (long long)i, (double)kv_val);
+          std::fprintf(df, "%lld\tkvwrite4_v\tL4\t%lld\t%.9g\n", static_cast<long long>(g_u3_decode), (long long)i, (double)kv_val);
         }
         std::fclose(df);
       }
@@ -988,15 +1018,23 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     // U3 adjudication dump, pos 0 only, uncapped: the core output feeding
     // o_proj and the post-o_proj output, so the wo seam is comparable
     // against the oracle's kqv_out-4 / attn_out-4 taps.
+    // ISSUE-LOCAL-01M8M0RE7GRR7ETYFX6J9X68NS: the env guard is REQUIRED —
+    // fopen(getenv(nullptr)) is fopen(NULL) and fprintf(NULL, ...) crashes
+    // in __vfprintf_internal; every layer-4 forward without the dump env
+    // segfaulted (the raw probe and the golden gate reproduced it on
+    // pristine 6332be865).
     const int64_t n6 = std::min<int64_t>(hq * dh, int64_t{6144});
-    std::FILE* df = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
-    for (int64_t i = 0; i < n6; ++i) {
-      const float kv_val = attn.t().dtype == DType::kF32
+    const char* u3_dump_env = std::getenv("VT_KOLIBRI11_U3_DUMP");
+    std::FILE* df = u3_dump_env != nullptr ? std::fopen(u3_dump_env, "a") : nullptr;
+    if (df != nullptr) {
+      for (int64_t i = 0; i < n6; ++i) {
+        const float kv_val = attn.t().dtype == DType::kF32
                     ? static_cast<const float*>(attn.ptr())[i]
                     : vt::BF16ToF32(static_cast<const uint16_t*>(attn.ptr())[i]);
-      std::fprintf(df, "1\tkqv_pos0-4\tL4\t%lld\t%.9g\n", (long long)i, (double)kv_val);
+        std::fprintf(df, "%lld\tkqv_pos0-4\tL4\t%lld\t%.9g\n", static_cast<long long>(g_u3_decode), (long long)i, (double)kv_val);
+      }
+      std::fclose(df);
     }
-    std::fclose(df);
   }
   Tensor o_in = Reshape(attn.t(), {t, hq * dh});
   if (std::getenv("VT_KOLIBRI1_TT_STAGE_DUMP") != nullptr &&
@@ -1019,14 +1057,18 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   // attn_out leg is f32); the bf16 arm keeps the model-dtype boundary.
   DBuf o = LinearBT(d, o_in, w.o_proj, t, attn_out_dt, "attn_o");  // [T, H]
   if (layer == 4) {
-    std::FILE* df = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
-    for (int64_t i = 0; i < 2560; ++i) {
-      const float oproj_val = o.t().dtype == DType::kF32
+    // Same ISSUE-LOCAL-01M8M0RE7GRR7ETYFX6J9X68NS guard as the kqv dump above.
+    const char* oproj_env = std::getenv("VT_KOLIBRI11_U3_DUMP");
+    std::FILE* df = oproj_env != nullptr ? std::fopen(oproj_env, "a") : nullptr;
+    if (df != nullptr) {
+      for (int64_t i = 0; i < 2560; ++i) {
+        const float oproj_val = o.t().dtype == DType::kF32
                     ? static_cast<const float*>(o.ptr())[i]
                     : vt::BF16ToF32(static_cast<const uint16_t*>(o.ptr())[i]);
-      std::fprintf(df, "1\toproj_pos0-4\tL4\t%lld\t%.9g\n", (long long)i, (double)oproj_val);
+        std::fprintf(df, "%lld\toproj_pos0-4\tL4\t%lld\t%.9g\n", static_cast<long long>(g_u3_decode), (long long)i, (double)oproj_val);
+      }
+      std::fclose(df);
     }
-    std::fclose(df);
   }
   return o;
 }
