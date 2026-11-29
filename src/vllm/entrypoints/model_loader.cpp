@@ -2557,6 +2557,10 @@ LoadedEngine::LoadedEngine(HfConfig config,
                                dflash_draft_->k);
     }
   }
+  // ENG-CHUNKED-PREFILL: wire the prefill-ubatch knob onto the runner. 0 (the
+  // default) leaves the runner untouched — every step is ONE forward,
+  // byte-identical.
+  runner_.set_prefill_ubatch(params.prefill_ubatch);
   // KV-EXTERNAL-CACHE (LMCache): build + wire the external KV connector when the
   // caller selected one via EngineParams::kv_transfer_config. Default (unset)
   // leaves kv_connector_ null and BOTH the scheduler and the runner unchanged —

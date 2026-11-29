@@ -561,6 +561,12 @@ class GPUModelRunner final : public ModelRunnerBase {
   void set_kv_connector(kv_offload::KVConnector* connector) {
     kv_connector_ = connector;
   }
+
+  // ENG-CHUNKED-PREFILL: wire the prefill-ubatch knob (the -ub analog).
+  // 0 (the default) leaves every step ONE forward — byte-identical. Called by
+  // the loader from EngineParams::prefill_ubatch.
+  void set_prefill_ubatch(int n_ubatch) { prefill_ubatch_ = n_ubatch; }
+  int prefill_ubatch() const { return prefill_ubatch_; }
   kv_offload::KVConnector* kv_connector() const { return kv_connector_; }
 
   // SPEC-DFLASH D5 (DF-ENGINE-INTEGRATION): wire the separately-loaded z-lab
@@ -880,6 +886,11 @@ class GPUModelRunner final : public ModelRunnerBase {
   int max_num_reqs_ = 0;
   // Flattened-token bound for one step; sizes the W4 device input_ids mirror.
   int max_num_batched_tokens_ = 0;
+  // ENG-CHUNKED-PREFILL: the prefill-ubatch knob (EngineParams::prefill_ubatch,
+  // the -ub analog). 0 = default = no split: every step is ONE forward,
+  // byte-identical. >0 = the n_ubatch of the pinned llama.cpp server
+  // checkpoint rule (include/vllm/v1/worker/gpu/prefill_chunks.h).
+  int prefill_ubatch_ = 0;
   int64_t gdn_state_slots_ = 0;
   // Compact GDN state-slot allocator: request identity (req_id) -> slot in
   // [0, gdn_state_slots_); free list of unused slots. Keyed on the sequence, not
