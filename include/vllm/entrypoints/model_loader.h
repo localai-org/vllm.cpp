@@ -189,6 +189,20 @@ struct EngineParams {
   // product let an 8x1024 (8192-token) prefill run in ONE step, blowing the GDN
   // prefill activation.
   int max_num_batched_tokens = 0;
+  // ENG-CHUNKED-PREFILL: the prefill ubatch (llama.cpp's `-ub` analog), the
+  // model-facing chunk size this row adds beside the scheduler token budget
+  // above. 0 = the DEFAULT and it is INERT: the whole scheduled range is one
+  // forward, byte-identical to before the field existed. >0 turns on the
+  // pinned llama.cpp server prompt-fill checkpoint split
+  // (`tools/server/server-context.cpp` `pre_decode()`,
+  // `checkpoint_offsets[] = {4 + n_ubatch, 4}` @ abca69200, upstream PR
+  // #20288): an eligible single-request prefill step runs one forward per
+  // checkpoint chunk, in order, so a gate pinning the oracle's serving batch
+  // shape (`-b budget -ub knob`) also matches its graph formation. See
+  // include/vllm/v1/worker/gpu/prefill_chunks.h for the transcribed rule and
+  // its gates. No CLI flag yet — the consuming model row sets it through the
+  // params struct.
+  int prefill_ubatch = 0;
   // Mirrors vLLM's tri-state --[no-]enable-prefix-caching resolution. Hybrid
   // and attention-free generation models default OFF at the parity pin;
   // decoder-only models default ON. An explicit value overrides the model

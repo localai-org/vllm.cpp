@@ -36,7 +36,8 @@
 #include "vllm/v1/kv_cache_dtype.h"  // ResolveKvCacheDType (VT_KV_CACHE_F32 A/B)
 #include "vllm/v1/kv_offload/lmcache/lmcache_connector.h"  // KV-EXTERNAL-CACHE worker store/load
 #include "vllm/v1/sample/ops/bad_words.h"  // apply_allowed_token_ids (-inf mask)
-#include "vllm/v1/worker/gpu/async_runner_flag.h"  // VT_ASYNC_RUNNER predicate
+#include "vllm/v1/worker/gpu/async_runner_flag.h"
+#include "vllm/v1/worker/gpu/prefill_chunks.h"  // ENG-CHUNKED-PREFILL the split rule  // VT_ASYNC_RUNNER predicate
 #include "vllm/v1/worker/gpu/cudagraph_dispatch.h"  // W6 (#1374) the graph-eligibility predicate
 #include "vllm/v1/spec_decode/rejection_sampler.h"  // SPEC-REJECTION I3 verify half
 #include "vllm/v1/worker/gpu/spec_decode/mtp/speculator.h"  // SPEC-MTP I5d MtpProposePrefill
@@ -2949,6 +2950,12 @@ std::optional<ModelRunnerOutput> GPUModelRunner::execute_model(
   // group (gdn_group_id_ >= 0), so this block runs exactly as before —
   // behavior-preserving / byte-identical for the hybrid path.
   GDNAttentionMetadata gdn_meta;
+  // ENG-CHUNKED-PREFILL: the base the chunk loop rebuilds per-chunk GDN
+  // metadata from (the same remapped state-slot table). Set only on the
+  // non-spec hybrid path, which is exactly the population the chunk gate
+  // admits (PlanPrefillChunks refuses spec steps).
+  CommonAttentionMetadata gdn_chunk_cam;
+  bool gdn_chunkable = false;
   if (gdn_group_id_ >= 0) {
     int gdn_cols = 0;
     std::vector<int32_t> gdn_bt =
@@ -3008,6 +3015,8 @@ std::optional<ModelRunnerOutput> GPUModelRunner::execute_model(
     } else {
       GDNAttentionMetadataBuilder gdn_builder;
       gdn_meta = gdn_builder.build(/*common_prefix_len=*/0, gdn_cam);
+      gdn_chunk_cam = gdn_cam;
+      gdn_chunkable = true;
     }
   }
 
@@ -3324,9 +3333,6 @@ std::optional<ModelRunnerOutput> GPUModelRunner::execute_model(
     ConnectorLoadExternalKv();
   }
 
-  // TT-NONROUTED-ATTRIBUTION (VT_FLINT_PHASE_TIMING): bracket the forward and
-  // measure the inter-step wall from the previous execute_model entry - the
-  // gap is engine orchestration the forward's own phase line cannot cover.
   const auto step_entry = std::chrono::steady_clock::now();
   double step_wall_ms = 0.0;
   if (step_phase_on) {
@@ -3336,7 +3342,78 @@ std::optional<ModelRunnerOutput> GPUModelRunner::execute_model(
     have_prev_step_entry = true;
   }
   const auto fwd_t0 = std::chrono::steady_clock::now();
-  ForwardLogits logits = ModelRegistry::Forward(*model_, forward_input);
+  // THE FORWARD. DEFAULT (gather ON): the *Device entry points keep the
+  // [num_reqs,vocab] logits ON DEVICE and hand them to the sampler with no
+  // full-logits D2H. VT_LOGITS_GATHER=0: the host Forward returns full
+  // [T,vocab] logits and sample_tokens re-gathers on host (unchanged path).
+  // ENG-CHUNKED-PREFILL: when the prefill-ubatch knob is set and the step is
+  // an eligible single-request prefill, PlanPrefillChunks applies the pinned
+  // llama.cpp server checkpoint rule (tools/server/server-context.cpp
+  // pre_decode(), checkpoint_offsets {4 + n_ubatch, 4} @ abca69200 — see
+  // include/vllm/v1/worker/gpu/prefill_chunks.h) BEFORE forward input is
+  // built, and the range runs as one ModelRegistry::Forward PER CHUNK, in
+  // order. Chunk k+1's recurrent state input is the state chunk k wrote: the
+  // GdnStateCache buffers are persistent and written in place, and each
+  // chunk's rebuilt GDN metadata addresses the SAME state slot with
+  // has_initial_state set from the chunk's own context, so the hand-off is
+  // bit-exact by address identity. Full attention is paged per token row
+  // (slot_mapping sliced per chunk), so the KV chain continues across the
+  // boundary the same way. The sampler sees the FINAL chunk's gathered rows
+  // (the last prompt token's row), which is the only row the whole-step path
+  // produced too. Default (knob 0): plan empty -> exactly ONE forward,
+  // byte-identical.
+  const std::vector<int32_t> chunk_plan =
+      v1::PlanPrefillChunks(prefill_ubatch_, max_num_batched_tokens_, num_reqs,
+                            attn_meta.num_actual_tokens, spec_on(),
+                            mm_buffers.has_value(), gather,
+                            device_input_ids != nullptr);
+  ForwardLogits logits;
+  if (chunk_plan.size() <= 1) {
+    logits = ModelRegistry::Forward(*model_, forward_input);
+  } else {
+    const int total = static_cast<int>(token_ids.size());
+    GDNAttentionMetadataBuilder chunk_gdn_builder;
+    int begin = 0;
+    for (const int len : chunk_plan) {
+      const int end = begin + len;
+      const std::vector<int32_t> chunk_tokens(token_ids.begin() + begin,
+                                              token_ids.begin() + end);
+      const std::vector<int32_t> chunk_positions(positions.begin() + begin,
+                                                 positions.begin() + end);
+      const CommonAttentionMetadata chunk_cam =
+          v1::SliceCommonAttentionMetadata(attn_meta, begin, end);
+      // Only the FINAL chunk owes an lm_head row (the last prompt token), at
+      // its own local index.
+      const std::vector<int32_t> chunk_logits_indices =
+          (gather && end == total) ? std::vector<int32_t>{len - 1}
+                                   : std::vector<int32_t>{};
+      const GDNAttentionMetadata chunk_gdn =
+          gdn_chunkable ? chunk_gdn_builder.build(
+                              /*common_prefix_len=*/0,
+                              v1::SliceCommonAttentionMetadata(gdn_chunk_cam,
+                                                               begin, end))
+                        : gdn_meta;
+      ModelForwardInput chunk_input{
+          .token_ids = chunk_tokens,
+          .positions = chunk_positions,
+          .attn_meta = chunk_cam,
+          .gdn_meta = chunk_gdn,
+          .attn_kv = attn_kv_,
+          .gdn_state = gdn_state_,
+          .config = config_,
+          .queue = queue_,
+          .logits_indices = chunk_logits_indices,
+          .num_reqs = 1,
+          .gdn_state_slots = gdn_state_slots_,
+          .gather_logits = gather,
+      };
+      if (multi_cache_topology_) chunk_input.multi_kv = &multi_kv_index_;
+      // The seam runs one forward per chunk, in order; the sampler consumes
+      // the FINAL chunk's logits (the only row the whole-step path owed).
+      logits = ModelRegistry::Forward(*model_, chunk_input);
+      begin = end;
+    }
+  }
   if (step_phase_on)
     std::fprintf(stderr,
                  "[FLINT-STEP] batch=%lld fwd_ms=%.3f step_wall_ms=%.3f\n",

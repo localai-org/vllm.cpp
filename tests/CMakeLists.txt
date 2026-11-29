@@ -2528,6 +2528,9 @@ vllm_cpp_add_test(test_host_buffer_staging vllm/v1/sample/test_host_buffer_stagi
 vllm_cpp_add_test(test_logits_processor_host_addressable
   vllm/v1/sample/test_logits_processor_host_addressable.cpp)
 vllm_cpp_add_test(test_prepare_inputs vllm/v1/worker/test_prepare_inputs.cpp)
+# ENG-CHUNKED-PREFILL: the server-checkpoint split rule (T1) and the chunk
+# slicing / planning / state-hand-off gates (T2-T4).
+vllm_cpp_add_test(test_prefill_chunks vllm/v1/worker/test_prefill_chunks.cpp)
 vllm_cpp_add_test(test_combine_tokens vllm/v1/worker/test_combine_tokens.cpp)
 vllm_cpp_add_test(test_combine_row_predicate vllm/v1/worker/test_combine_row_predicate.cpp)
 # SPEC-DFLASH2 A2-2 (#2802): the spec-decode VERIFY route predicate, and the
