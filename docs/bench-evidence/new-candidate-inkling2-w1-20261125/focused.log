@@ -1048,3 +1048,17 @@ rc=1
 # splits (1,4), not the (6,4) expected for a 10-token prompt. The no-flip is
 # therefore not a void run; its plan differs from the coordinator's example.
 # No arithmetic hunting; instrument reverted; no push/tolerance change.
+
+# 2026-11-28 kernel-class redirect FALSIFIED (kolibri play)
+# Bit-proof first: vt::cpu::QuantRepackMatmul vs ggml_gemm_q8_0_4x8_q8_0 from
+# the tap build, 100 randomized [4,2304]x[16,2304] cases, same quantizer both
+# sides after the bb1da7d6 FMA fix: 0/6400 mismatches (an earlier 31/6400
+# result was a harness artifact: ggml's from_float vs vt's from_float differ
+# on rare quantization ties; both sides must use ONE quantizer).
+# Routed W1 Q8_0 projections through vt::cpu::QuantRepackMatmul under
+# QuantRepackEligible (k%32==0, n%4==0), rebuilt, re-ran the per-position
+# kproj/kpostconv table: BYTE-FOR-BYTE UNCHANGED from the vec_dot path
+# (pos1/3/4 preconv 2.0e-4/2.1e-4/4.1e-4; pos2/5/6/7 conv-only; 0/8/9 ULP).
+# So the repack kernel class equals our current kernel on these live rows and
+# does not explain the oracle's preconv differences. Hypothesis falsified;
+# wiring reverted; no arithmetic hunting, no tolerance change, no push.
