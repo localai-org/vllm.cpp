@@ -1,0 +1,98 @@
+# ffn_post_norm tap adjudication + norm-gamma stored-dtype audit (2026-11-29)
+
+## 1. Tap adjudication — the "oracle ffn_post_norm tap" does not exist
+
+Verdict: the recorded ffn_post_norm anomaly is VOID (fourth dump-sync/alignment
+false finding in this lane). No arithmetic chase is warranted from it.
+
+Evidence chain:
+- The pinned oracle graph NEVER taps ffn_post_norm. PR 5f4d22289
+  src/models/kolibri1.cpp:557-559 applies `build_norm(cur, ffn_post_norm)` and
+  feeds the result directly into `ggml_add(ctx0, cur, ffn_inp)`; there is no
+  `cb(cur, "ffn_post_norm", il)` on the leg (compare afmoe.cpp:246-248, which
+  does cb it — a different model). The oracle's captured leg taps are
+  ffn_moe_out-<il>, ffn_shexp_out (in cb-all.tsv), ffn_inp-<il>, ffn_norm-<il>
+  and l_out (kolibri1.cpp:514/522/540/548/561); cb-moe.tsv / cb-i32.tsv contain
+  no ffn_post_norm rows.
+- The file treated as "the oracle dump", layers.tsv in
+  /tmp/kolibri11-u3-oracle-tap (and its committed copy
+  layer-dump-l2-divergence.tsv), is NOT oracle output. Its row schema is
+  `layer <TAB> quantity <TAB> position <TAB> hidden_index <TAB> value`, which is
+  OUR LayerDumpAll format (kolibri1_forward.cpp:1445-1505, VT_KOLIBRI1_LAYER_DUMP).
+  The quantity names attn_out_pre_norm / attn_post_norm / ffn_post_norm / l_out
+  exist only in our tree (and the mistral.rs collab docs); the oracle cb tool's
+  format is `decode <TAB> tag <TAB> name <TAB> idx <TAB> value` and its on-disk
+  filter never matched these names. layers.tsv is our own probe dump from the
+  REVERTED f32-residual experimental tree (mtime 2026-11-26 20:38, between the
+  f32 attempts), not the oracle's.
+- The "+4.62 at i=1591" row (layers.tsv:1050847) is the THIRD of THREE
+  concatenated forward passes in that one file: layer 2 / pos 0 / idx 1591 has
+  three values (-26.6342468, -2.68420601, +4.62025547) = three forwards' rows
+  appended by the static FILE* across successive decodes in one process —
+  the warmup-decode hazard recorded 2026-11-26. The sign-impossible value is a
+  row from a DIFFERENT forward pass than the one the table compared, not an
+  oracle statement.
+- Corollary: the layer table in moe-f32-verdict.txt ("L0 max 5.38 mean 0.235,
+  L2 max 68.5 ...") compared our new dump against OUR OWN OLD-TREE dump, not
+  against the oracle. It measures nothing about oracle parity and its magnitudes
+  must not be read as divergence-from-oracle.
+
+Rule going forward: any oracle-side per-layer comparison must use the cb_eval
+taps by their own names (ffn_moe_out-<il>, ffn_inp-<il>, ffn_norm-<il>, l_out)
+in the oracle's own decode/tag schema, never a file by its location.
+
+## 2. Norm-gamma stored-dtype audit — stored-F32 downcast to bf16, FIXED
+
+Direct GGUF header parse of the pinned
+/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf
+(sha256 ee511452... per model.sha256):
+
+| tensor                     | GGUF stored dtype | dtype id |
+|----------------------------|-------------------|----------|
+| blk.<l>.attn_norm.weight   | F32               | 0        |
+| blk.<l>.post_attention_norm.weight | F32       | 0        |
+| blk.<l>.ffn_norm.weight    | F32               | 0        |
+| blk.<l>.post_ffw_norm.weight | F32             | 0        |
+| output_norm.weight         | F32               | 0        |
+| blk.<l>.attn_q_norm.weight | F32 [128]         | 0        |
+| blk.<l>.attn_k_norm.weight | F32 [128]         | 0        |
+
+Sanity of the parse: attn_q/attn_k/token_embd = 12 (Q4_K), attn_v/ffn_down/
+output = 14 (Q6_K), matching the known quant plan.
+
+Dtype policy of each side:
+- Oracle (llama.cpp PR 5f4d22289 on this GGUF): gammas stay F32 in memory and
+  feed an f32 rms_norm — no downcast anywhere.
+- Ours (kolibri1_gguf_weights.cpp OwnNormBf16): every gamma eagerly downcast
+  F32 -> BF16 (manifest kolibri1_manifest.inc records BF16, but that manifest
+  is the SAFETENSORS arm's census, generated from the Kolibri-1 shard headers —
+  and those shards genuinely ship BF16 gammas, verified in
+  model-00001-of-0003[12].safetensors). So the GGUF arm was applying a
+  safetensors-arm dtype policy to a container that stores F32, rounding every
+  residual-stream scale by up to 2^-8 relative against the oracle.
+
+Fix (this commit): OwnNormBf16 -> OwnNormF32 (verbatim stored-F32 copy) for all
+seven gamma loads in the kolibri1 GGUF loader (kolibri1_gguf_weights.cpp:479,
+487, 494-496, 502, 507). Consumers already accept an F32 gamma:
+vt::RmsNormKernel widens w once per call (src/vt/cpu/cpu_ops.cpp:676-680) and
+Kolibri11AddRmsNormF32 has an explicit F32 gamma branch
+(kolibri1_forward.cpp:594-596). The safetensors arm (kolibri1_weights.cpp
+LoadBf16Direct) is untouched: each arm mirrors its own oracle's dtype policy.
+Gamma table example (GGUF values, L0-3 post_ffw_norm [1591]): -0.0241699,
+0.375, 1.99219, 6.3125; attn_norm [1591]: 0.253906, 0.617188, 5.22614e-4,
+0.105469 — full-precision values a bf16 gamma cannot represent (e.g. 6.3125 IS
+bf16-exact, but 5.22614e-4 and 1.99219 are not).
+
+Hermetic gates after the change: indexer, layer0, moe_tower, dense + guard —
+all green (ctest 5/5).
+
+## 3. Model-loaded re-check BLOCKED on host memory
+
+flock /tmp/bigmodel.lock was FREE, but MemAvailable before load = ~38 GB
+(216/255 GB used by the other lanes' resident models). The resident load
+(45.5 GB GGUF + keep-quant copies + 16 GiB KV) cannot run inside the 60 GB cap
+without OOM risk to the other lane. The raw-probe re-run and the corrected
+per-layer table (now against the REAL oracle taps: l_out / ffn_moe_out / ffn_inp
+from cb-moe.tsv / cb-all.tsv, oracle schema) are staged and wait for a window
+with enough free memory. First attempt also failed on the probe's relative
+golden path — run ctest from the worktree root, not the build dir.
