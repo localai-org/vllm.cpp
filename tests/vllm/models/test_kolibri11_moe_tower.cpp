@@ -214,5 +214,10 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
     for (int j = 0; j < K; ++j)
       moe_out[static_cast<size_t>(j)] += weighted[static_cast<size_t>(e * K + j)];
   CheckTap(fx, "ffn_moe_out-2", moe_out.data(), 32);
+  if (const char* full = std::getenv("KOLIBRI11_TOWER_FULL")) {
+    std::ofstream of(full);
+    for (int j = 0; j < 2560; ++j)
+      of << "0\tffn_moe_out_full\t2\t" << j << "\t" << moe_out[static_cast<size_t>(j)] << "\n";
+  }
 
 }
