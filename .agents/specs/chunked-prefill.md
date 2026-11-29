@@ -224,9 +224,13 @@ formation does not change per-row numerics on our side.
 What was rejected and why: the row's parity premise — that divergence comes
 from batch-shape-dependent matmul accumulation and exact parity needs our
 prefill chunking to match the oracle's graph boundaries — is FALSIFIED by that
-measurement. The residue's actual mechanism is the kernel CLASS (repacked vs
-vec_dot), pursued by the consuming row, not this one. Issue
-`ISSUE-LOCAL-01M8FKEEA4VJBDK75035DR365J` closed on that evidence 2026-11-29.
+measurement. CORRECTION (2026-11-30): the kernel-class hypothesis was also
+falsified the same day (QuantRepackMatmul bit-exact to the ggml repack gemm on
+live rows; routing W1's Q8_0 projections through it left the table unchanged),
+so the residue mechanism is UNIDENTIFIED and the consuming row continues via a
+three-way against the oracle's own captured kproj inputs. Issue
+`ISSUE-LOCAL-01M8FKEEA4VJBDK75035DR365J` closed on the falsification evidence
+2026-11-29; this correction 2026-11-30.
 
 Why each default keeps its value: the knob defaults to 0 (inert) so the
 declared default-path inertness contract holds — no existing gate or benchmark
