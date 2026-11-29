@@ -79,6 +79,17 @@ Kolibri1WeightScheme ResolveKolibri1WeightScheme(const nlohmann::json& raw);
 struct Kolibri1Projection {
   Fp8BlockWeight fp8_block;
   OwnedTensor bf16;
+  // KOLIBRI11-U3 repacked k-quant copy (QUANT-GGUF-CIQ-GEMM shared seam): a
+  // SECOND copy of the eligible Q4_K/Q6_K weight, repacked by the shared
+  // vt::cpu::QuantRepackWeight at load (kolibri1_gguf_weights.cpp
+  // OwnProjection). NON-EMPTY means LinearBT routes every row count through
+  // vt::cpu::QuantRepackMatmul with the tensor `repacked` flag set. `bf16`
+  // keeps the PLAIN stored blocks for every path that does not set that flag
+  // (expert slices / mul_mat_id; a repacked weight under vec_dot would be
+  // garbage — the repack is a byte permutation, not a layout-neutral change).
+  // Only attention/dense/shared projections carry the copy; expert tower
+  // slices do not.
+  OwnedTensor rep;
 
   bool IsFp8Block() const { return !fp8_block.Empty(); }
   bool IsBf16() const { return !bf16.Empty(); }

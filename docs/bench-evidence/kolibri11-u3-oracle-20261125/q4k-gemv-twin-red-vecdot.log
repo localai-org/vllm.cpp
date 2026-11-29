@@ -1,0 +1,70 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_quant_repack_q4k_gemv.cpp:105:
+TEST CASE:  kolibri11_u3: repacked Q4_K gemv twin is bit-exact to the oracle
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 2560 == 0 )
+  logged: cs.name := blk.4.attn_output.weight
+          cs.tag := kqv_out-4
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 2560 == 0 )
+  logged: cs.name := blk.4.attn_output.weight
+          cs.tag := kqv_out-4#rnd1
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 2560 == 0 )
+  logged: cs.name := blk.4.attn_output.weight
+          cs.tag := kqv_out-4#rnd2
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 2560 == 0 )
+  logged: cs.name := blk.4.attn_output.weight
+          cs.tag := kqv_out-4#rnd3
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 2560 == 0 )
+  logged: cs.name := blk.0.attn_output.weight
+          cs.tag := kqv_out-0
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 2560 == 0 )
+  logged: cs.name := blk.0.attn_output.weight
+          cs.tag := kqv_out-0#rnd1
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 6144 == 0 )
+  logged: cs.name := blk.4.attn_q.weight
+          cs.tag := attn_norm-4
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 6144 == 0 )
+  logged: cs.name := blk.4.attn_q.weight
+          cs.tag := attn_norm-4#rnd1
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 512 == 0 )
+  logged: cs.name := blk.4.attn_k.weight
+          cs.tag := attn_norm-4
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 512 == 0 )
+  logged: cs.name := blk.4.attn_k.weight
+          cs.tag := attn_norm-4#rnd1
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 3055 == 0 )
+  logged: cs.name := blk.0.ffn_gate.weight
+          cs.tag := ffn_norm-0
+
+./tests/vt/test_quant_repack_q4k_gemv.cpp:165: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+  values: CHECK( 3055 == 0 )
+  logged: cs.name := blk.0.ffn_gate.weight
+          cs.tag := ffn_norm-0#rnd1
+
+===============================================================================
+[doctest] test cases:  1 |  0 passed |  1 failed | 0 skipped
+[doctest] assertions: 53 | 41 passed | 12 failed |
+[doctest] Status: FAILURE!

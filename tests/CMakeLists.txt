@@ -4992,6 +4992,9 @@ vllm_cpp_add_test(test_kolibri11_layer0 vllm/models/test_kolibri11_layer0.cpp)
 target_include_directories(test_kolibri11_layer0 PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(test_kolibri11_layer0 PRIVATE
                            KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_quant_repack_q4k_gemv vt/test_quant_repack_q4k_gemv.cpp)
+target_compile_definitions(test_quant_repack_q4k_gemv PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 vllm_cpp_add_test(test_kolibri11_moe_tower vllm/models/test_kolibri11_moe_tower.cpp)
 target_include_directories(test_kolibri11_moe_tower PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(test_kolibri11_moe_tower PRIVATE

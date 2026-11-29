@@ -1,0 +1,83 @@
+records=1954
+repack: repack tensor  with q4_K_8x8
+repack: repack tensor  with q4_K_8x8
+repack: repack tensor  with q4_K_8x8
+repack: repack tensor  with q4_K_8x8
+repack: repack tensor  with q6_K_8x8
+repack: repack tensor  with q4_K_8x8
+repack: repack tensor  with q4_K_8x8
+repack: repack tensor  with q6_K_8x8
+blk.4.attn_output.weight gtype=12 N=2560 K=6144 cmp_n=2560
+  oracle_rms=0.00135049
+  ours-vs-oracle  max=9.54084e-05 mean=4.79609e-06 relRMS=0.00355
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=9.54084e-05
+blk.0.attn_output.weight gtype=12 N=2560 K=6144 cmp_n=2560
+  oracle_rms=0.0196243
+  ours-vs-oracle  max=5.21541e-08 mean=2.06267e-09 relRMS=1.05e-07
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=5.21541e-08
+blk.4.attn_q.weight gtype=12 N=6144 K=2560 cmp_n=6144
+  oracle_rms=0.0252837
+  ours-vs-oracle  max=4.47035e-08 mean=3.50983e-09 relRMS=1.39e-07
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=4.47035e-08
+blk.4.attn_k.weight gtype=12 N=512 K=2560 cmp_n=512
+  oracle_rms=0.0271299
+  ours-vs-oracle  max=1.86265e-08 mean=3.20415e-09 relRMS=1.18e-07
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=1.86265e-08
+blk.4.attn_v.weight gtype=14 N=512 K=2560 cmp_n=512
+  oracle_rms=0.0140177
+  ours-vs-oracle  max=7.45058e-09 mean=9.72477e-10 relRMS=6.94e-08
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=7.45058e-09
+blk.0.ffn_gate.weight gtype=12 N=3584 K=2560 cmp_n=3584
+  oracle_rms=0.349659
+  ours-vs-oracle  max=4.76837e-07 mean=3.04784e-08 relRMS=8.72e-08
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=4.76837e-07
+blk.0.ffn_up.weight gtype=12 N=3584 K=2560 cmp_n=3584
+  oracle_rms=0.283356
+  ours-vs-oracle  max=7.15256e-07 mean=2.33755e-08 relRMS=8.25e-08
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=7.15256e-07
+blk.0.ffn_down.weight gtype=14 N=2560 K=3584 cmp_n=2560
+  oracle_rms=0.0552442
+  ours-vs-oracle  max=1.19209e-07 mean=1.22724e-09 relRMS=2.22e-08
+  repack-vs-oracle max=0 mean=0 relRMS=0
+  ours-vs-repack  max=1.19209e-07
+
+VERDICT (2026-11-29, harness gemv_compare.cpp linking the tap build's exported
+repack + ggml_gemv_q4_K_8x8_q8_K / ggml_gemv_q6_K_8x8_q8_K, tap cb-full.tsv
+single-token pass decode 0 = raw prompt token 325, pos 0):
+- The oracle's number IS the repacked-gemv number: BIT-EXACT (max=0) against
+  every oracle tap tested (q/k/v/o at L0 and L4, dense gate/up/down L0-L1).
+- Our number IS the vec_dot number: vt::MatmulBTQuant agrees with the tap at
+  1e-7..5e-7 on L0/L1 shapes and attn_q/attn_k/attn_v at L4, but differs
+  3.5e-3 relRMS (max 9.5e-5) on blk.4.attn_output at L4.
+- Repack predicate RULE (stated, not fitted): on a NEON+i8mm host the oracle
+  repacks EVERY Q4_K AND Q6_K weight with ne[1] % 8 == 0
+  (ggml-cpu/repack.cpp:5011-5017 Q4_K, :5052-5059 Q6_K; Q5_K likewise) and
+  runs single-row mul_mat (nrows <= 3, forward_mul_mat_one_chunk) through the
+  8x8 gemv; rows > 3 go through the i8mm 8x8 gemm. The L0-vs-L4 anomaly
+  (2.6e-7 vs 3.5e-3 on the same seam+shape class) is NOT a discrete predicate
+  difference — both kernels compute the same exact integer block dots and
+  differ only in the fp scale-accumulation order, whose visible magnitude is
+  data-dependent (L4's attn_out RMS is 15x smaller with NVFP4-rounded V
+  feeding wo).
+- SECOND DEFECT FOUND (activation side): the oracle binary compiles
+  quantize_row_q8_K_ref under the toolchain-default -ffp-contract=fast, so
+  GCC folds nearest_int's magic add with the scale multiply into one vfma and
+  the product never rounds to f32. The tree's shared QuantizeRowQ8_K (pinned
+  -ffp-contract=off) differs at 1-ULP ties: 396/7008 activation bytes on the
+  live blk.4 kqv_out-4 row, 0/7008 on plain random rows (actcheck in this
+  dir). This contaminated every earlier "~1e-8 vs oracle" audit reading.
+- RAW PROBE with the gemv twin live (plain-block weights preserved for
+  prefill): 9224, 46, 543 — j=2 DID NOT MOVE. The decode-row gemv twin alone
+  is insufficient: prefill (M=5 > 3) uses the oracle's i8mm GEMM arm
+  (ggml_gemm_q4_K_8x8_q8_K, a different fp order than both gemv and
+  vec_dot), routed experts use mul_mat_id over the repacked tower, and Q6_K
+  projections (attn_v, ffn_down) still run vec_dot. Full j=2 closure needs
+  the gemm arm + Q6_K twin + expert-slice twins AND a ruling on the
+  QuantizeRowQ8_K fused-rounding policy (shared seam) - NEEDS_DECISION sent.
