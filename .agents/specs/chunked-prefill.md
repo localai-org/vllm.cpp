@@ -1,6 +1,15 @@
 # Row: ENG-CHUNKED-PREFILL — Prefill graph formation mirrors the serving oracle's ubatch chunking
 
-Status: ACTIVE (spec committed before implementation)
+Status: DONE (spec committed before implementation; parity purpose falsified and closed 2026-11-29)
+
+## Now
+
+The seam landed mutation-verified and is inert by default (knob 0). The row's
+parity purpose is falsified and closed: chunking does not change our per-row
+numerics (see Outcome), so the W1 convergence gap is re-owned by the consuming
+row's kernel-class wave (repacked vs vec_dot), not by graph formation. The
+seam's remaining non-parity uses — mirroring oracle serving behavior for future
+exact gates that pin `-b`/`-ub` — stand; no consumer currently depends on it.
 Issue: `.agents/issues/ENG-CHUNKED-PREFILL/ISSUE-LOCAL-01M8FKEEA4VJBDK75035DR365J.md`
 Base SHA: `891c4f27d`
 Git integration: repository default — one pull request carries this spec and its
@@ -188,3 +197,42 @@ Red-first, smallest failing test first:
   a follow-up once a consuming gate needs them).
 - vLLM-side anchor for the ubatch concept does not exist; if vLLM later gains a
   matching surface, reconcile this seam onto it and record the change here.
+- The seam's remaining NON-PARITY uses stand: mirroring oracle serving behavior
+  for future exact gates that pin `-b`/`-ub`. No consumer currently depends on
+  it; the parity use that motivated the row is closed (falsified, below).
+
+## Outcome
+
+What was built: the engine-level prefill chunk seam (`n_ubatch` analog),
+plumbed from `EngineParams`/CLI through the runner to the forward boundary,
+with the pinned server prompt-fill checkpoint split rule, conv/recurrent-state
+hand-off across boundaries, and focused tests T1–T4. Mutation-verified (the
+reviewer mutated each claimed guarantee and the focused gate detected every
+mutation) and inert by default.
+
+What was measured (2026-11-28, consumer-measured): chunking does not change our
+per-row numerics. The consuming Inkling-2-Mini W1 raw token gate ran with
+chunking ENGAGED at the oracle shape (knob=16) — chunk plan (1,4), two
+`ModelRegistry::Forward` calls, stderr-verified in the exact failing run
+(probe record: `/tmp/inkling2-w1/docs/bench-evidence/new-candidate-inkling2-w1-20261125/focused.log`
+lines 1041–1050, worktree `a2fdde9f6`) — and the raw gate did not move
+(j=5 flips 151663 vs oracle 161721, unchanged), with the per-position
+pre/post-conv table byte-identical with and without chunking. Our quantized
+kernels compute each output row independently, so the oracle server's graph
+formation does not change per-row numerics on our side.
+
+What was rejected and why: the row's parity premise — that divergence comes
+from batch-shape-dependent matmul accumulation and exact parity needs our
+prefill chunking to match the oracle's graph boundaries — is FALSIFIED by that
+measurement. The residue's actual mechanism is the kernel CLASS (repacked vs
+vec_dot), pursued by the consuming row, not this one. Issue
+`ISSUE-LOCAL-01M8FKEEA4VJBDK75035DR365J` closed on that evidence 2026-11-29.
+
+Why each default keeps its value: the knob defaults to 0 (inert) so the
+declared default-path inertness contract holds — no existing gate or benchmark
+changes behavior, which R3 required. The VT-style knob stays opt-in rather than
+being removed: it is a faithful llama-server-behavior mirror (the pinned
+checkpoint split rule), kept as the instrument for future llama.cpp-parity
+gates that pin `-b`/`-ub`. The Gates section's expected W1 flip (151663 →
+161721 with chunking) did not occur; that record stands as falsified evidence,
+not a pending claim.
