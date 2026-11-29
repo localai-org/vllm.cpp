@@ -166,8 +166,11 @@ bool HasQuantDotKernel(DType dtype);
 // are untouched) and the gemm/gemv fold the per-block scale in the SAME order
 // as the tier-0 / mmla path with a NON-FUSED multiply-add, so the repacked GEMM
 // is BIT-IDENTICAL to `kMatmulBTQuant`'s non-repacked output (proven by the
-// memcmp round-trip test). Only q8_0 is repacked in G7 (the profile's
-// kMatmulBTQuant is q8_0); the k-quants keep the mmla tier.
+// memcmp round-trip test). G7 repacked q8_0 only. QUANT-GGUF-CIQ-GEMM
+// (q4k/q6k repack seam) EXTENDS the same tier to q4_K and q6_K — there the
+// bit-identity target is the ORACLE'S REPACKED KERNEL (a different fp order
+// from the vec_dot path), so those arms keep the upstream kernels' FUSED
+// vfmaq_f32 scale fold verbatim; see cpu_quant_repack_arm.cpp.
 
 // True when the i8mm repack tier is LIVE in this process: compiled for aarch64
 // with i8mm, the exact HWCAP/sysctl bits probed present, and not forced to
@@ -176,10 +179,23 @@ bool HasQuantDotKernel(DType dtype);
 bool QuantRepackActive();
 
 // True when a weight of (dtype, N=out, K=in) is repack-eligible on THIS process:
-// QuantRepackActive() AND dtype == kQ8_0 AND N % 4 == 0 AND K % 32 == 0 (the
-// exact `ne[1] % 4 == 0`, `ne[0] % 8 == 0` guard of repack_q8_0_to_q8_0_4_bl;
-// K % 32 subsumes the K % 8 one). A weight that fails it stays plain and takes
-// the normal path — correct, just unrepacked.
+// QuantRepackActive() AND one of
+//   dtype == kQ8_0 AND N % 4 == 0 AND K % 32 == 0 (the `ne[1] % 4 == 0`,
+//     `ne[0] % 8 == 0` guard of repack_q8_0_to_q8_0_4_bl; K % 32 subsumes the
+//     K % 8 one), or
+//   dtype in {kQ4_K, kQ6_K} AND N % 8 == 0 AND K % 256 == 0 — the pinned
+//     oracle's selection (repack.cpp:5011-5017/:5052-5059, tap 5f4d22289):
+//     on a NEON+i8mm host EVERY Q4_K/Q6_K weight with ne[1] % 8 == 0 repacks
+//     to the 8x8 kernels; K % 256 is the whole-block rule and subsumes the
+//     repacks' ne[0] % 8. OPT-IN: also requires VT_CPU_QUANT_REPACK_KQ=1.
+//     The repacked kernels are a different fp order from the vec_dot path, so
+//     a default-on flip would silently move every k-quant model's outputs
+//     before its consumers are re-proofed (kolibri1 logit band, deepseek_v4
+//     stacked-expert non-repacked contract, inkling2-w1). Default OFF is
+//     byte-identical to today; the coordinator flips the default when the
+//     consumer re-proofs land.
+// A weight that fails it stays plain and takes the normal path — correct, just
+// unrepacked.
 bool QuantRepackEligible(DType weight_dtype, int64_t n, int64_t k);
 
 // --- ELEMENTWISE repack-at-load (KERNEL-GEMM-CPU-TILED lever 2) -------------
@@ -218,11 +234,33 @@ bool QuantRepackEligible(DType weight_dtype, int64_t n, int64_t k);
 bool ElemRepackEligible(DType weight_dtype, int64_t n, int64_t k);
 void ElemRepackWeight(DType weight_dtype, uint8_t* bytes, int64_t n, int64_t k);
 
-// Repack a [N,K] q8_0 weight buffer IN PLACE into the block_q8_0x4 interleave.
-// `blocks` holds N*(K/32) plain BlockQ8_0 on entry and N/4 groups of (K/32)
-// BlockQ8_0x4 on return (same total bytes). Requires QuantRepackEligible.
+// Repack a [N,K] block-quant weight buffer IN PLACE into the i8mm interleave
+// its dtype selects: q8_0 -> block_q8_0x4 (N/4 groups), q4_K -> block_q4_Kx8
+// and q6_K -> block_q6_Kx8 (N/8 groups). `blocks` holds N plain block rows on
+// entry and the same total bytes interleaved on return (all three layouts are
+// size-neutral). Requires QuantRepackEligible.
 void QuantRepackWeight(DType weight_dtype, uint8_t* blocks, int64_t n,
                        int64_t k);
+
+// The oracle binary's QUANTIZE-CONTRACT arm for Q8_K activations (QUANT-GGUF-CIQ-
+// GEMM q4k/q6k repack seam). The pinned oracle (llama.cpp 5f4d22289) compiles
+// quantize_row_q8_K_ref under the toolchain-default -ffp-contract=fast, so GCC
+// fuses nearest_int's magic add with the preceding scale multiply into ONE
+// vfma — the product never rounds to f32 before + 12582912.f. The tree pins
+// -ffp-contract=off globally, so the default QuantizeRowQ8_K (BlockFromFloat)
+// rounds the product first and differs at 1-ULP ties (measured: 396/7008
+// activation bytes on a live kolibri11 blk.4 row, 0/7008 on random rows —
+// ISSUE-LOCAL-01M8M4B648PC33WK7K3ANACVVP). This twin uses the explicit
+// correctly-rounded form (std::fma) and is BYTE-IDENTICAL to the oracle
+// binary's rows; it is ADDITIVE: the default from_float table is untouched,
+// and only the oracle-mirroring repack seam selects it.
+void QuantizeRowQ8KFused(const float* x, void* vy, int64_t k);
+
+// The GEMM twin of the above: ggml_quantize_mat_q8_K_4x8 (repack.cpp:262,
+// tap 5f4d22289) with the same fused nearest_int — quantizes FOUR activation
+// rows (each `k` long, stride `k`) into `k/256` BlockQ8Kx4 groups. The
+// interleaved qs/bsums layout the i8mm GemmQ4K8x8/GemmQ6K8x8 kernels consume.
+void QuantizeRowQ8K4x8Fused(const float* x, void* vy, int64_t k);
 
 // Brick 4 (DeepSeek-V4 last-mile): CUDA coalesced-load repack. Eligible = Q8_0 +
 // K a whole number of 32-blocks (any N). RepackQ8_0Cuda rewrites the [N,K] Q8_0
@@ -240,9 +278,11 @@ namespace vt {
 struct Tensor;
 namespace cpu {
 // The repacked-weight GEMM dispatched by `kMatmulBTQuant` when `b.repacked`.
-// out[M,N] = a[M,K] @ b[N,K]^T with `b` a q8_0 weight already repacked by
-// QuantRepackWeight. Bit-identical to the non-repacked quant path: the i8mm
-// gemm runs 4-row activation groups, the i8mm gemv the M=1 / leftover rows.
+// out[M,N] = a[M,K] @ b[N,K]^T with `b` a q8_0/q4_K/q6_K weight already
+// repacked by QuantRepackWeight. Bit-identical to the oracle's repacked path:
+// q8_0 runs the i8mm 4-row gemm plus the i8mm gemv for leftover rows;
+// q4_K/q6_K mirror the pinned oracle's dispatch (rows <= 3 the gemv, rows > 3
+// the i8mm 4-row gemm with the leftover rows on the gemv).
 void QuantRepackMatmul(vt::Tensor& out, const vt::Tensor& a, const vt::Tensor& b);
 }  // namespace cpu
 }  // namespace vt

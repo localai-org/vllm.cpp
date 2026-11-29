@@ -1,0 +1,4 @@
+=== MUTATION M5 (4x8 mat quantizer): bsums index formula bent ===
+[doctest] assertions: 393 | 378 passed | 15 failed |
+[doctest] Status: FAILURE!
+[doctest] Status: SUCCESS!

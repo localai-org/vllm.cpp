@@ -1,0 +1,13 @@
+=== MUTATION M2 (contract arm): magic constant 12582912.0f -> 12582913.0f in QuantizeRowQ8KFused ===
+NOTE: a first attempt with +0.5f was a NO-OP mutation (below the f32 ULP at 2^23) and stayed green; recorded as a bad mutation, then repeated with +1.0f per the kolibri precedent.
+./tests/vt/test_quant_repack_kq_repack.cpp:245: ERROR: CHECK( std::memcmp(fused.data(), tap.data(), tap.size()) == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:245: ERROR: CHECK( std::memcmp(fused.data(), tap.data(), tap.size()) == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:245: ERROR: CHECK( std::memcmp(fused.data(), tap.data(), tap.size()) == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:245: ERROR: CHECK( std::memcmp(fused.data(), tap.data(), tap.size()) == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:245: ERROR: CHECK( std::memcmp(fused.data(), tap.data(), tap.size()) == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:356: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:356: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:356: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:356: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+./tests/vt/test_quant_repack_kq_repack.cpp:356: ERROR: CHECK( mismatches == 0 ) is NOT correct!
+[doctest] Status: SUCCESS!

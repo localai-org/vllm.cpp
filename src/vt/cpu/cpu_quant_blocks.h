@@ -123,6 +123,42 @@ struct BlockQ6_K {
 };
 static_assert(sizeof(BlockQ6_K) == 210, "wrong q6_K block size/padding");
 
+// ggml-cpu/repack.h:101 — block_q8_Kx4: FOUR Q8_K activation rows interleaved
+// for the i8mm GEMM tier. `d` is one f32 per row; `qs` interleaves the four
+// rows in 16-byte chunks ([r0 16B][r1 16B][r0 16B][r1 16B]... per 64-element
+// sub-super-block; see ggml_quantize_mat_q8_K_4x8_generic); `bsums` follows the
+// quantizer's index formula, NOT row-major. Produced only by
+// QuantizeRowQ8K4x8Fused; consumed only by GemmQ4K8x8 / GemmQ6Kx8x8.
+struct BlockQ8Kx4 {
+  float d[4];
+  int8_t qs[kQK_K * 4];
+  int16_t bsums[kQK_K / 4];
+};
+static_assert(sizeof(BlockQ8Kx4) == 16 + kQK_K * 4 + kQK_K / 2,
+              "wrong q8_Kx4 block size");
+
+// ggml-cpu/repack.h:48 — block_q4_Kx8: EIGHT Q4_K weight rows interleaved.
+// Same size as 8 plain BlockQ4_K, so the repack is size-neutral.
+struct BlockQ4Kx8 {
+  uint16_t d[8];
+  uint16_t dmin[8];
+  uint8_t scales[96];
+  uint8_t qs[kQK_K * 4];
+};
+static_assert(sizeof(BlockQ4Kx8) == 8 * sizeof(BlockQ4_K),
+              "wrong q4_Kx8 block size");
+
+// ggml-cpu/repack.h:91 — block_q6_Kx8: EIGHT Q6_K weight rows interleaved.
+// Same size as 8 plain BlockQ6_K.
+struct BlockQ6Kx8 {
+  uint16_t d[8];
+  int8_t scales[kQK_K / 16 * 8];
+  uint8_t ql[kQK_K / 2 * 8];
+  uint8_t qh[kQK_K / 4 * 8];
+};
+static_assert(sizeof(BlockQ6Kx8) == 8 * sizeof(BlockQ6_K),
+              "wrong q6_Kx8 block size");
+
 // ggml-common.h:361-365 — the K-quant ACTIVATION encoding. `d` is a full f32
 // (not ggml_half) and `bsums` caches the per-16-element quant sums that the
 // Q4_K/Q5_K vec_dots use to apply the block minimum in one pass.

@@ -1,0 +1,6 @@
+=== MUTATION M6 (reachability): Q4_K/Q6_K routing condition disabled — arms unreachable from the seam entry ===
+[3/3] Linking CXX executable tests/test_quant_repack_kq_repack
+./tests/vt/test_quant_repack_kq_repack.cpp:167: ERROR: test case THREW exception: vt: quant_repack_matmul: weight must be a repacked q8_0 tensor at ./src/vt/cpu/cpu_quant_repack_arm.cpp:1093
+[doctest] assertions: 111 | 111 passed | 0 failed |
+[doctest] Status: FAILURE!
+[doctest] Status: SUCCESS!

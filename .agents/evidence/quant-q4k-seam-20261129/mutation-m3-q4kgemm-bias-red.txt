@@ -1,0 +1,4 @@
+=== MUTATION M3 (Q4_K i8mm gemm): dmins scale applied with + instead of the vmlsq bias-subtract (bias term bent) ===
+[doctest] assertions: 393 | 379 passed | 14 failed |
+[doctest] Status: FAILURE!
+[doctest] Status: SUCCESS!

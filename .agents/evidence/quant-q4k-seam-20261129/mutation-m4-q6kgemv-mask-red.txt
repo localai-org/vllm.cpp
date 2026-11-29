@@ -1,0 +1,5 @@
+=== MUTATION M4 (Q6_K gemv): high-2-bits extraction mask 0x30 -> 0x20 (bent) ===
+NOTE: a first attempt replacing mask_hi with mask_lo failed to COMPILE (unused variable, -Werror) and left a stale binary that reported a false green; recorded, then repeated with a compiling value bend.
+[doctest] assertions: 393 | 385 passed | 8 failed |
+[doctest] Status: FAILURE!
+[doctest] Status: SUCCESS!
