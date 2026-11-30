@@ -42,6 +42,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -58,6 +62,12 @@ using vt::Device;
 using vt::DeviceType;
 using vt::DType;
 using vt::PagedAttentionArgs;
+
+namespace vt::cpu {
+// The kernel arm's F16 K vec-dot twin, declared for the reference mirror.
+float DotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t d);
+}  // namespace vt::cpu
+using vt::cpu::DotF16GgmlNeon;
 using vt::Queue;
 using vt::Tensor;
 
@@ -112,8 +122,10 @@ Fixture MakeFixture(bool f16_kv) {
   fx.f16_kv = f16_kv;
   fx.hq = 4;
   fx.num_kv_heads = 2;
-  fx.d = 16;  // QK width
-  fx.d_v = 16;
+  // QK width 64 (> GGML_F16_DOT_STEP 32) so the F16-KV reference dot exercises
+  // ggml_vec_dot_f16's 4x8 f16 accumulators, not only the scalar tail.
+  fx.d = 64;
+  fx.d_v = 64;
   fx.block_size = 4;
   fx.num_reqs = 2;
   fx.slens = {1, 9};
@@ -228,6 +240,47 @@ void FxWindow(const Fixture&, bool with_window, int64_t p, int64_t& jmin,
 // table; the causal/window bound replaces ggml's F16 mask — a masked cell is
 // one the walk never visits, i.e. ggml's `mv == -INFINITY` skip :8981-8984).
 // ---------------------------------------------------------------------------
+// An INDEPENDENT transcription of ggml_vec_dot_f16's NEON branch
+// (ggml-cpu/vec.cpp:264 @ 5f4d22289, GGML_F16_DOT_*): 4 float16x8 accumulators
+// with vfmaq_f16 (f16-precision accumulation), f16 tree reduce, one f32 widen,
+// scalar f16-widened tail into a double. Deliberately not a call into the
+// production twin (vt::cpu::DotF16GgmlNeon) so a mutation of the kernel helper
+// cannot mask itself by mutating the reference identically.
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+float RefDotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t n) {
+  double sumf = 0.0;
+  const int64_t np = n & ~31;
+  float16x8_t s0 = vdupq_n_f16(0.0f), s1 = vdupq_n_f16(0.0f);
+  float16x8_t s2 = vdupq_n_f16(0.0f), s3 = vdupq_n_f16(0.0f);
+  for (int64_t i = 0; i < np; i += 32) {
+    s0 = vfmaq_f16(s0, vld1q_f16((const __fp16*)(x + i + 0)),
+                   vld1q_f16((const __fp16*)(y + i + 0)));
+    s1 = vfmaq_f16(s1, vld1q_f16((const __fp16*)(x + i + 8)),
+                   vld1q_f16((const __fp16*)(y + i + 8)));
+    s2 = vfmaq_f16(s2, vld1q_f16((const __fp16*)(x + i + 16)),
+                   vld1q_f16((const __fp16*)(y + i + 16)));
+    s3 = vfmaq_f16(s3, vld1q_f16((const __fp16*)(x + i + 24)),
+                   vld1q_f16((const __fp16*)(y + i + 24)));
+  }
+  s0 = vaddq_f16(s0, s2);
+  s1 = vaddq_f16(s1, s3);
+  s0 = vaddq_f16(s0, s1);
+  const float32x4_t t0 = vcvt_f32_f16(vget_low_f16(s0));
+  const float32x4_t t1 = vcvt_f32_f16(vget_high_f16(s0));
+  sumf = static_cast<double>(vaddvq_f32(vaddq_f32(t0, t1)));
+  for (int64_t i = np; i < n; ++i)
+    sumf += static_cast<double>(vt::F16ToF32(x[i]) * vt::F16ToF32(y[i]));
+  return static_cast<float>(sumf);
+}
+#else
+float RefDotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t n) {
+  double sumf = 0.0;
+  for (int64_t i = 0; i < n; ++i)
+    sumf += static_cast<double>(vt::F16ToF32(x[i]) * vt::F16ToF32(y[i]));
+  return static_cast<float>(sumf);
+}
+#endif
+
 void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
                        bool with_window, float softcap) {
   const int64_t d = fx.d, d_v = fx.d_v, block_size = fx.block_size;
@@ -255,13 +308,31 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
         const int64_t kbase =
             (blk * block_size + off) * fx.num_kv_heads * d + g * d;
         float dot = 0.0f;
-        for (int64_t e = 0; e < d; ++e) {
-          const float kv = fx.f16_kv
-                               ? vt::F16ToF32(fx.k_f16[static_cast<size_t>(kbase + e)])
-                               : fx.k_f32[static_cast<size_t>(kbase + e)];
-          const float qv =
-              fx.f16_kv ? vt::F16ToF32(q_f16[static_cast<size_t>(e)]) : q[e];
-          dot += kv * qv;  // NEON widened-lane scalar order
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+        // ggml_vec_dot_f16's LIVE NEON branch on the fp16 tier (vec.cpp:264
+        // @ 5f4d22289, GGML_F16_DOT_*): 4 float16x8 accumulators, vfmaq_f16
+        // (F16-precision accumulation), f16 tree reduce, one f32 widen,
+        // scalar f16-widened tail into a double. The consumer adjudication
+        // (kolibri11-u3, 2026-11-30) replaced the scalar transcription here
+        // and in the kernel arm: the two orders differ at rel 1.7e-3 on the
+        // (L13, pos1) decode tap.
+        if (fx.f16_kv) {
+          std::vector<uint16_t> kq(static_cast<size_t>(d));
+          for (int64_t e = 0; e < d; ++e)
+            kq[static_cast<size_t>(e)] =
+                fx.k_f16[static_cast<size_t>(kbase + e)];
+          dot = RefDotF16GgmlNeon(kq.data(), q_f16.data(), d);
+        } else
+#endif
+        {
+          for (int64_t e = 0; e < d; ++e) {
+            const float kv = fx.f16_kv
+                                 ? vt::F16ToF32(fx.k_f16[static_cast<size_t>(kbase + e)])
+                                 : fx.k_f32[static_cast<size_t>(kbase + e)];
+            const float qv =
+                fx.f16_kv ? vt::F16ToF32(q_f16[static_cast<size_t>(e)]) : q[e];
+            dot += kv * qv;  // NEON widened-lane scalar order
+          }
         }
         float s = dot * sc;
         if (softcap != 0.0f) s = softcap * std::tanh(s);
@@ -280,7 +351,9 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
           const float vv = fx.f16_kv
                                ? vt::F16ToF32(fx.v_f16[static_cast<size_t>(vbase + e)])
                                : fx.v_f32[static_cast<size_t>(vbase + e)];
-          vkq[static_cast<size_t>(e)] += vv * vs;
+          // ggml_vec_mad_f16_f32 on NEON is a WIDENED FUSED mad (vec.h:467-474);
+          // the -ffp-contract=off scalar += would round the product first.
+          vkq[static_cast<size_t>(e)] = std::fma(vv, vs, vkq[static_cast<size_t>(e)]);
         }
         // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc build
         // (default -ffp-contract=fast) contracts it to one fmaf. The tree
@@ -382,7 +455,6 @@ void RunCase(bool f16_kv, bool with_window, float softcap = 0.0f) {
 
   // 2. ARM: arm == ggml flash order, byte-for-byte.
   CHECK(BytesEqual(fx.out_arm, fx.out_ref));
-
   // 3. DISCRIMINATOR: on shapes where the orders diverge, arm != default.
   // The F16 query rounding alone guarantees divergence on generic random
   // data; assert it explicitly so a degenerate fixture can never smuggle an

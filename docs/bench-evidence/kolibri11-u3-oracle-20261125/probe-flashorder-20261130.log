@@ -1,0 +1,18 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+engine: device placement: --fit resolved NO placement: the device memory budget is UNKNOWN (the platform reports no total), so there is nothing to fit against; placing nothing rather than placing everything against a budget of zero
+vllm.cpp: Asynchronous scheduling is enabled (max_concurrent_batches=2)
+===============================================================================
+./tests/parity/test_kolibri11_raw_probe.cpp:16:
+TEST CASE:  kolibri11_u3 raw probe
+
+./tests/parity/test_kolibri11_raw_probe.cpp:40: MESSAGE: j=0 got=9224 want=9224
+
+./tests/parity/test_kolibri11_raw_probe.cpp:40: MESSAGE: j=1 got=46 want=46
+
+./tests/parity/test_kolibri11_raw_probe.cpp:40: MESSAGE: j=2 got=14147 want=14147
+
+===============================================================================
+[doctest] test cases: 1 | 1 passed | 0 failed | 0 skipped
+[doctest] assertions: 5 | 5 passed | 0 failed |
+[doctest] Status: SUCCESS!

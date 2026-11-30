@@ -46,6 +46,12 @@ float PagedAttnKDotBfDot(const uint16_t* q, const uint16_t* k, int64_t d);
 }  // namespace vt::cpu
 
 namespace vt::cpu {
+// The ggml-flash-order arm's F16 K vec-dot twin: ggml_vec_dot_f16's live NEON
+// order on the fp16 tier (see the definition below the kernel namespace).
+float DotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t d);
+}  // namespace vt::cpu
+
+namespace vt::cpu {
 namespace {
 
 // PERF-CPU-ATTN-DTYPE. The inner loops below used to call a per-ELEMENT
@@ -185,6 +191,7 @@ inline float32x4_t KvElem4(const void* base, int64_t off, float scale) {
   }
 }
 #endif  // __aarch64__
+
 
 // Paged causal GQA attention. For request r, query token at global index t and
 // local index `local`, the absolute position is p = context + local where
@@ -456,13 +463,22 @@ using vt::cpu::PagedAttnKDotBfDot;
               const int64_t off = j - pb * block_size;
               const int64_t kbase = kpage + off * kc_pg;
               float dot = 0.0f;
-              for (int64_t e = 0; e < d; ++e) {
-                const float kv =
-                    KvElem<decltype(kv_tag)::value>(k_base, kbase + e, k_scale);
-                const float qv = k_is_f16
-                                     ? vt::F16ToF32(q16[static_cast<size_t>(e)])
-                                     : q[static_cast<size_t>(e)];
-                dot += kv * qv;
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+              if (k_is_f16) {
+                dot = DotF16GgmlNeon(
+                    static_cast<const uint16_t*>(k_base) + kbase,
+                    q16.data(), d);
+              } else
+#endif
+              {
+                for (int64_t e = 0; e < d; ++e) {
+                  const float kv =
+                      KvElem<decltype(kv_tag)::value>(k_base, kbase + e, k_scale);
+                  const float qv = k_is_f16
+                                       ? vt::F16ToF32(q16[static_cast<size_t>(e)])
+                                       : q[static_cast<size_t>(e)];
+                  dot += kv * qv;
+                }
               }
               float s = dot * sc;
               if (softcap != 0.0f) s = softcap * std::tanh(s);
@@ -478,16 +494,16 @@ using vt::cpu::PagedAttnKDotBfDot;
                 vs = std::exp(s - M);
               }
               for (int64_t e = 0; e < d_v; ++e)
-                acc[static_cast<size_t>(e)] +=
-                    KvElem<decltype(kv_tag)::value>(v_base, vbase + e,
-                                                    v_scale) *
-                    vs;
-              // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc
-              // build (default -ffp-contract=fast) contracts it to one fmaf.
-              // The tree builds -ffp-contract=off, so the form must be
-              // explicit: a mul-add here is 1-ULP S off the oracle and flips
-              // greedy tokens at depth (2026-12-02 fattn-seed bisect).
-              S = std::fma(S, ms, vs);
+                // ggml_vec_mad_f16_f32 on NEON is a WIDENED FUSED mad
+                // (vec.h:467-474, vfmaq_f32 lanes) — one rounding; the
+                // tree's -ffp-contract=off would otherwise split the
+                // multiply and the add. std::fma mirrors the fused lane.
+                acc[static_cast<size_t>(e)] =
+                    std::fma(KvElem<decltype(kv_tag)::value>(v_base, vbase + e,
+                                                             v_scale),
+                             vs, acc[static_cast<size_t>(e)]);
+              S = S * ms + vs;
+>>>>>>> 0e6b955d3 (feat(MODEL-TEXT-kolibri-1-1): the kolibri attention arms the shared ggml-flash-order seam)
             }
           }
           // The ggml sink block, AFTER the key loop (:9038-9053): a new sink
@@ -682,6 +698,56 @@ using vt::cpu::PagedAttnKDotBfDot;
   }
 #undef VT_KV_KIND_CASE
 }
+
+}  // namespace
+
+// KERNEL-ATTN-PAGED consumer adjudication (kolibri11-u3): the F16 K vec-dot of
+// the ggml-flash-order arm must be ggml_vec_dot_f16's LIVE NEON order, not the
+// scalar transcription. On __ARM_FEATURE_FP16_VECTOR_ARITHMETIC (armv8.2+fp16,
+// the aarch64 hosts this kernel runs its fp16 arm on), ggml_vec_dot_f16
+// (ggml-cpu/vec.cpp:264 @ 5f4d22289) takes the NEON branch of GGML_F16_DOT_*:
+// GGML_F16_STEP 32 / GGML_F16_EPR 8 / GGML_F16_ARR 4 float16x8 accumulators,
+// vfmaq_f16 per 32-element block (F16 PRECISION accumulation — the products
+// never widen to f32), a tree reduce of the 4 accumulators in f16
+// (GGML_F16x8_REDUCE, simd-mappings.h:286-303), one f32 conversion of the
+// surviving vector, vaddvq_f32, then a scalar f16-widened tail into a DOUBLE
+// sumf (ggml_float). The scalar f32 sum is a DIFFERENT number on generic
+// data — measured at the (L13, pos1) decode tap: rel 1.7e-3 with the scalar
+// form, bit-exact at one key (the summation is where the orders diverge).
+// Without fp16 vector arithmetic (or for non-F16 K) the caller keeps the
+// scalar widened form, which IS ggml's portable scalar branch.
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+float DotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t n) {
+  double sumf = 0.0;
+  const int64_t np = n & ~31;  // GGML_F16_DOT_STEP = 32
+  float16x8_t sum0 = vdupq_n_f16(0.0f);
+  float16x8_t sum1 = vdupq_n_f16(0.0f);
+  float16x8_t sum2 = vdupq_n_f16(0.0f);
+  float16x8_t sum3 = vdupq_n_f16(0.0f);
+  for (int64_t i = 0; i < np; i += 32) {
+    sum0 = vfmaq_f16(sum0, vld1q_f16((const __fp16*)(x + i + 0)),
+                     vld1q_f16((const __fp16*)(y + i + 0)));
+    sum1 = vfmaq_f16(sum1, vld1q_f16((const __fp16*)(x + i + 8)),
+                     vld1q_f16((const __fp16*)(y + i + 8)));
+    sum2 = vfmaq_f16(sum2, vld1q_f16((const __fp16*)(x + i + 16)),
+                     vld1q_f16((const __fp16*)(y + i + 16)));
+    sum3 = vfmaq_f16(sum3, vld1q_f16((const __fp16*)(x + i + 24)),
+                     vld1q_f16((const __fp16*)(y + i + 24)));
+  }
+  // GGML_F16x8_REDUCE with GGML_F16_ARR 4: offset 2, 1, then the widen.
+  sum0 = vaddq_f16(sum0, sum2);
+  sum1 = vaddq_f16(sum1, sum3);
+  sum0 = vaddq_f16(sum0, sum1);
+  const float32x4_t t0 = vcvt_f32_f16(vget_low_f16(sum0));
+  const float32x4_t t1 = vcvt_f32_f16(vget_high_f16(sum0));
+  sumf = static_cast<double>(vaddvq_f32(vaddq_f32(t0, t1)));
+  for (int64_t i = np; i < n; ++i)
+    sumf += static_cast<double>(vt::F16ToF32(x[i]) * vt::F16ToF32(y[i]));
+  return static_cast<float>(sumf);
+}
+#endif  // __ARM_NEON && __ARM_FEATURE_FP16_VECTOR_ARITHMETIC
+
+namespace {
 
 struct Registrar {
   Registrar() {
