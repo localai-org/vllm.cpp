@@ -67,7 +67,14 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
       : "/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf";
   if (!fs::exists(model)) { MESSAGE("SKIP: " << model); return; }
   const auto fx = LoadFixture();
-  const auto in_it = fx.find("ffn_inp-2");
+  // LAYER-33 ADJUDICATION ARM (the L34+ residual entry): the same hermetic
+  // sequence at an arbitrary layer behind KOLIBRI11_TOWER_LAYER (default 2,
+  // the committed fixture); the -N fixture tap names follow the layer.
+  const char* lay_env = std::getenv("KOLIBRI11_TOWER_LAYER");
+  const int layer = lay_env != nullptr && lay_env[0] != '\0' ? std::atoi(lay_env) : 2;
+  const std::string blk = "blk." + std::to_string(layer) + ".";
+  const std::string S = "-" + std::to_string(layer);
+  const auto in_it = fx.find("ffn_inp" + S);
   REQUIRE(in_it != fx.end());
   REQUIRE(in_it->second.size() == 2560);
   const std::vector<float> ffn_inp = in_it->second;
@@ -77,11 +84,11 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
 
   // The PR router consumes ffn_norm(ffn_inp), not ffn_inp directly
   // (kolibri1.cpp:445-460).
-  const auto& nt = g.Get("blk.2.ffn_norm.weight");
+  const auto& nt = g.Get(blk + "ffn_norm.weight");
   const auto ng = vllm::DequantGgufRowToF32(nt.ggml_type, nt.data, 2560, 1.0F);
   std::vector<float> act(2560);
   vllm::kolibri11::RmsNormF32Full(ffn_inp.data(), act.data(), ng.data(), 2560, 1e-6F);
-  const auto nf = fx.find("ffn_norm-2");
+  const auto nf = fx.find("ffn_norm" + S);
   REQUIRE(nf != fx.end());
   for (int i = 0; i < 32; ++i)
     CHECK(std::fabs(act[static_cast<size_t>(i)] - nf->second[static_cast<size_t>(i)]) <= 1e-6F);
@@ -91,7 +98,7 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
       const_cast<float*>(act.data()), vt::DType::kF32, q.device, {1, K});
 
   // Router: select = logits + ffn_exp_probs_b bias, BEFORE top-k.
-  const auto& rt = g.Get("blk.2.ffn_gate_inp.weight");
+  const auto& rt = g.Get(blk + "ffn_gate_inp.weight");
   std::vector<float> logits(384);
   vt::DType rdt;
   if (vllm::KeepQuantDType(rt.ggml_type, &rdt)) {
@@ -119,7 +126,7 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
       logits[static_cast<size_t>(n)] = sum;
     }
   }
-  const auto& bt = g.Get("blk.2.exp_probs_b.bias");
+  const auto& bt = g.Get(blk + "exp_probs_b.bias");
   const auto bias = vllm::DequantGgufRowToF32(bt.ggml_type, bt.data, 384, 1.0F);
   const std::vector<float> unbiased = logits;
   for (int i = 0; i < 384; ++i) logits[static_cast<size_t>(i)] += bias[static_cast<size_t>(i)];
@@ -131,7 +138,7 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
   // Router ids: ggml_argsort_top_k emits its own order; assert the SET.
   std::vector<int64_t> idx(384);
   for (int i = 0; i < 384; ++i) idx[static_cast<size_t>(i)] = i;
-  const auto idf0 = fx.find("ffn_moe_topk-2");
+  const auto idf0 = fx.find("ffn_moe_topk" + S);
   REQUIRE(idf0 != fx.end());
   const int nk = static_cast<int>(idf0->second.size());
   std::nth_element(idx.begin(), idx.begin() + nk, idx.end(),
@@ -165,22 +172,22 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
       vt::MatmulBT(q, ot, xt, wt);
     }
   };
-  expert_proj("blk.2.ffn_gate_exps.weight", I, K, gate);
-  expert_proj("blk.2.ffn_up_exps.weight", I, K, up);
-  CheckTap(fx, "ffn_moe_gate-2", gate.data(), static_cast<int>(gate.size()));
-  CheckTap(fx, "ffn_moe_up-2", up.data(), static_cast<int>(up.size()));
+  expert_proj((blk + "ffn_gate_exps.weight").c_str(), I, K, gate);
+  expert_proj((blk + "ffn_up_exps.weight").c_str(), I, K, up);
+  CheckTap(fx, "ffn_moe_gate" + S, gate.data(), static_cast<int>(gate.size()));
+  CheckTap(fx, "ffn_moe_up" + S, up.data(), static_cast<int>(up.size()));
 
   std::vector<float> silu(static_cast<size_t>(nk * I));
   for (size_t i = 0; i < silu.size(); ++i) {
     const float gv = gate[i];
     silu[i] = (gv / (1.0F + std::exp(-gv))) * up[i];
   }
-  CheckTap(fx, "ffn_moe_swiglu-2", silu.data(), static_cast<int>(silu.size()));
+  CheckTap(fx, "ffn_moe_swiglu" + S, silu.data(), static_cast<int>(silu.size()));
 
   // Down projection: weight [512, 2560, 384] -> [E*H, I] with row_offset e*H.
   std::vector<float> down(static_cast<size_t>(nk * K));
   {
-    const auto& t = g.Get("blk.2.ffn_down_exps.weight");
+    const auto& t = g.Get(blk + "ffn_down_exps.weight");
     for (int e = 0; e < nk; ++e) {
       auto wq = vllm::OwnGgufQuantBlocks(t, K, I,
                                         selected[static_cast<size_t>(e)] * K,
@@ -194,7 +201,7 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
       vt::MatmulBT(q, ot, st, wt);
     }
   }
-  CheckTap(fx, "ffn_moe_down-2", down.data(), static_cast<int>(down.size()));
+  CheckTap(fx, "ffn_moe_down" + S, down.data(), static_cast<int>(down.size()));
 
   // Combine: sigmoid(UNBIASED logits) weights (kolibri1.cpp:478), applied to
   // each expert's down output in the oracle's argsort order, then summed.
@@ -203,18 +210,18 @@ TEST_CASE("kolibri11_u3: hermetic MoE tower matches the oracle taps") {
     const float v = unbiased[static_cast<size_t>(selected[static_cast<size_t>(e)])];
     weights[static_cast<size_t>(e)] = 1.0F / (1.0F + std::exp(-v));
   }
-  CheckTap(fx, "ffn_moe_weights-2", weights.data(), static_cast<int>(weights.size()));
+  CheckTap(fx, "ffn_moe_weights" + S, weights.data(), static_cast<int>(weights.size()));
   std::vector<float> weighted(static_cast<size_t>(nk * K));
   for (int e = 0; e < nk; ++e)
     for (int j = 0; j < K; ++j)
       weighted[static_cast<size_t>(e * K + j)] =
           down[static_cast<size_t>(e * K + j)] * weights[static_cast<size_t>(e)];
-  CheckTap(fx, "ffn_moe_weighted-2", weighted.data(), 32);
+  CheckTap(fx, "ffn_moe_weighted" + S, weighted.data(), 32);
   std::vector<float> moe_out(static_cast<size_t>(K), 0.0F);
   for (int e = 0; e < nk; ++e)
     for (int j = 0; j < K; ++j)
       moe_out[static_cast<size_t>(j)] += weighted[static_cast<size_t>(e * K + j)];
-  CheckTap(fx, "ffn_moe_out-2", moe_out.data(), 32);
+  CheckTap(fx, "ffn_moe_out" + S, moe_out.data(), 32);
   if (const char* full = std::getenv("KOLIBRI11_TOWER_FULL")) {
     std::ofstream of(full);
     for (int j = 0; j < 2560; ++j)
