@@ -395,6 +395,108 @@ using vt::cpu::PagedAttnKDotBfDot;
                         qrow.data());
           q = qrow.data();
         }
+        if (args.ggml_flash_order) {
+          // ADDITIVE ggml-flash-order arm (KERNEL-ATTN-PAGED, issue
+          // ISSUE-LOCAL-01M8MYQZRAX0KV2SV497RT2MRR): the accumulation order of
+          // ggml CPU flash_attn_ext (GGML_PREC_F32), transcribed from
+          // ggml_compute_forward_flash_attn_ext_f16_one_chunk
+          // (ggml-cpu/ops.cpp:8858-9076 @ 5f4d22289). The walk stays the same
+          // ascending paged jmin..jmax (ggml's F16 mask row is exactly the
+          // window the walk visits; a masked cell is one it never reads, the
+          // `mv == -INFINITY` skip at :8981-8984). Per ggml:
+          //   - Q is converted to the K vec-dot type BEFORE the dot
+          //     (:8933-8934,8972) — for F16 K the query rounds onto the F16
+          //     grid, a rounding the two-pass body never applies;
+          //   - the scale folds per ggml's setup (:8915-8925): sc = scale,
+          //     scale/cap when a softcap is set, then cap*tanhf(s) (:8998-9000)
+          //     — NOT the two-pass body's cap*tanh(s/cap) after scaling;
+          //   - the softmax is ONLINE per key (:9004-9034): M/S running state,
+          //     ms = expf(Mold-M) rescales VKQ on a new maximum, vs =
+          //     expf(s-M) widens the V term, S = S*ms + vs — no two-pass
+          //     max pass, no normalized probabilities;
+          //   - V is widened to f32 and mad-ed into the f32 VKQ accumulator
+          //     (:9024-9032) — via the typed KvElem read, so every cache
+          //     dtype the kernel serves keeps its read semantics;
+          //   - the per-head sink joins AFTER the key loop (:9038-9053);
+          //   - the final scale is 1/S (:9064-9065).
+          // The scalar f32 sequential accumulation is the NEON widened-lane
+          // order (each product in f32, summed in sequence); the arm is
+          // opt-in, default-off, and the two-pass body below is untouched.
+          std::vector<uint16_t> q16;
+          const bool k_is_f16 = kv_kind == KvKind::kF16;
+          if (k_is_f16) {
+            q16.resize(static_cast<size_t>(d));
+            for (int64_t e = 0; e < d; ++e)
+              q16[static_cast<size_t>(e)] =
+                  vt::F32ToF16(q[static_cast<size_t>(e)]);
+          }
+          float M = -std::numeric_limits<float>::infinity();
+          float S = 0.0f;
+          for (int64_t e = 0; e < d_v; ++e) acc[static_cast<size_t>(e)] = 0.0f;
+          const float sc = softcap != 0.0f ? scale / softcap : scale;
+          for (int64_t j = jmin; j <= jmax;) {
+            // Page-major walk, the same ascending key order the scalar body
+            // uses (the pages slice was resolved above).
+            const int64_t pb = j / block_size;
+            const int64_t blk = pages[static_cast<size_t>(pb - page0)];
+            const int64_t kpage = blk * kc_blk + g * kc_hd;
+            const int64_t vpage = blk * vc_blk + g * vc_hd;
+            const int64_t page_end = std::min(jmax, (pb + 1) * block_size - 1);
+            for (; j <= page_end; ++j) {
+              const int64_t off = j - pb * block_size;
+              const int64_t kbase = kpage + off * kc_pg;
+              float dot = 0.0f;
+              for (int64_t e = 0; e < d; ++e) {
+                const float kv =
+                    KvElem<decltype(kv_tag)::value>(k_base, kbase + e, k_scale);
+                const float qv = k_is_f16
+                                     ? vt::F16ToF32(q16[static_cast<size_t>(e)])
+                                     : q[static_cast<size_t>(e)];
+                dot += kv * qv;
+              }
+              float s = dot * sc;
+              if (softcap != 0.0f) s = softcap * std::tanh(s);
+              const float Mold = M;
+              float ms = 1.0f, vs = 1.0f;
+              const int64_t vbase = vpage + off * vc_pg;
+              if (s > M) {
+                M = s;
+                ms = std::exp(Mold - M);
+                for (int64_t e = 0; e < d_v; ++e)
+                  acc[static_cast<size_t>(e)] *= ms;
+              } else {
+                vs = std::exp(s - M);
+              }
+              for (int64_t e = 0; e < d_v; ++e)
+                acc[static_cast<size_t>(e)] +=
+                    KvElem<decltype(kv_tag)::value>(v_base, vbase + e,
+                                                    v_scale) *
+                    vs;
+              S = S * ms + vs;
+            }
+          }
+          // The ggml sink block, AFTER the key loop (:9038-9053): a new sink
+          // maximum rescales VKQ by expf(M-s), otherwise the sink joins at
+          // expf(s-M). The two-pass body seeds the max AT the sink instead —
+          // the arm keeps ggml's order faithfully.
+          if (sink_p != nullptr) {
+            const float s = sink_p[static_cast<size_t>(h)];
+            float ms = 1.0f, vs = 1.0f;
+            if (s > M) {
+              ms = std::exp(M - s);
+              M = s;
+              for (int64_t e = 0; e < d_v; ++e)
+                acc[static_cast<size_t>(e)] *= ms;
+            } else {
+              vs = std::exp(s - M);
+            }
+            S = S * ms + vs;
+          }
+          const float S_inv = S == 0.0f ? 0.0f : 1.0f / S;
+          for (int64_t e = 0; e < d_v; ++e) acc[static_cast<size_t>(e)] *= S_inv;
+          StoreRowF32(out, qoff, d_v, acc.data());
+          continue;
+        }
           // Pass 1: scores + running max.
           // SEEDED BY THE PER-Q-HEAD ATTENTION SINK when one is present.
           // A sink is one extra logit that joins the DENOMINATOR and

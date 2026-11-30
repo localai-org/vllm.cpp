@@ -2082,6 +2082,23 @@ struct PagedAttentionArgs {
   // softmax (the output is renormalised over the real keys only). This mirrors
   // the gpt-oss sink mechanism. nullptr => no sink (every model before MiMoV2).
   const Tensor* attn_sink = nullptr;
+  // ADDITIVE ggml-flash-order arm (KERNEL-ATTN-PAGED shared-seam unit, issue
+  // ISSUE-LOCAL-01M8MYQZRAX0KV2SV497RT2MRR): when true the CPU kernel computes
+  // attention in ggml CPU flash_attn_ext's accumulation order
+  // (GGML_PREC_F32 semantics: the query row rounded to the K vec-dot type's
+  // F16 grid BEFORE the dot, scale-after-dot folded per ggml's scale/=softcap
+  // setup, per-key ONLINE softmax with the M/S/VKQ rescale, F16 V widened mad,
+  // final 1/S scale — ggml-cpu/ops.cpp:8858-9076 @ 5f4d22289) instead of the
+  // two-pass softmax body. Same math, different fp accumulation order: the arm
+  // exists so a consumer can mirror an oracle whose attention runs through
+  // ggml's flash_attn_ext bit-for-bit (fp-noise-scale divergence flips greedy
+  // tokens at depth). FALSE (default) leaves the two-pass body byte-identical
+  // — every existing caller gets exactly the pre-arm order. CPU-only: the
+  // field extends no provider refusal (the uniform_spec_query_len routing
+  // pattern); non-CPU providers ignore it. The ggml sink block runs AFTER the
+  // key loop (ops.cpp:9038-9053), which is a different order from the seeded
+  // two-pass sink handling — the arm reorders it faithfully.
+  bool ggml_flash_order = false;
 };
 
 // Arguments for vt::MlaDecodeAttention (MLA campaign W4). Mirrors the scalar

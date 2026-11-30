@@ -4080,6 +4080,11 @@ vllm_cpp_add_test(test_paged_attn_route vt/test_paged_attn_route.cpp)
 # PERF-CPU-ATTN-DTYPE: the hoisted dtype dispatch vs the pre-change per-element
 # switch, memcmp over every dtype the switch handled (spec §3, issue #391).
 vllm_cpp_add_test(test_ops_paged_attn_dtype vt/test_ops_paged_attn_dtype.cpp)
+# KERNEL-ATTN-PAGED shared-seam unit: the additive ggml-flash-order arm of the
+# CPU paged-attention kernel (ggml flash_attn_ext accumulation order,
+# ops.cpp:8858-9076 @ 5f4d22289), inert-by-default, bit-exact vs the
+# transcription reference.
+vllm_cpp_add_test(test_ops_paged_attn_ggml_flash_order vt/test_ops_paged_attn_ggml_flash_order.cpp)
 vllm_cpp_add_test(test_ops_sample vt/test_ops_sample.cpp)
 if(UNIX)
   add_test(NAME test_rocm_sample_scratch
