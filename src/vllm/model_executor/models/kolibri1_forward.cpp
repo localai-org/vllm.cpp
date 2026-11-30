@@ -1107,6 +1107,69 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
           std::fclose(df);
         }
       }
+      if (layer == 0 && g_u3_decode >= 1 && g_u3_decode <= 3 &&
+          std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr) {
+        // DECODE-INPUT ADJUDICATION (2026-11-30): the widened-dot engine
+        // regression points at OUR decode-path attention inputs (>= 3 keys).
+        // Dump, at L0 for decode steps 1-2, everything the flash kernel
+        // reads: the rope'd Q, the FULL cache contents the kernel sees
+        // (n_kv rows, all KV heads), and the query positions — byte-level
+        // comparanda for the oracle's kqv_out-0 src dumps at the same
+        // decode positions (cb_eval_dump4).
+        const int64_t n_kv = si.seq_lens.t().Ptr<int32_t>()[0];
+        const int32_t* bt = si.block_table.t().Ptr<int32_t>();
+        const int64_t kcs0 = k_cache.stride[0], kcs1 = k_cache.stride[1],
+                      kcs2 = k_cache.stride[2];
+        const int64_t vcs0 = v_cache.stride[0], vcs1 = v_cache.stride[1],
+                      vcs2 = v_cache.stride[2];
+        const auto* kb2 = static_cast<const uint16_t*>(k_cache.data);
+        const auto* vb2 = static_cast<const uint16_t*>(v_cache.data);
+        const bool kf16 = k_cache.dtype == DType::kF16;
+        const bool vf16 = v_cache.dtype == DType::kF16;
+        const auto widen = [](bool f16, uint16_t bits) {
+          return f16 ? vt::F16ToF32(bits) : vt::BF16ToF32(bits);
+        };
+        std::FILE* cf = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
+        if (cf != nullptr) {
+          for (int64_t s = 0; s < n_kv; ++s) {
+            const int64_t page_k = bt[s / k_cache.shape[1]];
+            const int64_t page_v = bt[s / v_cache.shape[1]];
+            const int64_t kbase = page_k * kcs0 + (s % k_cache.shape[1]) * kcs1;
+            const int64_t vbase = page_v * vcs0 + (s % v_cache.shape[1]) * vcs1;
+            for (int64_t hh = 0; hh < hkv; ++hh)
+              for (int64_t e = 0; e < dh; ++e) {
+                const int64_t lin = (s * hkv + hh) * dh + e;
+                std::fprintf(cf, "%lld\tkcache\tL0\t%lld\t%.9g\n",
+                             static_cast<long long>(g_u3_decode),
+                             static_cast<long long>(lin),
+                             static_cast<double>(widen(kf16, kb2[kbase + hh * kcs2 + e])));
+                std::fprintf(cf, "%lld\tvcache\tL0\t%lld\t%.9g\n",
+                             static_cast<long long>(g_u3_decode),
+                             static_cast<long long>(lin),
+                             static_cast<double>(widen(vf16, vb2[vbase + hh * vcs2 + e])));
+              }
+          }
+          std::fclose(cf);
+        }
+        std::FILE* qf2 = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
+        if (qf2 != nullptr) {
+          for (int64_t i = 0; i < t; ++i)
+            std::fprintf(qf2, "%lld\tpositions\tL0\t%lld\t%d\n",
+                         static_cast<long long>(g_u3_decode),
+                         static_cast<long long>(i),
+                         positions.Ptr<int32_t>()[i]);
+          const bool q3f32 = q3.dtype == DType::kF32;
+          for (int64_t i = 0; i < t * hq * dh; ++i) {
+            const float qv = q3f32
+                ? static_cast<const float*>(q3.data)[i]
+                : vt::BF16ToF32(static_cast<const uint16_t*>(q3.data)[i]);
+            std::fprintf(qf2, "%lld\tq3\tL0\t%lld\t%.9g\n",
+                         static_cast<long long>(g_u3_decode),
+                         static_cast<long long>(i), static_cast<double>(qv));
+          }
+          std::fclose(qf2);
+        }
+      }
     }
     // U3 sparse path: the kept-token mask is computed from the ROUNDED keys
     // in the cache and carried into the CPU paged kernel. The whole 1.1
