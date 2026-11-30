@@ -46,9 +46,22 @@ float PagedAttnKDotBfDot(const uint16_t* q, const uint16_t* k, int64_t d);
 }  // namespace vt::cpu
 
 namespace vt::cpu {
-// The ggml-flash-order arm's F16 K vec-dot twin: ggml_vec_dot_f16's live NEON
-// order on the fp16 tier (see the definition below the kernel namespace).
-float DotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t d);
+// The ggml-flash-order arm's F16 K vec-dot twin: ggml_vec_dot_f16_f32's live
+// NEON order (see the definition below the kernel namespace). NOTE
+// (kolibri11-u3 2026-11-30): ggml's CPU flash_attn_ext never calls
+// ggml_vec_dot_f16 for F16 K — the CPU type-traits table dispatches F16 K
+// through vec_dot_type GGML_TYPE_F32 and ggml_vec_dot_f16_f32
+// (ggml-cpu/ggml-cpu.c:225-230 @ 5f4d22289), so Q stays F32 (the
+// q_to_vec_dot conversion is the identity) and the dot widens K to F32 and
+// accumulates in F32. Bit-exactness against the LIVE pinned libggml-cpu was
+// established per-element (57000/57000 rows over d in
+// {1,7,15,16,17,31,33,48,63,64,65,80,96,128,129,192,200,256,513}); the first
+// widened transcription (GGML_F32 STEP 32 / ARR 8) was NOT bit-exact — the
+// active NEON block is STEP 16 / EPR 4 / ARR 4 (simd-mappings.h:358-360), and
+// GCC vectorized the f32 leftovers loop with reassociation (4-lane fmul,
+// sum+v0, v1+sum, v2+sum, sum+v3; remainder via fused fmadd), all verified
+// against the disassembly of the pinned build.
+float DotF16WidenF32GgmlNeon(const uint16_t* x, const float* y, int64_t d);
 }  // namespace vt::cpu
 
 namespace vt::cpu {
@@ -439,14 +452,12 @@ using vt::cpu::PagedAttnKDotBfDot;
           // The scalar f32 sequential accumulation is the NEON widened-lane
           // order (each product in f32, summed in sequence); the arm is
           // opt-in, default-off, and the two-pass body below is untouched.
-          std::vector<uint16_t> q16;
+          // ggml never rounds Q for F16 K: the CPU traits give F16 K a
+          // vec_dot_type of F32 (ggml-cpu/ggml-cpu.c:225-230), so q_to_vec_dot
+          // is the identity and the dot widens K to F32 against raw Q (the
+          // 2026-11-30 correction; an F16-grid Q rounding is the retired
+          // defect).
           const bool k_is_f16 = kv_kind == KvKind::kF16;
-          if (k_is_f16) {
-            q16.resize(static_cast<size_t>(d));
-            for (int64_t e = 0; e < d; ++e)
-              q16[static_cast<size_t>(e)] =
-                  vt::F32ToF16(q[static_cast<size_t>(e)]);
-          }
           float M = -std::numeric_limits<float>::infinity();
           float S = 0.0f;
           for (int64_t e = 0; e < d_v; ++e) acc[static_cast<size_t>(e)] = 0.0f;
@@ -465,19 +476,15 @@ using vt::cpu::PagedAttnKDotBfDot;
               float dot = 0.0f;
 #if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
               if (k_is_f16) {
-                dot = DotF16GgmlNeon(
-                    static_cast<const uint16_t*>(k_base) + kbase,
-                    q16.data(), d);
+                dot = DotF16WidenF32GgmlNeon(
+                    static_cast<const uint16_t*>(k_base) + kbase, q, d);
               } else
 #endif
               {
                 for (int64_t e = 0; e < d; ++e) {
                   const float kv =
                       KvElem<decltype(kv_tag)::value>(k_base, kbase + e, k_scale);
-                  const float qv = k_is_f16
-                                       ? vt::F16ToF32(q16[static_cast<size_t>(e)])
-                                       : q[static_cast<size_t>(e)];
-                  dot += kv * qv;
+                  dot += kv * q[static_cast<size_t>(e)];
                 }
               }
               float s = dot * sc;
@@ -701,48 +708,78 @@ using vt::cpu::PagedAttnKDotBfDot;
 
 }  // namespace
 
-// KERNEL-ATTN-PAGED consumer adjudication (kolibri11-u3): the F16 K vec-dot of
-// the ggml-flash-order arm must be ggml_vec_dot_f16's LIVE NEON order, not the
-// scalar transcription. On __ARM_FEATURE_FP16_VECTOR_ARITHMETIC (armv8.2+fp16,
-// the aarch64 hosts this kernel runs its fp16 arm on), ggml_vec_dot_f16
-// (ggml-cpu/vec.cpp:264 @ 5f4d22289) takes the NEON branch of GGML_F16_DOT_*:
-// GGML_F16_STEP 32 / GGML_F16_EPR 8 / GGML_F16_ARR 4 float16x8 accumulators,
-// vfmaq_f16 per 32-element block (F16 PRECISION accumulation — the products
-// never widen to f32), a tree reduce of the 4 accumulators in f16
-// (GGML_F16x8_REDUCE, simd-mappings.h:286-303), one f32 conversion of the
-// surviving vector, vaddvq_f32, then a scalar f16-widened tail into a DOUBLE
-// sumf (ggml_float). The scalar f32 sum is a DIFFERENT number on generic
-// data — measured at the (L13, pos1) decode tap: rel 1.7e-3 with the scalar
-// form, bit-exact at one key (the summation is where the orders diverge).
-// Without fp16 vector arithmetic (or for non-F16 K) the caller keeps the
-// scalar widened form, which IS ggml's portable scalar branch.
+// KERNEL-ATTN-PAGED consumer adjudication (kolibri11-u3, corrected 2026-11-30):
+// the F16 K vec-dot of ggml's CPU flash_attn_ext is ggml_vec_dot_f16_f32
+// (ggml-cpu/ggml-cpu.c:225-230 @ 5f4d22289: vec_dot_type GGML_TYPE_F32, Q is
+// never rounded), whose body (ggml-cpu/vec.cpp:432-455) widens F16 chunks of
+// 64 into a stack buffer and calls ggml_vec_dot_f32 per chunk into a DOUBLE
+// sumf. ggml_vec_dot_f32 on the fp16 NEON block is GGML_F32_STEP 16 / EPR 4 /
+// ARR 4 (simd-mappings.h:358-360): four float32x4 vfmaq_f32 accumulators per
+// 16-element block, the GGML_F32x4_REDUCE tree (offset 2, 1) and one
+// vaddvq_f32 per np run, then the leftovers loop — which GCC vectorized in
+// the pinned build with reassociation: 4-lane fmul, sum+v0, v1+sum, v2+sum,
+// sum+v3, remainder via fused fmadd (verified against the disassembly of the
+// pinned libggml-cpu). The twin is bit-exact to the LIVE library over
+// 57000/57000 rows across d in {1..513}; the earlier ggml_vec_dot_f16
+// transcription (f16 accumulators, Q rounded to the F16 grid) and the first
+// STEP 32 / ARR 8 widened transcription were each NOT bit-exact.
+// Compiled per-file without f32 contraction where the tail must split; the
+// fused remainder below uses an explicit fmaf, and no other expression here
+// relies on contraction.
 #if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
-float DotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t n) {
-  double sumf = 0.0;
-  const int64_t np = n & ~31;  // GGML_F16_DOT_STEP = 32
-  float16x8_t sum0 = vdupq_n_f16(0.0f);
-  float16x8_t sum1 = vdupq_n_f16(0.0f);
-  float16x8_t sum2 = vdupq_n_f16(0.0f);
-  float16x8_t sum3 = vdupq_n_f16(0.0f);
-  for (int64_t i = 0; i < np; i += 32) {
-    sum0 = vfmaq_f16(sum0, vld1q_f16((const __fp16*)(x + i + 0)),
-                     vld1q_f16((const __fp16*)(y + i + 0)));
-    sum1 = vfmaq_f16(sum1, vld1q_f16((const __fp16*)(x + i + 8)),
-                     vld1q_f16((const __fp16*)(y + i + 8)));
-    sum2 = vfmaq_f16(sum2, vld1q_f16((const __fp16*)(x + i + 16)),
-                     vld1q_f16((const __fp16*)(y + i + 16)));
-    sum3 = vfmaq_f16(sum3, vld1q_f16((const __fp16*)(x + i + 24)),
-                     vld1q_f16((const __fp16*)(y + i + 24)));
+namespace {
+// ggml_vec_dot_f32's body (STEP 16 / EPR 4 / ARR 4 + the GCC leftovers order).
+float VecDotF32GgmlNeon(int n, const float* x, const float* y) {
+  float sumf = 0.0f;
+  int i = 0;
+  const int np = n & ~15;  // GGML_F32_STEP = 16
+  float32x4_t sum[4];
+  for (auto& v : sum) v = vdupq_n_f32(0.0f);
+  for (; i < np; i += 16) {
+    for (int j = 0; j < 4; ++j) {
+      sum[j] = vfmaq_f32(sum[j], vld1q_f32(x + i + j * 4),
+                         vld1q_f32(y + i + j * 4));
+    }
   }
-  // GGML_F16x8_REDUCE with GGML_F16_ARR 4: offset 2, 1, then the widen.
-  sum0 = vaddq_f16(sum0, sum2);
-  sum1 = vaddq_f16(sum1, sum3);
-  sum0 = vaddq_f16(sum0, sum1);
-  const float32x4_t t0 = vcvt_f32_f16(vget_low_f16(sum0));
-  const float32x4_t t1 = vcvt_f32_f16(vget_high_f16(sum0));
-  sumf = static_cast<double>(vaddvq_f32(vaddq_f32(t0, t1)));
-  for (int64_t i = np; i < n; ++i)
-    sumf += static_cast<double>(vt::F16ToF32(x[i]) * vt::F16ToF32(y[i]));
+  // GGML_F32x4_REDUCE with GGML_F32_ARR 4: offset 2, 1, then the widen.
+  float32x4_t s = vaddq_f32(sum[0], sum[2]);
+  const float32x4_t s2 = vaddq_f32(sum[1], sum[3]);
+  s = vaddq_f32(s, s2);
+  sumf += vaddvq_f32(s);
+  // Leftovers, in the pinned build's GCC-vectorized order.
+  const int nr = n - np;
+  const int grouped = nr & ~3;
+  for (int k = 0; k < grouped; k += 4) {
+    const float32x4_t v = vmulq_f32(vld1q_f32(x + i + k), vld1q_f32(y + i + k));
+    const float l0 = vgetq_lane_f32(v, 0);
+    const float l1 = vgetq_lane_f32(v, 1);
+    const float l2 = vgetq_lane_f32(v, 2);
+    const float l3 = vgetq_lane_f32(v, 3);
+    sumf = sumf + l0;
+    sumf = l1 + sumf;
+    sumf = l2 + sumf;
+    sumf = sumf + l3;
+  }
+  for (int k = grouped; k < nr; ++k) sumf = std::fmaf(x[i + k], y[i + k], sumf);
+  return sumf;
+}
+}  // namespace
+
+float DotF16WidenF32GgmlNeon(const uint16_t* x, const float* y, int64_t n) {
+  double sumf = 0.0;
+  int64_t i = 0;
+  float tx[64];
+  for (; i + 64 <= n; i += 64) {
+    // ggml_vec_dot_f16_f32 widens 64-element chunks of K to F32 (the
+    // GGML_CPU_FP16_TO_FP32 conversion) and runs ggml_vec_dot_f32 per chunk.
+    for (int j = 0; j < 64; ++j) tx[j] = vt::F16ToF32(x[i + j]);
+    sumf += static_cast<double>(VecDotF32GgmlNeon(64, tx, y + i));
+  }
+  if (i < n) {
+    const int nr = static_cast<int>(n - i);
+    for (int j = 0; j < nr; ++j) tx[j] = vt::F16ToF32(x[i + j]);
+    sumf += static_cast<double>(VecDotF32GgmlNeon(nr, tx, y + i));
+  }
   return static_cast<float>(sumf);
 }
 #endif  // __ARM_NEON && __ARM_FEATURE_FP16_VECTOR_ARITHMETIC

@@ -65,9 +65,9 @@ using vt::PagedAttentionArgs;
 
 namespace vt::cpu {
 // The kernel arm's F16 K vec-dot twin, declared for the reference mirror.
-float DotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t d);
+float DotF16WidenF32GgmlNeon(const uint16_t* x, const float* y, int64_t d);
 }  // namespace vt::cpu
-using vt::cpu::DotF16GgmlNeon;
+using vt::cpu::DotF16WidenF32GgmlNeon;
 using vt::Queue;
 using vt::Tensor;
 
@@ -122,9 +122,13 @@ Fixture MakeFixture(bool f16_kv) {
   fx.f16_kv = f16_kv;
   fx.hq = 4;
   fx.num_kv_heads = 2;
-  // QK width 64 (> GGML_F16_DOT_STEP 32) so the F16-KV reference dot exercises
-  // ggml_vec_dot_f16's 4x8 f16 accumulators, not only the scalar tail.
-  fx.d = 64;
+  // QK width 101 = one full 64-wide widened chunk of ggml_vec_dot_f16_f32
+  // plus a 37-wide tail block (np 32, 4 grouped leftovers, 1 fused-fmadd
+  // remainder), so the F16-KV reference dot exercises the chunk loop, the
+  // n%64 tail branch, the GCC-vectorized leftovers AND their remainder — a d
+  // that is a multiple of 16 leaves the leftovers unexercised and a
+  // leftover-order mutation stays green (the d=96 and d=99 lessons).
+  fx.d = 101;
   fx.d_v = 64;
   fx.block_size = 4;
   fx.num_reqs = 2;
@@ -240,43 +244,65 @@ void FxWindow(const Fixture&, bool with_window, int64_t p, int64_t& jmin,
 // table; the causal/window bound replaces ggml's F16 mask — a masked cell is
 // one the walk never visits, i.e. ggml's `mv == -INFINITY` skip :8981-8984).
 // ---------------------------------------------------------------------------
-// An INDEPENDENT transcription of ggml_vec_dot_f16's NEON branch
-// (ggml-cpu/vec.cpp:264 @ 5f4d22289, GGML_F16_DOT_*): 4 float16x8 accumulators
-// with vfmaq_f16 (f16-precision accumulation), f16 tree reduce, one f32 widen,
-// scalar f16-widened tail into a double. Deliberately not a call into the
-// production twin (vt::cpu::DotF16GgmlNeon) so a mutation of the kernel helper
-// cannot mask itself by mutating the reference identically.
+// An INDEPENDENT transcription of ggml_vec_dot_f16_f32's body as the PINNED
+// oracle binary executes it (ggml-cpu/vec.cpp:432-455 @ 5f4d22289 dispatched
+// through the traits table ggml-cpu/ggml-cpu.c:225-230 for F16 K, with the
+// fp16 NEON block's GGML_F32_STEP 16 / EPR 4 / ARR 4 — NOT the STEP 32 / ARR 8
+// the first widened transcription assumed): widen F16 chunks of 64, run
+// ggml_vec_dot_f32 per chunk into a DOUBLE sumf; inside, four float32x4
+// vfmaq_f32 accumulators per 16-block, the x4 tree reduce + vaddvq, then the
+// GCC-vectorized leftovers (4-lane fmul, sum+v0, v1+sum, v2+sum, sum+v3;
+// remainder via fused fmadd) as the pinned libggml-cpu disassembly shows.
+// Bit-exact to the live library (57000/57000 rows). Deliberately not a call
+// into the production twin (vt::cpu::DotF16WidenF32GgmlNeon) so a mutation of
+// the kernel helper cannot mask itself by mutating the reference identically.
 #if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
-float RefDotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t n) {
-  double sumf = 0.0;
-  const int64_t np = n & ~31;
-  float16x8_t s0 = vdupq_n_f16(0.0f), s1 = vdupq_n_f16(0.0f);
-  float16x8_t s2 = vdupq_n_f16(0.0f), s3 = vdupq_n_f16(0.0f);
-  for (int64_t i = 0; i < np; i += 32) {
-    s0 = vfmaq_f16(s0, vld1q_f16((const __fp16*)(x + i + 0)),
-                   vld1q_f16((const __fp16*)(y + i + 0)));
-    s1 = vfmaq_f16(s1, vld1q_f16((const __fp16*)(x + i + 8)),
-                   vld1q_f16((const __fp16*)(y + i + 8)));
-    s2 = vfmaq_f16(s2, vld1q_f16((const __fp16*)(x + i + 16)),
-                   vld1q_f16((const __fp16*)(y + i + 16)));
-    s3 = vfmaq_f16(s3, vld1q_f16((const __fp16*)(x + i + 24)),
-                   vld1q_f16((const __fp16*)(y + i + 24)));
+float RefVecDotF32(int n, const float* x, const float* y) {
+  float sumf = 0.0f;
+  int i = 0;
+  const int np = n & ~15;
+  float32x4_t acc[4];
+  for (auto& v : acc) v = vdupq_n_f32(0.0f);
+  for (; i < np; i += 16)
+    for (int j = 0; j < 4; ++j)
+      acc[j] = vfmaq_f32(acc[j], vld1q_f32(x + i + j * 4),
+                         vld1q_f32(y + i + j * 4));
+  float32x4_t r0 = vaddq_f32(acc[0], acc[2]);
+  const float32x4_t r1 = vaddq_f32(acc[1], acc[3]);
+  r0 = vaddq_f32(r0, r1);
+  sumf += vaddvq_f32(r0);
+  const int nr = n - np;
+  const int grouped = nr & ~3;
+  for (int k = 0; k < grouped; k += 4) {
+    const float32x4_t v = vmulq_f32(vld1q_f32(x + i + k), vld1q_f32(y + i + k));
+    sumf = sumf + vgetq_lane_f32(v, 0);
+    sumf = vgetq_lane_f32(v, 1) + sumf;
+    sumf = vgetq_lane_f32(v, 2) + sumf;
+    sumf = sumf + vgetq_lane_f32(v, 3);
   }
-  s0 = vaddq_f16(s0, s2);
-  s1 = vaddq_f16(s1, s3);
-  s0 = vaddq_f16(s0, s1);
-  const float32x4_t t0 = vcvt_f32_f16(vget_low_f16(s0));
-  const float32x4_t t1 = vcvt_f32_f16(vget_high_f16(s0));
-  sumf = static_cast<double>(vaddvq_f32(vaddq_f32(t0, t1)));
-  for (int64_t i = np; i < n; ++i)
-    sumf += static_cast<double>(vt::F16ToF32(x[i]) * vt::F16ToF32(y[i]));
+  for (int k = grouped; k < nr; ++k) sumf = std::fmaf(x[i + k], y[i + k], sumf);
+  return sumf;
+}
+float RefDotF16GgmlNeon(const uint16_t* x, const float* y, int64_t n) {
+  double sumf = 0.0;
+  int64_t i = 0;
+  float tx[64];
+  for (; i + 64 <= n; i += 64) {
+    for (int j = 0; j < 64; ++j) tx[j] = vt::F16ToF32(x[i + j]);
+    sumf += static_cast<double>(RefVecDotF32(64, tx, y + i));
+  }
+  if (i < n) {
+    const int nr = static_cast<int>(n - i);
+    for (int j = 0; j < nr; ++j) tx[j] = vt::F16ToF32(x[i + j]);
+    sumf += static_cast<double>(RefVecDotF32(nr, tx, y + i));
+  }
   return static_cast<float>(sumf);
 }
 #else
-float RefDotF16GgmlNeon(const uint16_t* x, const uint16_t* y, int64_t n) {
+float RefDotF16GgmlNeon(const uint16_t* x, const float* y, int64_t n) {
   double sumf = 0.0;
   for (int64_t i = 0; i < n; ++i)
-    sumf += static_cast<double>(vt::F16ToF32(x[i]) * vt::F16ToF32(y[i]));
+    sumf += static_cast<double>(vt::F16ToF32(x[i]) * y[i]);
   return static_cast<float>(sumf);
 }
 #endif
@@ -285,7 +311,6 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
                        bool with_window, float softcap) {
   const int64_t d = fx.d, d_v = fx.d_v, block_size = fx.block_size;
   out.assign(static_cast<size_t>(fx.total_q * fx.hq * d_v), 0.0f);
-  std::vector<uint16_t> q_f16(static_cast<size_t>(d));
   const float sc = softcap != 0.0f ? scale / softcap : scale;
   for (int64_t t = 0; t < fx.total_q; ++t) {
     int64_t r = 0, p = 0;
@@ -295,9 +320,6 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
     for (int64_t h = 0; h < fx.hq; ++h) {
       const int64_t g = h / (fx.hq / fx.num_kv_heads);
       const float* q = &fx.q_f32[static_cast<size_t>((t * fx.hq + h) * d)];
-      if (fx.f16_kv)
-        for (int64_t e = 0; e < d; ++e)
-          q_f16[static_cast<size_t>(e)] = vt::F32ToF16(q[e]);
       float M = -std::numeric_limits<float>::infinity();
       float S = 0.0f;
       std::vector<float> vkq(static_cast<size_t>(d_v), 0.0f);
@@ -309,19 +331,17 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
             (blk * block_size + off) * fx.num_kv_heads * d + g * d;
         float dot = 0.0f;
 #if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
-        // ggml_vec_dot_f16's LIVE NEON branch on the fp16 tier (vec.cpp:264
-        // @ 5f4d22289, GGML_F16_DOT_*): 4 float16x8 accumulators, vfmaq_f16
-        // (F16-precision accumulation), f16 tree reduce, one f32 widen,
-        // scalar f16-widened tail into a double. The consumer adjudication
-        // (kolibri11-u3, 2026-11-30) replaced the scalar transcription here
-        // and in the kernel arm: the two orders differ at rel 1.7e-3 on the
-        // (L13, pos1) decode tap.
+        // ggml_vec_dot_f16_f32 on the fp16 tier: widened F32 chunks, STEP 16 /
+        // EPR 4 / ARR 4, GCC-vectorized leftovers (see RefVecDotF32 above).
+        // Q enters UNROUNDED (vec_dot_type GGML_TYPE_F32,
+        // ggml-cpu/ggml-cpu.c:225-230) — the retired F16-grid Q rounding was
+        // the defect the wrong-target transcription carried.
         if (fx.f16_kv) {
           std::vector<uint16_t> kq(static_cast<size_t>(d));
           for (int64_t e = 0; e < d; ++e)
             kq[static_cast<size_t>(e)] =
                 fx.k_f16[static_cast<size_t>(kbase + e)];
-          dot = RefDotF16GgmlNeon(kq.data(), q_f16.data(), d);
+          dot = RefDotF16GgmlNeon(kq.data(), q, d);
         } else
 #endif
         {
@@ -329,9 +349,7 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
             const float kv = fx.f16_kv
                                  ? vt::F16ToF32(fx.k_f16[static_cast<size_t>(kbase + e)])
                                  : fx.k_f32[static_cast<size_t>(kbase + e)];
-            const float qv =
-                fx.f16_kv ? vt::F16ToF32(q_f16[static_cast<size_t>(e)]) : q[e];
-            dot += kv * qv;  // NEON widened-lane scalar order
+            dot += kv * q[e];  // NEON widened-lane scalar order
           }
         }
         float s = dot * sc;
