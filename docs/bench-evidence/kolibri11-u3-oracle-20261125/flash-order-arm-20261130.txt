@@ -1,0 +1,119 @@
+# ggml-flash-order arm consumer wave (2026-11-30)
+
+Rebase: lane rebased onto the shared seam row/KERNEL-ATTN-PAGED-ggml-flash-order
+(/tmp/vt-flash-order a6a533881 + ba60c01c7). Conflicts: include/vt/ops.h
+(additive fields kept: `ggml_flash_order` + the U3 `sparse_keep_mask` pair) and
+tests/CMakeLists.txt (both test registrations kept; a stale duplicate
+test_kv_cache_f16_arm registration from the conflict resolution removed).
+scripts/check-agent-record.py: ANCHOR-ROT=0.
+
+## Wiring
+
+Red-first: tests/vllm/models/test_kolibri11_flash_order.cpp asserts
+vllm::Kolibri1GgmlFlashOrderArm() (default ON; VT_KOLIBRI11_U3_FLASH_ORDER=0 is
+the lane's A/B hatch). RED at compile (flash-order-red.log, 3 "not a member"
+errors); GREEN 3/3 after the wiring. The wiring sets
+`pa.ggml_flash_order` on the ONE PagedAttention call site of the kolibri1 CPU
+forward (kolibri1_forward.cpp AttentionBlock), which covers the dense and the
+indexed legs (the sparse kept-token mask rides the same call).
+
+## Consumer adjudication of the seam (the dispatch's contingency)
+
+The seam's transcription used a SCALAR f32 K dot; the seam test itself named the
+live-SIMD adjudication as the consumer wave's. Measured at the (L13, pos1)
+oracle tap (cb-i32.tsv decode1 = single token 9224 @ pos1, end-to-end):
+
+- pos0 (single key): BIT-EXACT (max=0, 4096/4096) — every config.
+- two-pass body (pre-arm): rel 1.7e-3 (end-to-end).
+- arm with scalar dot: rel 1.7e-3.
+- arm with the LIVE ggml f16 dot: rel 6.7e-4.
+- arm with live f16 dot + FUSED V mad: rel 1.7e-3 at L13 end-to-end, but the
+  ALL-LAYER scan localizes the true residual at L1 (below) — the L13 number is
+  inherited amplification, not the L13 core.
+
+FIX 1 (the K dot): ggml_vec_dot_f16 on this host takes the NEON branch of
+GGML_F16_DOT_* (simd-mappings.h:286-303, vec.cpp:264 @ 5f4d22289): 4 float16x8
+accumulators, vfmaq_f16 (F16-precision accumulation), f16 tree reduce, one f32
+widen, scalar f16-widened tail into a double. Transcribed as
+vt::cpu::DotF16GgmlNeon (cpu_paged_attn.cpp, per-file -march=armv8.2-a+fp16)
+and used by the flash arm when the K cache is F16. The seam test's F16
+reference now mirrors it through an INDEPENDENT inline transcription
+(RefDotF16GgmlNeon, deliberately not a call into the production twin so a
+kernel mutation cannot mask itself) and its fixture widened to d=64 so the
+accumulator path is exercised. Seam gate 16/16 GREEN; MUTATION (f16 reduce
+pairing order swapped) 13/16 RED (flash-order-dot-mutation-red.log), restore
+GREEN 16/16. (Note: with the original d=16 fixture the mutation stayed green —
+the accumulator path was never exercised; the widening is required for the
+mutation to be detected at all.)
+
+FIX 2 (the V mad): ggml_vec_mad_f16_f32 on NEON is a WIDENED FUSED mad
+(vec.h:467-474, vfmaq_f32 lanes); the tree's -ffp-contract=off scalar +=
+rounds the product first. The arm and the seam reference use std::fma.
+
+## Per-layer table at the failing decode position (pos 1)
+
+Oracle taps: cb_eval_dump3 (new scratch variant of cb_eval_dump.cpp,
+U3_TWO_TOKEN=1, 2-token prefill {325,9255} at pos 0/1, pinned tap build
+5f4d22289) -> u3-oracle-2tok2.tsv. Qcur_rope added to the capture filter.
+Our side: raw probe with VT_KOLIBRI11_U3_ALL=1 -> u3-scan-flash.tsv (attention
+input attn_norm-L, dump cap 4096 => 1536 of the 2560 pos1 elements).
+
+attn_norm-L pos1 (ours fwd1 pos1 rows vs oracle 2-token prefill pos1):
+
+| L  | nonzero | max abs | relRMS |
+|----|---------|---------|--------|
+| 0  | 0       | 0       | 0      |
+| 1  | 1531    | 1.6e-3  | 7.4e-5 |
+| 2  | 1535    | 1.0e-2  | 5.3e-4 |
+| 3  | 1536    | 2.2e-2  | 2.2e-3 |
+| 4  | 1536    | 3.6e-2  | 3.3e-3 |
+| 5  | 1536    | 7.2e-2  | 5.0e-3 |
+| 8  | 1536    | 2.6e-1  | 5.2e-2 |
+| 12 | 1536    | 3.2e-1  | 5.3e-2 |
+| 13 | 1536    | 2.8e-1  | 5.1e-2 |
+
+VERDICT: pos0 remains BIT-EXACT end-to-end (single-key attention makes the
+softmax trivial, so this validates the projections/cache, not the core). The
+first pos1 divergence is (L1-input, pos1) at rel 7.4e-5 — the L0 attention
+core at 2 keys — and it saturates at the ~5e-2 fp-noise plateau by L8. This is
+1e-4-class fp-order noise, NOT a discrete defect (the mask, top-k, rounds and
+projections are all proven; the divergence starts at a SWA layer with no
+sparse stages). The residual is the live ggml f16_one_chunk fp order on this
+host differing from the transcription in one more component: the K dot twin is
+verified (fixture + mutation), the V mad is verified fused, the online softmax
+is scalar-identical; the remaining candidate needs a controlled-input scratch
+comparator on the L0 pos1 core (per-token Qcur_rope taps + cache views), which
+this wave did not complete.
+
+## Raw probe (the ladder)
+
+9224, 46, 14147 — j=2 HOLDS the golden (probe-flash-neon-20261130.log, 5/5)
+through every step of this wave. j>=3 remains reachable only via the gate leg.
+
+## 24-golden exact-token gate
+
+test_kolibri11_paged_engine, llamacpp-pr32891-5f4d22289.json,
+VT_KOLIBRI1_BATCH_GEMV=0 VT_KV_CACHE_F16=1 VT_KOLIBRI11_U3_F32_LAYERS=50
+VT_CPU_QUANT_REPACK_KQ=1: 1301/2685 assertions passed, 5 of 24 runs fully
+exact, GATE_RC=1 — NOT DONE (was 6/24, 1092/2766). First divergences (log:
+gate-flashorder-20261130.log):
+
+- raw "def fibonacci": first miss j=124 (was 12 pre-arm) — 124 exact tokens.
+- chat "Explain why the sky is blue": j=59 (1 miss); ignore_eos variant j=106.
+- chat "reverses a string": j=36; chat_ignore_eos: j=36.
+- raw/chat_ignore_eos "The capital of France": j=24 (got 127906 = EOS-class).
+- raw "List three prime numbers": j=1 (got 325 = the prompt's first token —
+  suspicious, possibly a batched-prefill engine-path artifact worth a look).
+- raw "Translate...": j=0 (regression: the single-token probe on the same
+  engine is exact, so multi-sequence scheduling/prefill paths diverge where the
+  raw probe does not exercise them).
+
+Conclusion: the flash arm materially deepened the longest exact runs (fibonacci
+12 -> 124) but the 24/24 gate is still failing; the remaining gap is the pos1
+fp-order residual (L1 core, 7.4e-5) amplified through depth, plus the
+multi-sequence runs that diverge at j<=1 and look like an engine-path artifact
+rather than arithmetic.
+
+All model loads under flock -w 7200 /tmp/bigmodel.lock with MemAvailable
+logged in u3dump/mem.log (231-274 GB). No tolerance tuning, no checker
+weakened, no push.

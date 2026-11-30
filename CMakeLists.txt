@@ -1607,6 +1607,13 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
     set_property(SOURCE src/vt/cpu/cpu_quant_dot_sdot.cpp APPEND PROPERTY
       COMPILE_DEFINITIONS VT_CPU_A76_Q8_DOT=1)
   endif()
+  # KERNEL-ATTN-PAGED: the ggml-flash-order arm's F16 K vec-dot twin
+  # (DotF16GgmlNeon) needs the fp16 vector tier (vfmaq_f16 / f16 accumulators),
+  # the same surgical per-file +fp16 class as the dot tiers above; runtime
+  # entry is __ARM_FEATURE_FP16_VECTOR_ARITHMETIC-guarded in the TU.
+  set_source_files_properties(
+    src/vt/cpu/cpu_paged_attn.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-march=armv8.2-a+fp16>")
   # G6 mmla tier AND G7 repack tier (cpu_quant_repack_arm.cpp) both need i8mm.
   # The global -ffp-contract=off (top of this file) still applies on top of this
   # per-file -march, which is what keeps the repack gemm/gemv's non-fused

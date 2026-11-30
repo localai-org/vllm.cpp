@@ -38,6 +38,14 @@ int64_t Kolibri1KvEntryForLayer(const MultiKvCacheIndex* multi_kv,
                                 int64_t attn_kv_size,
                                 const std::vector<int64_t>& kv_source_layers,
                                 int64_t l);
+// Whether the kolibri attention path arms the shared `ggml_flash_order`
+// seam of vt::PagedAttention. The oracle computes kolibri attention through
+// ggml CPU flash_attn_ext (GGML_PREC_F32, F16 K/V,
+// ggml-cpu/ops.cpp:8858-9076 @ 5f4d22289, llama-graph.cpp:3173-3340), so the
+// arm — not the default two-pass body — is what kolibri parity requires.
+// Default ON; VT_KOLIBRI11_U3_FLASH_ORDER=0 is the lane's A/B hatch (it
+// exists to measure the arm against its own inputs, never to ship it off).
+bool Kolibri1GgmlFlashOrderArm();
 // The PRODUCTION UNCACHED fp8-block dequant: the exact bytes the CPU
 // forward feeds to the GEMM when the dequant cache is disabled (the
 // `DequantFp8Block` body in kolibri1_forward.cpp). Exposed for the
