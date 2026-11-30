@@ -4132,9 +4132,12 @@ vllm_cpp_add_test(test_ops_paged_attn_dtype vt/test_ops_paged_attn_dtype.cpp)
 # ops.cpp:8858-9076 @ 5f4d22289), inert-by-default, bit-exact vs the
 # transcription reference.
 vllm_cpp_add_test(test_ops_paged_attn_ggml_flash_order vt/test_ops_paged_attn_ggml_flash_order.cpp)
-# KOLIBRI11-U3: the F16 KV-cache arm — the resolver stays T-inert by default,
-# VT_KV_CACHE_F16=1 selects F16 rows distinct from the bf16 default.
-vllm_cpp_add_test(test_kv_cache_f16_arm vt/test_kv_cache_f16_arm.cpp)
+# The F16-KV reference mirrors ggml_vec_dot_f16's live NEON branch, which needs
+# the fp16 vector tier on aarch64 (guarded in the TU; scalar elsewhere).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  set_source_files_properties(vt/test_ops_paged_attn_ggml_flash_order.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-march=armv8.2-a+fp16>")
+endif()
 # KOLIBRI11-U3: the F16 KV-cache arm — the resolver stays T-inert by default,
 # VT_KV_CACHE_F16=1 selects F16 rows distinct from the bf16 default.
 vllm_cpp_add_test(test_kv_cache_f16_arm vt/test_kv_cache_f16_arm.cpp)
@@ -5019,3 +5022,7 @@ vllm_cpp_add_test(test_kolibri11_kv_source vllm/models/test_kolibri11_kv_source.
 target_include_directories(test_kolibri11_kv_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
 vllm_cpp_add_test(test_kolibri11_sparse_layers vllm/models/test_kolibri11_sparse_layers.cpp)
 target_include_directories(test_kolibri11_sparse_layers PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3: the kolibri attention path arms the shared ggml-flash-order
+# seam (default ON; VT_KOLIBRI11_U3_FLASH_ORDER=0 is the lane's A/B hatch).
+vllm_cpp_add_test(test_kolibri11_flash_order vllm/models/test_kolibri11_flash_order.cpp)
+target_include_directories(test_kolibri11_flash_order PRIVATE ${CMAKE_SOURCE_DIR}/src)

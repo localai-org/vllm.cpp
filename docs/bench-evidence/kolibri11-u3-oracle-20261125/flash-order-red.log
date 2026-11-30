@@ -1,0 +1,17 @@
+[1/3] Linking CXX static library libvllm.a
+[2/3] Building CXX object tests/CMakeFiles/test_kolibri11_flash_order.dir/vllm/models/test_kolibri11_flash_order.cpp.o
+FAILED: [code=1] tests/CMakeFiles/test_kolibri11_flash_order.dir/vllm/models/test_kolibri11_flash_order.cpp.o 
+ccache /usr/bin/c++ -DGGML_USE_CPU -DVLLM_CPP_SERVER -DVLLM_WITH_DIARIZATION=1 -I/tmp/kolibri11-u3/tests -I/tmp/kolibri11-u3/src -I/tmp/kolibri11-u3/include -I/tmp/build-kolibri11-u3/include -I/tmp/build-kolibri11-u3/_deps/parakeet_cpp-src/include -I/tmp/kolibri11-u3/third_party/blake3 -I/tmp/build-kolibri11-u3/_deps/parakeet_cpp-src/third_party/ggml/src/../include -isystem /tmp/kolibri11-u3/third_party -O3 -DNDEBUG -std=c++20 -fPIE -ffp-contract=off -ffile-prefix-map=/tmp/kolibri11-u3=. -ffile-prefix-map=/tmp/build-kolibri11-u3=. -Wall -Wextra -Werror -Wno-error=array-bounds -MD -MT tests/CMakeFiles/test_kolibri11_flash_order.dir/vllm/models/test_kolibri11_flash_order.cpp.o -MF tests/CMakeFiles/test_kolibri11_flash_order.dir/vllm/models/test_kolibri11_flash_order.cpp.o.d -o tests/CMakeFiles/test_kolibri11_flash_order.dir/vllm/models/test_kolibri11_flash_order.cpp.o -c /tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_flash_order.cpp
+In file included from /tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_flash_order.cpp:20:
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_flash_order.cpp: In function ‘void DOCTEST_ANON_FUNC_1()’:
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_flash_order.cpp:28:15: error: ‘Kolibri1GgmlFlashOrderArm’ is not a member of ‘vllm’
+   28 |   CHECK(vllm::Kolibri1GgmlFlashOrderArm() == true);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_flash_order.cpp: In function ‘void DOCTEST_ANON_FUNC_3()’:
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_flash_order.cpp:33:15: error: ‘Kolibri1GgmlFlashOrderArm’ is not a member of ‘vllm’
+   33 |   CHECK(vllm::Kolibri1GgmlFlashOrderArm() == false);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/kolibri11-u3/tests/vllm/models/test_kolibri11_flash_order.cpp:35:15: error: ‘Kolibri1GgmlFlashOrderArm’ is not a member of ‘vllm’
+   35 |   CHECK(vllm::Kolibri1GgmlFlashOrderArm() == true);
+      |               ^~~~~~~~~~~~~~~~~~~~~~~~~
+ninja: build stopped: subcommand failed.

@@ -1,0 +1,27 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_ops_paged_attn_ggml_flash_order.cpp:464:
+TEST CASE:  paged attention ggml-flash-order arm: F16 KV, causal, multi-block
+
+./tests/vt/test_ops_paged_attn_ggml_flash_order.cpp:453: ERROR: CHECK( BytesEqual(fx.out_arm, fx.out_ref) ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_ops_paged_attn_ggml_flash_order.cpp:472:
+TEST CASE:  paged attention ggml-flash-order arm: sliding window intersects
+
+./tests/vt/test_ops_paged_attn_ggml_flash_order.cpp:453: ERROR: CHECK( BytesEqual(fx.out_arm, fx.out_ref) ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_ops_paged_attn_ggml_flash_order.cpp:476:
+TEST CASE:  paged attention ggml-flash-order arm: softcap folds per ggml
+
+./tests/vt/test_ops_paged_attn_ggml_flash_order.cpp:453: ERROR: CHECK( BytesEqual(fx.out_arm, fx.out_ref) ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+[doctest] test cases:  4 |  1 passed | 3 failed | 0 skipped
+[doctest] assertions: 16 | 13 passed | 3 failed |
+[doctest] Status: FAILURE!

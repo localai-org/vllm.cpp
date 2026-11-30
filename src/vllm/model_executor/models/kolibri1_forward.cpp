@@ -93,6 +93,11 @@ int64_t Kolibri1KvEntryForLayer(const MultiKvCacheIndex* multi_kv,
   return entry;
 }
 
+bool Kolibri1GgmlFlashOrderArm() {
+  const char* e = std::getenv("VT_KOLIBRI11_U3_FLASH_ORDER");
+  return e == nullptr || e[0] == '\0' || std::strcmp(e, "0") != 0;
+}
+
 using dense_attn::DBuf;
 using dense_attn::Dev;
 using dense_attn::MakeTensor;
@@ -1039,6 +1044,11 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     vt::PagedAttentionArgs pa{};
     pa.scale = scale;
     pa.causal = true;
+    // Kolibri parity requires the oracle's flash form (ggml CPU
+    // flash_attn_ext, GGML_PREC_F32, F16 K/V — llama-graph.cpp:3173-3340,
+    // ops.cpp:8858-9076 @ 5f4d22289), not the default two-pass body; one
+    // call site below covers both the dense and the indexed legs.
+    pa.ggml_flash_order = Kolibri1GgmlFlashOrderArm();
     if (is_sliding) {
       pa.window_size = vt::AttentionWindow{
           static_cast<int32_t>(p.sliding_window - 1), 0};
