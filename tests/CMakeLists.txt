@@ -5007,3 +5007,5 @@ target_compile_definitions(test_kolibri11_dense PRIVATE
                            KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 vllm_cpp_add_test(test_kolibri11_kv_source vllm/models/test_kolibri11_kv_source.cpp)
 target_include_directories(test_kolibri11_kv_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_sparse_layers vllm/models/test_kolibri11_sparse_layers.cpp)
+target_include_directories(test_kolibri11_sparse_layers PRIVATE ${CMAKE_SOURCE_DIR}/src)

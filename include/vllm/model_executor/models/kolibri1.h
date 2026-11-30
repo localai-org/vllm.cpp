@@ -60,6 +60,15 @@ struct Kolibri1Params {
     return i >= 0 && i < static_cast<int64_t>(layer_types.size()) &&
            layer_types[static_cast<size_t>(i)] == "indexed_attention";
   }
+  // The oracle's sparse-attention set: every NON-SWA layer runs the sparse
+  // path (kolibri1.cpp graph ctor `inp_sparse && !is_swa(il)`), of which
+  // indexer_types marks the indexer-full subset that additionally builds the
+  // block pool. Layers 9/24/34/39/44/49 (full-attention, not indexer-full)
+  // still round K/V to NVFP4, mask to the candidate window and top-k.
+  bool IsSparseLayer(int64_t i) const {
+    return i >= 0 && i < static_cast<int64_t>(layer_types.size()) &&
+           layer_types[static_cast<size_t>(i)] != "sliding_attention";
+  }
   bool IsDenseLayer(int64_t i) const {
     for (int64_t l : mlp_only_layers) {
       if (l == i) return true;
