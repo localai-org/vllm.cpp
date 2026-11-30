@@ -1,0 +1,102 @@
+# ggml-flash-order arm: the dot target correction (2026-11-30)
+
+Both Thread A anomalies (raw "List three prime numbers" j=1 got=325, raw
+"Translate" j=0) and the Thread B numeric residual (L0 core at 2 keys pos1
+relRMS 7.4e-5) share one root cause: the arm transcribed the WRONG ggml
+function. ggml's CPU flash_attn_ext dispatches F16 K through the CPU type
+traits table with vec_dot_type GGML_TYPE_F32 and vec_dot = ggml_vec_dot_f16_f32
+(ggml-cpu/ggml-cpu.c:225-230 @ 5f4d22289). flash NEVER calls ggml_vec_dot_f16:
+Q stays F32 (q_to_vec_dot is the identity) and the dot widens K to F32 with F32
+SIMD accumulation (ggml-cpu/vec.cpp:432-455: 64-wide chunks, ggml_vec_dot_f32
+with GGML_F32_STEP 32 / EPR 4 / ARR 8 vfmaq_f32, x8 reduce, vaddvq, the f32
+chunk result accumulated into a double sumf; widened scalar tail).
+
+## Controlled-input comparator (scratch: /tmp/kolibri11-u3-oracle-tap/{l0cmp,l0real,madcheck}.cpp)
+
+Inputs: the pinned oracle taps (cb_eval_dump3, U3_TWO_TOKEN=1, 2-token prefill
+{325,9255}, u3-oracle-2tok2.tsv), L0 tensors Qcur_rope-0 [128,48,2],
+Kcur_rope-0/Vcur-0 [128,4,2] (V dump duplicated), oracle output kqv_out-0
+[dump layout: dim + 128*head + 6144*pos; pos0 rows == f16(Vcur tap) EXACTLY,
+which rules out NVFP4 cache rounding on L0 (L0 is an SWA/dense layer) and
+validates the f16 KV cache]. Shapes/scale: 48 q heads, 4 kv heads, hd 128,
+scale 1/sqrt(128), no sinks on the dense path, causal.
+
+| dot order in the emulation | pos1 relRMS vs oracle kqv_out | pos1 maxabs |
+|---|---|---|
+| ggml_vec_dot_f16 f16-accumulators + Q on F16 grid (the retired arm) | 6.83e-5 | 1.2e-4 |
+| scalar f32 sequential (f16 Q, f16 K widened) | 2.1e-5 | 2.7e-5 |
+| exact (double) dot of f16 products | 2.1e-5 | 2.7e-5 |
+| ggml_vec_dot_f16_f32 widened order, Q unrounded (CORRECT) | 3.97e-8 | 6.0e-8 |
+
+The 6.8e-5 number reproduces the lane's L1-input residual (7.4e-5): the
+"fp-noise plateau" at L0 was this wrong-dot defect, not amplified noise. ~14
+heads carried up to 3.6e-4 relative; most heads matched at tap precision.
+Sensitivity probes: removing Q rounding (f16 dot) is catastrophic (relRMS
+0.41), removing V f16 rounding doubles the residual (2.1e-4) — both roundings
+are real, they just belong to different components than assumed.
+
+## Supporting verifications
+
+- The retired twin DotF16GgmlNeon is a FAITHFUL transcription of the wrong
+  target: bit-exact against the live libggml-cpu ggml_vec_dot_f16 on all
+  12x128 L0 rows (l0real.cpp Part 1: maxabs=0).
+- ggml_cpu_fp32_to_fp16 == __fp16 cast on all 12288 tap Q values (madcheck).
+- ggml_vec_mad_f16_f32 is header-inline (vec.h:458-474); the fused vfmaq_f32
+  lane emulation is per-element exact.
+
+## ENGINE ADJUDICATION (the open gate)
+
+The red-first fix below was implemented and passed the seam gate (details at
+the end of this file; full diff preserved at /tmp/kolibri11-u3-widened-dot.patch
+on this host). The ENGINE verdict is a REGRESSION, so the change is NOT landed:
+
+- raw probe (prompt [325], 3 tokens): was 5/5 with the retired arm; with the
+  widened arm the probe fails at j=2 (got=543, want=14147). DETERMINISTIC.
+- 24-golden gate: 0/24 runs exact, 924/2685 assertions (was 5/24, 1301/2685).
+  First misses moved BOTH directions: fibonacci 124->127 (deeper), primes
+  1->2 (deeper), but raw "The capital of France is" regressed from exact to
+  j=2 with got = 9255, 279, 6619, ... — the run ECHOES ITS OWN PROMPT TOKENS
+  (got[j] = prompt[j-1] for j>=2), the classic stale-row/stale-logits
+  signature, and raw "Translate" stays j=0 (got 262 want 44, unchanged).
+- VT_ASYNC_SCHED=0 A/B on the probe: SAME j=2 failure -> NOT the async
+  scheduler race; the widened dot's changed timing is ruled out as the lever.
+- The production twin DotF16WidenF32GgmlNeon itself was verified against an
+  independent scalar emulation at d in {33,64,80,96,128,200}: identical to
+  f32 at every width (last-digit double-print differences only).
+- Contradiction to resolve next wave: the tap kqv_out-0 comparison proves the
+  TAP binary ran the widened order, the golden repo (5f4d22289, same commit)
+  carries the same widened traits dispatch, and yet the engine with the
+  widened arm flips tokens the retired f16 arm matched for up to 124 tokens.
+  Working hypothesis: our DECODE-path Q/K inputs differ from the oracle's by a
+  delta that the retired arm's dot error (6.8e-5) was accidentally masking
+  (canceling); the prefill-position taps that proved input equality never
+  covered a decode step with >=3 keys. DECISIVE next step: extend
+  cb_eval_dump3 to a 3-token prompt / decode-2 capture (oracle kqv_out at 3
+  keys) and diff BOTH arms against it; then either fix the decode-input delta
+  or find the ggml decode-path component the transcription still misses.
+
+## The implemented (unlanded) fix (red-first)
+
+- src/vt/cpu/cpu_paged_attn.cpp (UNLANDED, kept in the patch): DotF16GgmlNeon retired; new twin
+  DotF16WidenF32GgmlNeon (the widened transcription, K f16 widened, raw f32 Q);
+  the ggml_flash_order arm drops the q16 F16-grid rounding entirely and calls
+  the twin; the non-NEON scalar fallback drops the Q rounding too.
+- tests/vt/test_ops_paged_attn_ggml_flash_order.cpp (UNLANDED, kept in the patch): the reference is now an
+  independent scalar transcription of the widened order (f32 lane precision so
+  it rounds like vfmaq_f32; chunk f32 result into double; n%64 tail branch
+  emulated); fixture QK width widened d=64 -> 96 = one full 64-chunk + a 32
+  tail block. With d=64 (chunk only) a tail-disable mutation stayed GREEN —
+  the widening is required for the mutation to be detected at all.
+- RED: with the arm still on the retired order and the reference on the
+  widened order, 13/16 assertions fail (3 of 4 cases).
+- GREEN: 16/16 after the rewiring (both seam tests, plus the lane wiring test
+  test_kolibri11_flash_order 3/3).
+- MUTATIONS: (a) tail branch disabled -> 13/16 RED; (b) x8 reduce pairing
+  swapped -> 13/16 RED. Restore GREEN both.
+
+## Gate
+
+See gate-widened-20261130.log (this file's companion run): 24-golden exact
+token gate, VT_KOLIBRI1_BATCH_GEMV=0 VT_KV_CACHE_F16=1
+VT_KOLIBRI11_U3_F32_LAYERS=50 VT_CPU_QUANT_REPACK_KQ=1, model under
+flock -w 7200 /tmp/bigmodel.lock with MemAvailable logged.
