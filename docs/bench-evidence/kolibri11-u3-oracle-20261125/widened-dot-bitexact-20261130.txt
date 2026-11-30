@@ -1,0 +1,69 @@
+Kolibri-1.1 U3 — the widened-dot bit-exactness adjudication (2026-11-30)
+
+WAVE QUESTION: which side was wrong — our decode attention inputs, or the dot
+route? Answer: the dot route (twice over), and the inputs are clean.
+
+1. DISPATCH SHAPE-INDEPENDENCE (source read, 5f4d22289):
+   ggml_compute_forward_flash_attn_ext_f16_one_chunk picks kq_vec_dot purely
+   from the K type traits (ggml/src/ggml-cpu/ops.cpp:8954); for F16 K that is
+   ggml_vec_dot_f16_f32 with vec_dot_type GGML_TYPE_F32 (ggml-cpu.c:225-230) —
+   no branch on key count. The widened order is the oracle's order at every
+   shape.
+
+2. DECODE CAPTURE (cb_eval_dump4, U3_DECODE_DUMPS=1,2, full 5-token raw
+   prompt): oracle q / padded K-cache view / padded V-cache view / F16 mask /
+   flash output at L0 for decode steps 1-2 (n_kv 6 and 7), plus our engine's
+   same-stage dumps via the extended VT_KOLIBRI11_U3_DUMP instrument (q3,
+   paged-cache rows via block_table, positions). kqv_out-0 is the POST-reshape
+   view; its src[0] IS the flash node.
+
+3. INPUT VERDICT (dec12cmp, mapping lin=(s*hkv+h)*dh+e):
+   q:    our q3 == oracle q to 2.9e-6 (the tap's %.9g print precision);
+   K/V:  our cache == oracle cache on the bf16-vs-f16 grid of the SAME f32
+         values (maxabs 0.0156 / 0.0015 — pure dtype grid, no real delta);
+   out:  our attention core within 1.7e-3 of the oracle kqv_out (bf16 core
+         grid). The decode-input-defect hypothesis is FALSIFIED.
+   emu(oracle inputs) vs oracle kqv_out: maxabs 6e-8 at n_kv=6 AND 7.
+
+4. THE REAL DEFECT: the widened twin was NOT bit-exact to the live library
+   (23/200 misses, 1-2 ulp). Pinned mechanism, verified against the pinned
+   libggml-cpu disassembly:
+   - ggml_vec_dot_f16_f32 (vec.cpp:432-455) widens 64-chunks of K to F32 and
+     calls ggml_vec_dot_f32 per chunk into a double sumf;
+   - the active NEON F32 block is STEP 16 / EPR 4 / ARR 4
+     (simd-mappings.h:358-360), NOT the STEP 32 / ARR 8 both earlier
+     transcriptions assumed;
+   - GCC vectorized the f32 leftovers loop with reassociation: 4-lane fmul,
+     sum+v0, v1+sum, v2+sum, sum+v3, remainder via FUSED fmadd.
+   The corrected twin (DotF16WidenF32GgmlNeon) is bit-exact to the LIVE pinned
+   library: 57000/57000 rows over d in {1,7,15,16,17,31,33,48,63,64,65,80,96,
+   128,129,192,200,256,513} (scratch bitexact3.cpp, -ffp-contract=off).
+
+5. RED/GREEN (seam gate test_ops_paged_attn_ggml_flash_order, fixture widened
+   d=96 -> 101 = 64-wide chunk + 37-wide tail with np 32, 4 grouped leftovers,
+   1 fused-fmadd remainder): baseline GREEN 16/16; mutations each RED —
+   grouped lane-order swap 13/16, unfused remainder 14/16, STEP 32 13/16;
+   restore byte-for-byte GREEN 16/16. (The d=96 fixture left the leftovers
+   path unexercised — a leftover-order mutation stayed green; the d=99 fixture
+   left the grouped path at zero — the d=16 lesson generalized.)
+   Siblings inert: test_ops_paged_attn, _dtype, _neon, dflash_paged_block_attn,
+   paged_attn_route all PASS unchanged.
+
+6. ENGINE: raw probe j=0/1/2 = 9224/46/14147 (the sentinel HOLDS with the
+   widened twin live; the 543 capital prompt-echo defect is gone).
+   24-gate: 5/24 default bf16 cache (1301/2685 retired -> 1301-class parity),
+   7/24 with VT_KV_CACHE_F16=1 (1253/2745) — the widened arm no longer
+   regresses, and the F16 cache arm adds two tags. The remaining gap is the
+   KNOWN blocker, not the dot: our bf16/f16 cache+residual vs the oracle's f32
+   residual stream (layer-table evidence 2026-11-29: 0.40% at L0 growing to
+   ~57% at L49). 24/24 needs the f32-residual chain (d938bd235 direction),
+   which failed earlier at the norm/MoE op-replacement wiring.
+
+Scratch on this host: /tmp/kolibri11-u3-oracle-tap/{cb_eval_dump4.cpp,run_dump4.sh,
+dec12cmp.cpp,selfcheck.py,bitexact.cpp,bitexact2.cpp,bitexact3.cpp,dbg200.cpp,
+dbginner.cpp,dbg5.cpp,u3dump/oracle-dec12.tsv,our-dec12.tsv,run_engine_dumpdec.sh,
+run_gate.sh,run_gate_f16.sh}; /tmp/kolibri11-u3-gate-widened2-20261130.log,
+/tmp/kolibri11-u3-gate-widened-f16-20261130.log.
+All model loads under flock -w 7200 /tmp/bigmodel.lock with MemAvailable
+pre-checks (189-223 GB observed). No tolerance tuning, no checker weakened,
+no push.
