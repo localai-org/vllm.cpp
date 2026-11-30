@@ -346,6 +346,122 @@ TEST_CASE("paged_attention batched varlen (prefill + decode) vs composed referen
 }
 
 // ===========================================================================
+// DEFAULT-BODY BYTE PIN (KERNEL-ATTN-PAGED F1): the DEFAULT paged-attention
+// path (`ggml_flash_order == false`, the value every existing caller gets)
+// must reproduce the pre-arm two-pass body BYTE-IDENTICALLY, memcmp over the
+// raw float bytes — no epsilon. The tolerance-based comparisons above test
+// other properties and cannot see a default flip: the ggml-flash-order arm
+// diverges from the two-pass body at ~2e-5 fp-noise scale, far inside their
+// 1e-4..1e-5 epsilon. Same technique as the arm suite's inertness pin
+// (tests/vt/test_ops_paged_attn_ggml_flash_order.cpp): a scalar transcription
+// of the default body from src/vt/cpu/cpu_paged_attn.cpp — sequential f32
+// dot, two-pass softmax (scores+max, then exp/denominator), normalized
+// weighted V sum — over the same ascending paged key walk.
+// ===========================================================================
+namespace {
+
+std::vector<float> TwoPassDefaultBytesRef(const std::vector<float>& q,
+                                          const std::vector<float>& kc,
+                                          const std::vector<float>& vc,
+                                          const std::vector<int32_t>& block_table,
+                                          int64_t max_blocks,
+                                          const std::vector<int32_t>& seq_lens,
+                                          const std::vector<int32_t>& qsl,
+                                          int64_t hq, int64_t hk, int64_t d,
+                                          int64_t block_size, float scale) {
+  const int64_t num_reqs = static_cast<int64_t>(seq_lens.size());
+  const int64_t num_tokens = qsl.back();
+  const int64_t qpk = hq / hk;
+  std::vector<float> out(static_cast<size_t>(num_tokens * hq * d), 0.0f);
+  for (int64_t r = 0; r < num_reqs; ++r) {
+    const int64_t q0 = qsl[static_cast<size_t>(r)];
+    const int64_t qlen =
+        qsl[static_cast<size_t>(r + 1)] - q0;
+    const int64_t context = seq_lens[static_cast<size_t>(r)] - qlen;
+    for (int64_t local = 0; local < qlen; ++local) {
+      const int64_t t = q0 + local;
+      const int64_t p = context + local;
+      for (int64_t h = 0; h < hq; ++h) {
+        const int64_t g = h / qpk;
+        const int64_t qoff = (t * hq + h) * d;
+        const int64_t jmax = p;  // causal
+        std::vector<float> probs(static_cast<size_t>(jmax + 1), 0.0f);
+        float m = -std::numeric_limits<float>::infinity();
+        for (int64_t j = 0; j <= jmax; ++j) {
+          const int64_t blk = block_table[static_cast<size_t>(r * max_blocks + j / block_size)];
+          const int64_t off = j % block_size;
+          const int64_t kbase = ((blk * block_size + off) * hk + g) * d;
+          float dot = 0.0f;
+          for (int64_t e = 0; e < d; ++e)
+            dot += q[static_cast<size_t>(qoff + e)] * kc[static_cast<size_t>(kbase + e)];
+          dot *= scale;
+          probs[static_cast<size_t>(j)] = dot;
+          if (dot > m) m = dot;
+        }
+        float denom = 0.0f;
+        for (int64_t j = 0; j <= jmax; ++j) {
+          const float e = std::exp(probs[static_cast<size_t>(j)] - m);
+          probs[static_cast<size_t>(j)] = e;
+          denom += e;
+        }
+        const float inv = 1.0f / denom;
+        for (int64_t e = 0; e < d; ++e) {
+          float acc = 0.0f;
+          for (int64_t j = 0; j <= jmax; ++j) {
+            const int64_t blk = block_table[static_cast<size_t>(r * max_blocks + j / block_size)];
+            const int64_t off = j % block_size;
+            const int64_t vbase = ((blk * block_size + off) * hk + g) * d;
+            const float pw = probs[static_cast<size_t>(j)] * inv;
+            acc += pw * vc[static_cast<size_t>(vbase + e)];
+          }
+          out[static_cast<size_t>(qoff + e)] = acc;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("paged_attention default body is byte-identical to the two-pass transcription") {
+  const int64_t Hq = 4, Hk = 2, D = 16, block_size = 4;
+  const float scale = std::pow(static_cast<float>(D), -0.5f);
+  // Same shape family as the arm suite's inertness fixture: two requests, one
+  // decode + a 3-token prefill over a 9-key context spanning 3 pages.
+  const int64_t num_tokens = 3;
+  std::vector<int32_t> qsl = {0, 1, 3};
+  std::vector<int32_t> seq_lens = {1, 9};
+  const int64_t num_blocks = 6, page = Hk * D, max_blocks = 3;
+  auto q = RandF32(static_cast<size_t>(num_tokens * Hq * D), 2024);
+  auto kc = RandF32(static_cast<size_t>(num_blocks * block_size * page), 137);
+  auto vc = RandF32(static_cast<size_t>(num_blocks * block_size * page), 179);
+  // req0 seq1 → 1 block; req1 seq9 → 3 blocks; non-identity, disjoint.
+  std::vector<int32_t> block_table = {3, 0, 0,
+                                      1, 4, 2};
+
+  std::vector<float> ref = TwoPassDefaultBytesRef(
+      q, kc, vc, block_table, max_blocks, seq_lens, qsl, Hq, Hk, D,
+      block_size, scale);
+
+  Queue qq = Q();
+  Tensor tq = F32(q, {num_tokens, Hq, D});
+  Tensor tkc = Contig(kc.data(), DType::kF32, Cpu(), {num_blocks, block_size, Hk, D});
+  Tensor tvc = Contig(vc.data(), DType::kF32, Cpu(), {num_blocks, block_size, Hk, D});
+  Tensor tbt = I32(block_table, {2, max_blocks});
+  Tensor tsl = I32(seq_lens, {2});
+  Tensor tqsl = I32(qsl, {3});
+  std::vector<float> got(ref.size(), 0.0f);
+  Tensor tp = F32(got, {num_tokens, Hq, D});
+  // DEFAULT selection: `ggml_flash_order` left at its field default.
+  PagedAttentionArgs args{scale, true};
+  vt::PagedAttention(qq, tp, tq, tkc, tvc, tbt, tsl, tqsl, args);
+
+  REQUIRE(got.size() == ref.size());
+  CHECK(std::memcmp(got.data(), ref.data(), got.size() * sizeof(float)) == 0);
+}
+
+// ===========================================================================
 // Causal masking: a decode query (context 2, seq_len 3) must ignore nothing up
 // to its own position, but a prefill query at position 0 must see only key 0
 // even when a huge future V sits at position 1.
