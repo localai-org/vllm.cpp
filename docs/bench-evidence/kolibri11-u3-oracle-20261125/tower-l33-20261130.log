@@ -1,0 +1,18 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_kolibri11_moe_tower.cpp:63:
+TEST CASE:  kolibri11_u3: hermetic MoE tower matches the oracle taps
+
+./tests/vllm/models/test_kolibri11_moe_tower.cpp:155: MESSAGE: router ids match the oracle set; no tie-adjudication case at this position
+
+===============================================================================
+./tests/vllm/models/test_kolibri11_moe_tower.cpp:247:
+TEST CASE:  kolibri11_u3: wo seam projects the L4 core onto the oracle tap
+
+./tests/vllm/models/test_kolibri11_moe_tower.cpp:249: MESSAGE: SKIP: no VT_U3_WO_REF
+
+===============================================================================
+[doctest] test cases:     2 |     2 passed | 0 failed | 0 skipped
+[doctest] assertions: 13811 | 13811 passed | 0 failed |
+[doctest] Status: SUCCESS!
