@@ -44,3 +44,25 @@ row/KERNEL-ATTN-PAGED-ggml-flash-order off main ee9c3de77).
 - PREFLIGHT: agent-preflight.sh --staged RC=0 (preflight-staged.log; first
   run failed role-undeclared — helper claimed under KERNEL-ATTN-PAGED, not a
   checker change). No push.
+- 2026-11-30 — F1 REPAIR (4a9383062). Review finding: the inertness guarantee
+  was only detected inside the arm suite; the sibling test_ops_paged_attn.cpp
+  compares at epsilon 1e-4..1e-5, an order above the ~2e-5 default-flip
+  divergence. Reproduced RED-first: flipping the field default
+  (include/vt/ops.h:2101) to true left the sibling GREEN (15/15 cases, 1838
+  assertions, rc=0 — /tmp/vtfo-mut1-sib.log) while the arm suite redded 4/4
+  (/tmp/vtfo-mut1-arm.log). Repair is additive: one focused pin in the
+  sibling suite, "paged_attention default body is byte-identical to the
+  two-pass transcription" (tests/vt/test_ops_paged_attn.cpp, TwoPassDefault-
+  BytesRef transcription of the default body, memcmp equality, multi-block
+  varlen GQA fixture, no epsilon touched). Under the flip the pin REDS
+  (memcmp -1, rc=1, 1839/1840) — /tmp/vtfo-mut1-sib2.log. Restore:
+  ops.h byte-clean (git diff empty), all six focused suites GREEN —
+  new arm suite, test_ops_paged_attn (16/16, 1840), _dtype, _neon,
+  test_ops_dflash_paged_block_attn, test_paged_attn_route
+  (/tmp/vtfo-green-*.log). Mutation 2 (neuter dispatch, `if (false && ...)`):
+  arm suite REDS 4/4 cases / 12 assertions as before
+  (/tmp/vtfo-mut2-arm.log); sibling green as expected (pin covers the
+  default path, not the dispatch); restored byte-clean. PREFLIGHT:
+  agent-preflight.sh --staged RC=0 (/tmp/vtfo-preflight-f1.log). Committed
+  4a938306271f20c7390003765426e94de6a993fe on row/KERNEL-ATTN-PAGED-ggml-
+  flash-order; no push.
