@@ -691,6 +691,33 @@ int64_t U3DbgLayer() {
   }();
   return l;
 }
+// The dump-layer SET for the decode adjudication dumps. VT_KOLIBRI11_U3_LAYERS
+// is a comma list; the default is exactly the historical set {0, U3DbgLayer()}
+// (={0,4}), so every existing dump run is unchanged. The L0-L2 decode
+// comparison against the oracle write-time flash taps runs with =0,1,2.
+bool U3DumpLayerOn(int64_t layer) {
+  static const std::vector<int64_t> layers = [] {
+    std::vector<int64_t> v;
+    const char* ev = std::getenv("VT_KOLIBRI11_U3_LAYERS");
+    if (ev != nullptr && ev[0] != '\0') {
+      const std::string s(ev);
+      size_t pos = 0;
+      while (pos < s.size()) {
+        size_t next = s.find(',', pos);
+        if (next == std::string::npos) next = s.size();
+        v.push_back(std::atoll(s.substr(pos, next - pos).c_str()));
+        pos = next + 1;
+      }
+    } else {
+      v.push_back(0);
+      v.push_back(U3DbgLayer());
+    }
+    return v;
+  }();
+  for (int64_t l : layers)
+    if (l == layer) return true;
+  return false;
+}
 void U3Tag(char* buf, size_t n, const char* base, int64_t layer) {
   std::snprintf(buf, n, "%s-%lld", base, static_cast<long long>(layer));
 }
@@ -701,7 +728,11 @@ void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
     return p != nullptr ? std::fopen(p, "a") : nullptr;
   }();
   if (f == nullptr || count <= 0) return;
-  for (int64_t i = 0; i < count && i < 4096; ++i) {
+  static const int64_t cap = [] {
+    const char* ev = std::getenv("VT_KOLIBRI11_U3_DUMP_CAP");
+    return ev != nullptr && ev[0] != '\0' ? std::atoll(ev) : int64_t{4096};
+  }();
+  for (int64_t i = 0; i < count && i < cap; ++i) {
     float v;
     if (t.dtype == DType::kF32) {
       v = static_cast<const float*>(t.data)[i];
@@ -718,6 +749,9 @@ void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
   std::fflush(f);
 }
 
+}  // namespace
+// vllm scope: this primitive is exported for the red-first arithmetic test
+// (test_kolibri11_addnorm_f32); the anonymous namespace resumes right after.
 // Mirrors the llama.cpp PR #32891 f32 graph: fused add-RMSNorm computed
 // with model-local f32 arithmetic and ggml's scale order. ggml normalizes
 // PER ROW (per token), so the reduction is over hidden_size, not t*hidden.
@@ -743,8 +777,15 @@ void Kolibri11AddRmsNormF32(const Tensor& x, const Tensor& gamma, Tensor& res,
           : vt::BF16ToF32(static_cast<const uint16_t*>(res.data)[base + i]);
       rv[static_cast<size_t>(i)] = add_to_res ? b + xv[static_cast<size_t>(i)] : xv[static_cast<size_t>(i)];
     }
+    // ggml accumulates the F32-ROUNDED square into the double sum
+    // (ops.cpp rms_norm_f32: `sum += (ggml_float)(x[i00] * x[i00])` — the
+    // product is an f32 multiply; the exact double product accumulates
+    // different 1-ULP ties, the 2026-12-01 L0-pos0 norm class).
     double ss = 0;
-    for (float v : rv) ss += static_cast<double>(v) * v;
+    for (float v : rv) {
+      const float sq = v * v;
+      ss += static_cast<double>(sq);
+    }
     const float scale = 1.0F / std::sqrt(static_cast<float>(ss / static_cast<double>(H)) + eps);
     for (int64_t i = 0; i < H; ++i) {
       const float y = rv[static_cast<size_t>(i)] * scale * gv[static_cast<size_t>(i)];
@@ -756,6 +797,7 @@ void Kolibri11AddRmsNormF32(const Tensor& x, const Tensor& gamma, Tensor& res,
   }
 }
 
+namespace {
 // Round a f32 K/V tensor to NVFP4-representable values in place on CPU.
 // Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
 void RoundKvNvfp4F32(const Tensor& t, int64_t n) {
@@ -828,7 +870,7 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
         q_route[static_cast<size_t>((i * n_route + h) * dh + e)] = f;
       }
   RoundNvfp4(q_route.data(), q_route.data(), t * n_route * dh);
-  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && layer == U3DbgLayer() &&
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer) &&
       g_u3_decode <= 10) {
     // Adjudication: the ROUNDED routing queries, so route_score can be
     // recomputed from our own inputs hermetically.
@@ -889,7 +931,7 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
       if (s < kSparseSink || s > pos_i - kSparseRecent)
         row_s[s] = -std::numeric_limits<float>::infinity();
     const auto idx = TopKIndices(row_s, n_kv, topk);
-    if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && layer == U3DbgLayer() &&
+    if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer) &&
         g_u3_decode <= 10) {
       std::FILE* tf = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
       if (tf != nullptr) {
@@ -905,7 +947,7 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
     std::vector<int64_t> selected(idx.begin(), idx.end());
     BuildSparseMaskRow(mask.data() + i * n_kv, n_kv, pos_i, selected);
   }
-  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && layer == U3DbgLayer() &&
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer) &&
       g_u3_decode <= 10) {
     std::FILE* df = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
     if (df != nullptr) {
@@ -936,7 +978,7 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     const char* ev = std::getenv("VT_KOLIBRI11_U3_ALL");
     return ev != nullptr && ev[0] != '0';
   }();
-  if (layer == 0 || layer == U3DbgLayer() || u3_all_layers) {
+  if (U3DumpLayerOn(layer) || u3_all_layers) {
     char an_tag[64];
     U3Tag(an_tag, sizeof(an_tag), "attn_norm", layer);
     U3Dump(an_tag, layer, dhn, dhn.shape[0] * dhn.shape[1]);
@@ -1087,7 +1129,7 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
       }
       dense_attn::WriteKvCache(d.q, kv, k3c.t(), v3c.t(), k_cache, v_cache,
                                si.slot_mapping.t());
-      if (layer == U3DbgLayer() && std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr) {
+      if (U3DumpLayerOn(layer) && std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr) {
         // Adjudication: the cache-write payload (t x hkv x dh) so the
         // attention read can be checked against the write.
         std::FILE* df = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
@@ -1107,7 +1149,7 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
           std::fclose(df);
         }
       }
-      if (layer == 0 && g_u3_decode >= 1 && g_u3_decode <= 3 &&
+      if (U3DumpLayerOn(layer) && g_u3_decode >= 1 && g_u3_decode <= 5 &&
           std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr) {
         // DECODE-INPUT ADJUDICATION (2026-11-30): the widened-dot engine
         // regression points at OUR decode-path attention inputs (>= 3 keys).
@@ -1139,12 +1181,14 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
             for (int64_t hh = 0; hh < hkv; ++hh)
               for (int64_t e = 0; e < dh; ++e) {
                 const int64_t lin = (s * hkv + hh) * dh + e;
-                std::fprintf(cf, "%lld\tkcache\tL0\t%lld\t%.9g\n",
+                std::fprintf(cf, "%lld\tkcache\tL%lld\t%lld\t%.9g\n",
                              static_cast<long long>(g_u3_decode),
+                             static_cast<long long>(layer),
                              static_cast<long long>(lin),
                              static_cast<double>(widen(kf16, kb2[kbase + hh * kcs2 + e])));
-                std::fprintf(cf, "%lld\tvcache\tL0\t%lld\t%.9g\n",
+                std::fprintf(cf, "%lld\tvcache\tL%lld\t%lld\t%.9g\n",
                              static_cast<long long>(g_u3_decode),
+                             static_cast<long long>(layer),
                              static_cast<long long>(lin),
                              static_cast<double>(widen(vf16, vb2[vbase + hh * vcs2 + e])));
               }
@@ -1154,8 +1198,9 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
         std::FILE* qf2 = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
         if (qf2 != nullptr) {
           for (int64_t i = 0; i < t; ++i)
-            std::fprintf(qf2, "%lld\tpositions\tL0\t%lld\t%d\n",
+            std::fprintf(qf2, "%lld\tpositions\tL%lld\t%lld\t%d\n",
                          static_cast<long long>(g_u3_decode),
+                         static_cast<long long>(layer),
                          static_cast<long long>(i),
                          positions.Ptr<int32_t>()[i]);
           const bool q3f32 = q3.dtype == DType::kF32;
@@ -1163,8 +1208,9 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
             const float qv = q3f32
                 ? static_cast<const float*>(q3.data)[i]
                 : vt::BF16ToF32(static_cast<const uint16_t*>(q3.data)[i]);
-            std::fprintf(qf2, "%lld\tq3\tL0\t%lld\t%.9g\n",
+            std::fprintf(qf2, "%lld\tq3\tL%lld\t%lld\t%.9g\n",
                          static_cast<long long>(g_u3_decode),
+                         static_cast<long long>(layer),
                          static_cast<long long>(i), static_cast<double>(qv));
           }
           std::fclose(qf2);
@@ -1243,14 +1289,14 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
         std::fclose(pf);
       }
     }
-    if (layer == 0 || layer == U3DbgLayer()) {
+    if (U3DumpLayerOn(layer)) {
       char ao_tag[64];
       U3Tag(ao_tag, sizeof(ao_tag), "attn_out_pre_norm_core", layer);
       U3Dump(ao_tag, layer, attn.t(), t * hq * dh);
     }
   }
 
-  if (layer == U3DbgLayer()) {
+  if (U3DumpLayerOn(layer)) {
     // U3 adjudication dump, pos 0 only, uncapped: the core output feeding
     // o_proj and the post-o_proj output, so the wo seam is comparable
     // against the oracle's kqv_out-<L> / attn_out-<L> taps.
@@ -1295,7 +1341,7 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
   // The U3 f32-residual arm asks for an f32 attention output (the oracle's
   // attn_out leg is f32); the bf16 arm keeps the model-dtype boundary.
   DBuf o = LinearBT(d, o_in, w.o_proj, t, attn_out_dt, "attn_o");  // [T, H]
-  if (layer == U3DbgLayer()) {
+  if (U3DumpLayerOn(layer)) {
     // Same ISSUE-LOCAL-01M8M0RE7GRR7ETYFX6J9X68NS guard as the kqv dump above.
     const char* oproj_env = std::getenv("VT_KOLIBRI11_U3_DUMP");
     std::FILE* df = oproj_env != nullptr ? std::fopen(oproj_env, "a") : nullptr;
@@ -1813,7 +1859,7 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
     for (int64_t j = 0; j < h; ++j) orow[j] += sr[j];
   }
 
-  if (layer == 2 || layer == U3DbgLayer()) {
+  if (layer == 2 || U3DumpLayerOn(layer)) {
     // NOTE: read AFTER the router dot — a tap read straight after CastF32
     // races the pool thread and has already produced one false finding here
     // (PROCESS 2026-11-26). The dot's host read is the sync point.
@@ -2307,7 +2353,30 @@ ForwardLogits ForwardKolibri1Forward(
        static_cast<float*>(logits.ptr()), n_out, vocab, h);
  } else {
    vt::MatmulBT(d.q, logits.t(), src, lm);
- }
+  }
+    }
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode >= 1 &&
+      g_u3_decode <= 8 && n_out >= 1) {
+    std::vector<float> lv(static_cast<size_t>(n_out) * vocab);
+    {
+      prof::Scope prof("u3_logits_dump");
+      logits.Download(d, lv.data());
+    }
+    {
+      std::FILE* lf = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
+      if (lf != nullptr) {
+        static const int64_t lcap = [] {
+          const char* ev = std::getenv("VT_KOLIBRI11_U3_DUMP_CAP");
+          return ev != nullptr && ev[0] != '\0' ? std::atoll(ev) : int64_t{4096};
+        }();
+        const float* row = lv.data() + static_cast<size_t>(n_out - 1) * vocab;
+        for (int64_t i = 0; i < vocab && i < lcap; ++i)
+          std::fprintf(lf, "%lld\tlogits\tL-1\t%lld\t%.9g\n",
+                       static_cast<long long>(g_u3_decode),
+                       static_cast<long long>(i), static_cast<double>(row[i]));
+        std::fclose(lf);
+      }
+    }
   }
 
   ForwardLogits fl;
