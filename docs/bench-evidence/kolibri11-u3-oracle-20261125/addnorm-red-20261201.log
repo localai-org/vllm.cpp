@@ -1,0 +1,14 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_kolibri11_addnorm_f32.cpp:112:
+TEST CASE:  add-norm f32 chain reproduces the ggml square-product rounding
+
+./tests/vllm/models/test_kolibri11_addnorm_f32.cpp:124: ERROR: CHECK( CountDiffBits(ref, got) == 0 ) is NOT correct!
+  values: CHECK( 1687 == 0 )
+  logged: production add-norm deviates from the pinned ggml arithmetic on the f32-rounded-square-sum row
+
+===============================================================================
+[doctest] test cases: 1 | 0 passed | 1 failed | 0 skipped
+[doctest] assertions: 3 | 2 passed | 1 failed |
+[doctest] Status: FAILURE!
