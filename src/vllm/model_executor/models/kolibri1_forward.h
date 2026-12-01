@@ -46,6 +46,13 @@ int64_t Kolibri1KvEntryForLayer(const MultiKvCacheIndex* multi_kv,
 // Default ON; VT_KOLIBRI11_U3_FLASH_ORDER=0 is the lane's A/B hatch (it
 // exists to measure the arm against its own inputs, never to ship it off).
 bool Kolibri1GgmlFlashOrderArm();
+// The U3 f32-chain fused add-RMS-norm primitive (kolibri1_forward.cpp), the
+// ggml rms_norm_f32 @ 5f4d22289 transcription (ops.cpp, GGML_RMS_NORM_FUSE_OP_MUL
+// path: f32-rounded square products into a double sum, (x*scale)*w order).
+// Exported for the red-first arithmetic test test_kolibri11_addnorm_f32.
+void Kolibri11AddRmsNormF32(const vt::Tensor& x, const vt::Tensor& gamma,
+                            vt::Tensor& res, vt::Tensor& out, float eps,
+                            bool add_to_res);
 // The PRODUCTION UNCACHED fp8-block dequant: the exact bytes the CPU
 // forward feeds to the GEMM when the dequant cache is disabled (the
 // `DequantFp8Block` body in kolibri1_forward.cpp). Exposed for the

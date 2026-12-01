@@ -1,0 +1,60 @@
+# L0-L2 DECODE ADJUDICATION VS THE TRUE (NON-PERTURBING) ORACLE ARITHMETIC
+Date: 2026-12-01. Lane: kolibri11-u3. Engine: db8f41898 + the uncommitted
+decode kqv dump instrumentation (U3DumpLayerOn / VT_KOLIBRI11_U3_LAYERS, the
+f32-rounded-square add-norm body, the last-row logits dump).
+
+## Capture side (oracle)
+
+- The earlier /tmp/u3-wtp write-time tap runs produced NO dump files: the tap
+  gated on `q->ne[2] == 1`, but the kolibri1.1 sparse decode flash node packs
+  GQA into the flash dims (q [dk=128, n_head_kv, n_route*n_tokens=48],
+  k/v [128, 256, n_head_kv], mask [n_kv=256, n_tokens], dst [128, 48, 1]), so
+  no decode-shaped call ever passed that gate. Diagnosed via per-call shape
+  logging through the ggml_compute_forward_flash_attn_ext dispatcher
+  (ops.cpp @ /tmp/llamacpp-kolibri11-tap, uncommitted).
+- The dispatcher IS the decode path (kv_rows sparse decode uses src[5] inside
+  the same flash node; every layer L0-L49 hits it, 32 threads per node).
+- First hook version also raced: the dispatcher is entered per compute
+  thread, so the step counter incremented 32x per node and L1/L2 never made it
+  under max_step. Fixed with an atomic one-dumper guard and a mask-content
+  signature as the decode-step key (the graph node pointers are reused across
+  decodes).
+- Final capture /tmp/u3-wtp/wtpfinal: flash_L{0,1,2}_step{1..5}.txt, tokens
+  [9224, 46, 14147, 456, 58] = GOLDEN (non-perturbing proof holds for this
+  hook form as well). step1..5 = the decodes producing those tokens.
+
+## Engine side
+
+- Raw probe (chain env VT_KV_CACHE_F16=1 VT_KOLIBRI11_U3_F32_LAYERS=50
+  VT_CPU_QUANT_REPACK_KQ=1 VT_KOLIBRI1_BATCH_GEMV=0, flash-order arm on),
+  VT_KOLIBRI11_U3_LAYERS=0,1,2 dump: 9224, 46, 543 — the j=2 defect stands
+  (probe-wtp-20261201.log).
+- Comparanda: oracle q3 / kcache / vcache / kqv_out vs our q3 / kcache /
+  vcache / kqv_pos0-<L> (elementwise, layouts aligned).
+
+## Verdict (per-op)
+
+| step (token) | L0 kqv | L1 kqv | L2 kqv | q3 max | kcache max | vcache max |
+|---|---|---|---|---|---|---|
+| dec1 (9224) | 0/6144 EXACT | 12 @ 4.8e-7 | 0/6144 EXACT | 2.4e-6 (print) | (layout) | 5.1e-1 (dec1 row mismatch) |
+| dec2 (46) | 3036 @ 8.9e-8 | 3177 @ 8.9e-6 | 6041 @ 1.2e-4 | 2.0e-6 (print) | 1.9e-6 | 0 EXACT |
+| dec3 (14147) | 3415 @ 8.9e-8 | 3400 @ 2.9e-6 | 5613 @ 5.6e-5 | 3.8e-6 (print) | 1.9e-6 | 0 EXACT |
+
+- Our decode attention CORE matches the TRUE server arithmetic at L0 dec1
+  bit-for-bit and stays within 8.9e-8 (f16-input-grid scale) after. There is
+  NO discrete arithmetic defect in the decode flash chain.
+- The divergence SEED is sub-tap-resolution input ULPs at L0 dec2 (q3 differs
+  by up to ~2-4e-6 at tap print precision; the K/V rows agree to the f16
+  grid), and it is amplified through the quantized o_proj/MoE GEMM stages:
+  L1 8.9e-6 -> L2 1.2e-4 (the known i8mm tie amplification ~200x per stage).
+- Logits (last-row dump, engine dec3): 543 = 13.3224306, 14147 = 13.2306175 —
+  gap 0.0918. The j=2 token flip is NOT an argmax tie: the ULP cascade
+  accumulates through 50 layers into a 0.09 logit gap.
+
+## Consequence
+
+Closing j=2 (and the gate) needs the sub-print ULP seed removed, not an
+attention-chain repair. The seed lives in the decode-2 L0 core inputs at
+<2e-6, under every tap the oracle exposes; the amplification path is the
+SHARED vt::MatmulBTQuant / repack tie behavior. Both are outside a
+model-local fix: recorded as NEEDS_DECISION naming the seam.
