@@ -5028,3 +5028,9 @@ target_include_directories(test_kolibri11_sparse_layers PRIVATE ${CMAKE_SOURCE_D
 # seam (default ON; VT_KOLIBRI11_U3_FLASH_ORDER=0 is the lane's A/B hatch).
 vllm_cpp_add_test(test_kolibri11_flash_order vllm/models/test_kolibri11_flash_order.cpp)
 target_include_directories(test_kolibri11_flash_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_rope_ggml vllm/models/test_kolibri11_rope_ggml.cpp)
+target_include_directories(test_kolibri11_rope_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_rope_ggml PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_kolibri11_headnorm_ggml vllm/models/test_kolibri11_headnorm_ggml.cpp)
+target_include_directories(test_kolibri11_headnorm_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)

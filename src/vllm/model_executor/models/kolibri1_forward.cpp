@@ -734,17 +734,27 @@ void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
   }();
   for (int64_t i = 0; i < count && i < cap; ++i) {
     float v;
+    char bits[16]; bits[0] = 0;
     if (t.dtype == DType::kF32) {
-      v = static_cast<const float*>(t.data)[i];
+      std::memcpy(&v, static_cast<const char*>(t.data) + i * 4, sizeof(v));
+      uint32_t u32;
+      std::memcpy(&u32, &v, sizeof(u32));
+      std::snprintf(bits, sizeof(bits), "%08x", u32);
     } else if (t.dtype == DType::kBF16) {
-      const uint32_t u = static_cast<uint32_t>(static_cast<const uint16_t*>(t.data)[i]) << 16;
+      const uint16_t raw = static_cast<const uint16_t*>(t.data)[i];
+      const uint32_t u = static_cast<uint32_t>(raw) << 16;
       std::memcpy(&v, &u, sizeof(v));
+      std::snprintf(bits, sizeof(bits), "%04x", raw);
+    } else if (t.dtype == DType::kF16) {
+      const uint16_t raw = static_cast<const uint16_t*>(t.data)[i];
+      v = vt::F16ToF32(raw);
+      std::snprintf(bits, sizeof(bits), "%04x", raw);
     } else {
       return;
     }
-    std::fprintf(f, "%lld\t%s\tL%lld\t%lld\t%.9g\n", static_cast<long long>(g_u3_decode), tag,
+    std::fprintf(f, "%lld\t%s\tL%lld\t%lld\t%.9g\t%s\n", static_cast<long long>(g_u3_decode), tag,
                  static_cast<long long>(layer), static_cast<long long>(i),
-                 static_cast<double>(v));
+                 static_cast<double>(v), bits);
   }
   std::fflush(f);
 }
@@ -797,8 +807,87 @@ void Kolibri11AddRmsNormF32(const Tensor& x, const Tensor& gamma, Tensor& res,
   }
 }
 
+// ggml-parity NEOX RoPE for the 1.1 f32 attention path. The shared vt rope
+// derives each pair's theta in double (`std::pow(base, -2i/rot)`, then cos in
+// double); the pinned oracle's rope builds the theta CACHE in f32 with a
+// sequential chain (`theta = pos; theta *= powf(base, -2/n_dims)` once per
+// pair, ops.cpp:6231-6242 @ 5f4d22289) and reads cosf/sinf of the f32 value; the rotation contracts to fmaf(-y,s,x*c) / fmaf(x,s,y*c).
+// The two disagree by 1-2 ULP on roped dims — the adjudicated dec2 seed
+// (2026-12-02 bitwise taps). Same pairing: (i, i+rot/2) per head, rotation
+// `x*c - y*s` / `x*s + y*c` in f32.
+void Kolibri11GgmlRopeNeoxF32(Tensor& q, Tensor& k, const Tensor& positions,
+                              double theta, int rot) {
+  const int64_t t = q.shape[0], hq = q.shape[1], hk = k.shape[1], d = q.shape[2];
+  const float theta_scale = std::pow(static_cast<float>(theta), -2.0F / static_cast<float>(rot));
+  const int half = rot / 2;
+  VT_CHECK(half <= 64 && q.dtype == DType::kF32 && k.dtype == DType::kF32,
+           "kolibri11 ggml rope: f32 [t,h,d] tensors with rot <= 128 required");
+  for (int64_t i = 0; i < t; ++i) {
+    const int64_t p = positions.Ptr<int32_t>()[i];
+    float cache_c[64], cache_s[64];
+    float th = static_cast<float>(p);
+    for (int e = 0; e < half; ++e) {
+      cache_c[e] = std::cos(th);
+      cache_s[e] = std::sin(th);
+      th *= theta_scale;
+    }
+    for (int64_t h = 0; h < hq; ++h) {
+      const int64_t off = (i * hq + h) * d;
+      auto* qp = static_cast<float*>(q.data);
+      for (int e = 0; e < half; ++e) {
+        const float x = qp[off + e], y = qp[off + e + half];
+        // the pinned gcc build contracts `x*c - y*s` to fmaf(-y, s, x*c)
+        // (adjudicated bitwise at the 2026-12-02 taps: dim0 = 3bcea7b4)
+        qp[off + e] = std::fma(-y, cache_s[e], x * cache_c[e]);
+        qp[off + e + half] = std::fma(x, cache_s[e], y * cache_c[e]);
+      }
+    }
+    for (int64_t h = 0; h < hk; ++h) {
+      const int64_t off = (i * hk + h) * d;
+      auto* kp = static_cast<float*>(k.data);
+      for (int e = 0; e < half; ++e) {
+        const float x = kp[off + e], y = kp[off + e + half];
+        kp[off + e] = std::fma(-y, cache_s[e], x * cache_c[e]);
+        kp[off + e + half] = std::fma(x, cache_s[e], y * cache_c[e]);
+      }
+    }
+  }
+}
+
+// ggml-parity per-head RMS norm for the 1.1 f32 qk-norm. The shared
+// vt::RmsNorm accumulates the variance sum in f32; ggml's rms_norm_f32
+// accumulates the f32-ROUNDED square into a double (ops.cpp @ 5f4d22289:
+// `sum += (ggml_float)(x[i00]*x[i00])`, scale = 1/sqrtf(mean+eps), order
+// (x*scale)*w) — a 1-ULP class difference on head rows, the same class the
+// add-norm fix removed (2026-12-01). The bitwise taps adjudicated a 1-ULP
+// engine-vs-oracle difference on q head 1 (2026-12-02).
+void Kolibri11HeadRmsNormGgmlF32(Tensor& q, const Tensor& gamma, float eps) {
+  const int64_t rows = q.rank >= 3 ? q.shape[0] * q.shape[1] : q.shape[0];
+  const int64_t h = q.shape[q.rank - 1];
+  VT_CHECK(q.dtype == DType::kF32 && h <= 256,
+           "kolibri11 head norm: f32 rows with h <= 256 required");
+  auto* qp = static_cast<float*>(q.data);
+  std::vector<float> wf(static_cast<size_t>(h));
+  for (int64_t i = 0; i < h; ++i)
+    wf[static_cast<size_t>(i)] = gamma.dtype == DType::kF32
+        ? static_cast<const float*>(gamma.data)[i]
+        : vt::BF16ToF32(static_cast<const uint16_t*>(gamma.data)[i]);
+  for (int64_t r = 0; r < rows; ++r) {
+    const int64_t off = r * h;
+    double ss = 0;
+    for (int64_t i = 0; i < h; ++i) {
+      const float sq = qp[off + i] * qp[off + i];
+      ss += static_cast<double>(sq);
+    }
+    const float mean = static_cast<float>(ss / static_cast<double>(h));
+    const float scale = 1.0F / std::sqrt(mean + eps);
+    for (int64_t i = 0; i < h; ++i) qp[off + i] = qp[off + i] * scale * wf[static_cast<size_t>(i)];
+  }
+}
+
 namespace {
 // Round a f32 K/V tensor to NVFP4-representable values in place on CPU.
+// Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
 // Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
 void RoundKvNvfp4F32(const Tensor& t, int64_t n) {
   auto* p = t.Ptr<float>();
@@ -1029,6 +1118,17 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     vt::MatmulBTBatch(d.q, jobs.data(), static_cast<int64_t>(jobs.size()));
   }
 
+  // BITWISE SEED TAP (U3 wave 2026-12-02): the q/k/v projection OUTPUTS, raw
+  // bits, so the dec2-input chain bisection can compare the projection stage
+  // bit-for-bit against the oracle write-time taps (Qcur-0/Kcur-0/Vcur-0).
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer)) {
+    U3Dump("q_proj_out", layer, q.t(), t * hq * dh);
+    if (!shares_kv) {
+      U3Dump("k_proj_out", layer, k.t(), t * hkv * dh);
+      U3Dump("v_proj_out", layer, v.t(), t * hkv * dh);
+    }
+  }
+
   // Per-head qk-norm BEFORE RoPE (:107-118): RMSNorm(head_dim) per head.
   // Reshape [T, H*Dh] -> [T*H, Dh] and run the shared RmsNorm with the
   // per-head gamma — every head shares one gamma vector.
@@ -1049,25 +1149,67 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
     Tensor qh = Reshape(q.t(), {t * hq, dh});
     Tensor qw = ResidentWeight(d, w.q_norm);
     prof::Scope prof("norms");
-    vt::RmsNorm(d.q, qn.t(), qh, qw, vt::RmsNormArgs{static_cast<float>(p.rms_norm_eps), false});
-    q3 = Reshape(qn.t(), {t, hq, dh});
-    if (!shares_kv) {
-      Tensor kh = Reshape(k.t(), {t * hkv, dh});
-      Tensor kw = ResidentWeight(d, w.k_norm);
-      vt::RmsNorm(d.q, kn.t(), kh, kw, vt::RmsNormArgs{static_cast<float>(p.rms_norm_eps), false});
-      k3 = Reshape(kn.t(), {t, hkv, dh});
+    if (f32_attn) {
+      // 1.1 f32 mirror: ggml-parity per-head reduction (see the primitive
+      // comment); vt::RmsNorm's f32 sum is a 1-ULP class off ggml's double
+      // sum of f32-rounded squares. q.t()/k.t() are f32 on this arm; the
+      // norm runs in place on the qn/kn buffers q3/k3 re-point at.
+      std::memcpy(qn.t().data, q.t().data,
+                  static_cast<size_t>(t * hq * dh) * sizeof(float));
+      Kolibri11HeadRmsNormGgmlF32(qn.t(), qw, static_cast<float>(p.rms_norm_eps));
+      q3 = Reshape(qn.t(), {t, hq, dh});
+      if (!shares_kv) {
+        Tensor kw = ResidentWeight(d, w.k_norm);
+        std::memcpy(kn.t().data, k.t().data,
+                    static_cast<size_t>(t * hkv * dh) * sizeof(float));
+        Kolibri11HeadRmsNormGgmlF32(kn.t(), kw, static_cast<float>(p.rms_norm_eps));
+        k3 = Reshape(kn.t(), {t, hkv, dh});
+      }
+    } else {
+      vt::RmsNorm(d.q, qn.t(), qh, qw, vt::RmsNormArgs{static_cast<float>(p.rms_norm_eps), false});
+      q3 = Reshape(qn.t(), {t, hq, dh});
+      if (!shares_kv) {
+        Tensor kh = Reshape(k.t(), {t * hkv, dh});
+        Tensor kw = ResidentWeight(d, w.k_norm);
+        vt::RmsNorm(d.q, kn.t(), kh, kw, vt::RmsNormArgs{static_cast<float>(p.rms_norm_eps), false});
+        k3 = Reshape(kn.t(), {t, hkv, dh});
+      }
     }
+  }
+
+  // BITWISE SEED TAP: post-qk-norm (pre-rope) q/k, raw bits.
+  // Dumped BEFORE the rope: rope writes q3/k3 in place into this same
+  // storage, so a later dump would read half-roped data (2026-12-02 alias
+  // lesson). Note the oracle-side write-time dump of the same stage is
+  // unreliable beyond the first head or two (its fused RMS_NORM+MUL node
+  // dump reads partially aliased memory there), so the norm-stage comparison
+  // anchors on head 0.
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer)) {
+    U3Dump("q_qknorm", layer, qn.t(), t * hq * dh);
+    if (!shares_kv) U3Dump("k_qknorm", layer, kn.t(), t * hkv * dh);
   }
 
   // RNoPE (:81-95): RoPE on the SLIDING layers only; full-attention layers
   // carry NO positional encoding. Full rotary: rotary_dim == head_dim.
   if (is_sliding) {
-    vt::RopeArgs ra{};
-    ra.base = static_cast<float>(p.rope_theta);
-    ra.rotary_dim = static_cast<int>(dh);
-    ra.is_neox_style = true;
     prof::Scope prof("attn_rope");
-    vt::RopeNeox(d.q, q3, k3, positions, ra);
+    if (f32_attn) {
+      // 1.1 f32 mirror: ggml-parity theta chain (see the primitive comment).
+      Kolibri11GgmlRopeNeoxF32(q3, k3, positions, p.rope_theta, static_cast<int>(dh));
+    } else {
+      vt::RopeArgs ra{};
+      ra.base = static_cast<float>(p.rope_theta);
+      ra.rotary_dim = static_cast<int>(dh);
+      ra.is_neox_style = true;
+      vt::RopeNeox(d.q, q3, k3, positions, ra);
+    }
+  }
+  // BITWISE SEED TAP: post-rope q/k (identical to q_qknorm/k_qknorm on a
+  // non-sliding layer — the dump proves which case L0 takes).
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer)) {
+    U3Dump("q_rope", layer, q3, t * hq * dh);
+    if (!shares_kv) U3Dump("k_rope", layer, k3, t * hkv * dh);
+    U3Dump("proj_in", layer, proj_in, t * p.hidden_size);
   }
 
   // KV cache write + paged attention. Sliding layers cap the window at 513
@@ -1137,15 +1279,31 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
         if (df != nullptr) {
           char kv_tag[64];
           U3Tag(kv_tag, sizeof(kv_tag), "kvwrite_v", layer);
+          U3Tag(kv_tag, sizeof(kv_tag), "kvwrite_k", layer);
           for (int64_t i = 0; i < kv_n; ++i) {
             const float kv_val = v3c.t().dtype == DType::kF16
                 ? vt::F16ToF32(static_cast<const uint16_t*>(v3c.ptr())[i])
                 : vt::BF16ToF32(static_cast<const uint16_t*>(v3c.ptr())[i]);
-            std::fprintf(df, "%lld\t%s\tL%lld\t%lld\t%.9g\n",
+            std::fprintf(df, "%lld\t%s\tL%lld\t%lld\t%.9g\t%04x\n",
                          static_cast<long long>(g_u3_decode), kv_tag,
                          static_cast<long long>(layer), (long long)i,
-                         (double)kv_val);
+                         (double)kv_val, static_cast<const uint16_t*>(v3c.ptr())[i]);
           }
+          U3Tag(kv_tag, sizeof(kv_tag), "kvwrite_k", layer);
+          for (int64_t i = 0; i < kv_n; ++i) {
+            const float kv_val = k3c.t().dtype == DType::kF16
+                ? vt::F16ToF32(static_cast<const uint16_t*>(k3c.ptr())[i])
+                : vt::BF16ToF32(static_cast<const uint16_t*>(k3c.ptr())[i]);
+            std::fprintf(df, "%lld\t%s\tL%lld\t%lld\t%.9g\t%04x\n",
+                         static_cast<long long>(g_u3_decode), kv_tag,
+                         static_cast<long long>(layer), (long long)i,
+                         (double)kv_val, static_cast<const uint16_t*>(k3c.ptr())[i]);
+          }
+          // Pre-cast f32 K/V (the round-to-cache-dtype INPUT), raw f32 bits.
+          U3Tag(kv_tag, sizeof(kv_tag), "kvpre_k", layer);
+          U3Dump(kv_tag, layer, k3, kv_n);
+          U3Tag(kv_tag, sizeof(kv_tag), "kvpre_v", layer);
+          U3Dump(kv_tag, layer, v3, kv_n);
           std::fclose(df);
         }
       }
@@ -1181,16 +1339,18 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
             for (int64_t hh = 0; hh < hkv; ++hh)
               for (int64_t e = 0; e < dh; ++e) {
                 const int64_t lin = (s * hkv + hh) * dh + e;
-                std::fprintf(cf, "%lld\tkcache\tL%lld\t%lld\t%.9g\n",
+                const uint16_t kraw = kb2[kbase + hh * kcs2 + e];
+                const uint16_t vraw = vb2[vbase + hh * vcs2 + e];
+                std::fprintf(cf, "%lld\tkcache\tL%lld\t%lld\t%.9g\t%04x\n",
                              static_cast<long long>(g_u3_decode),
                              static_cast<long long>(layer),
                              static_cast<long long>(lin),
-                             static_cast<double>(widen(kf16, kb2[kbase + hh * kcs2 + e])));
-                std::fprintf(cf, "%lld\tvcache\tL%lld\t%lld\t%.9g\n",
+                             static_cast<double>(widen(kf16, kraw)), kraw);
+                std::fprintf(cf, "%lld\tvcache\tL%lld\t%lld\t%.9g\t%04x\n",
                              static_cast<long long>(g_u3_decode),
                              static_cast<long long>(layer),
                              static_cast<long long>(lin),
-                             static_cast<double>(widen(vf16, vb2[vbase + hh * vcs2 + e])));
+                             static_cast<double>(widen(vf16, vraw)), vraw);
               }
           }
           std::fclose(cf);
@@ -1205,13 +1365,22 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
                          positions.Ptr<int32_t>()[i]);
           const bool q3f32 = q3.dtype == DType::kF32;
           for (int64_t i = 0; i < t * hq * dh; ++i) {
-            const float qv = q3f32
-                ? static_cast<const float*>(q3.data)[i]
-                : vt::BF16ToF32(static_cast<const uint16_t*>(q3.data)[i]);
-            std::fprintf(qf2, "%lld\tq3\tL%lld\t%lld\t%.9g\n",
+            float qv;
+            char qbits[16];
+            if (q3f32) {
+              std::memcpy(&qv, static_cast<const char*>(q3.data) + i * 4, sizeof(qv));
+              uint32_t qbits32;
+              std::memcpy(&qbits32, &qv, sizeof(qbits32));
+              std::snprintf(qbits, sizeof(qbits), "%08x", qbits32);
+            } else {
+              const uint16_t raw = static_cast<const uint16_t*>(q3.data)[i];
+              qv = vt::BF16ToF32(raw);
+              std::snprintf(qbits, sizeof(qbits), "%04x", raw);
+            }
+            std::fprintf(qf2, "%lld\tq3\tL%lld\t%lld\t%.9g\t%s\n",
                          static_cast<long long>(g_u3_decode),
                          static_cast<long long>(layer),
-                         static_cast<long long>(i), static_cast<double>(qv));
+                         static_cast<long long>(i), static_cast<double>(qv), qbits);
           }
           std::fclose(qf2);
         }
