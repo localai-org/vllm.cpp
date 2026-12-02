@@ -3627,12 +3627,69 @@ namespace {
 int g_chunk_forward_calls = 0;
 std::vector<int32_t> g_chunk_forward_token_counts;
 
+// ENG-CHUNKED-PREFILL (ISSUE-LOCAL-01M8TBA3XW1Y284PBJTYV8PWXS): what each
+// forward SAW. The counting fixture above proves the split; this record proves
+// the state hand-off: a second sequential request's per-chunk forward inputs
+// must reassemble to exactly what the unchunked path produces for the same
+// request (state slots, cache metadata, slot mappings).
+struct ChunkFwdRecord {
+  std::vector<int32_t> token_ids;
+  std::vector<int32_t> positions;
+  std::vector<int32_t> logits_indices;
+  int num_reqs = 0;
+  int64_t gdn_state_slots = 0;
+  // CommonAttentionMetadata.
+  std::vector<int32_t> query_start_loc;
+  std::vector<int32_t> seq_lens;
+  std::vector<int32_t> num_computed_tokens_cpu;
+  std::vector<int64_t> slot_mapping;
+  int num_actual_tokens = 0;
+  int max_query_len = 0;
+  std::vector<int32_t> block_table;
+  int block_table_num_cols = 0;
+  // GDNAttentionMetadata (the recurrent state hand-off).
+  int gdn_num_prefill_tokens = 0;
+  std::vector<int32_t> gdn_state_indices;
+  std::vector<uint8_t> gdn_prefill_has_initial_state;
+};
+std::vector<ChunkFwdRecord> g_chunk_records;
+
+ChunkFwdRecord RecordChunkForward(const vllm::ModelForwardInput& input) {
+  ChunkFwdRecord r;
+  r.token_ids = input.token_ids;
+  r.positions.reserve(input.positions.size());
+  for (const int64_t p : input.positions) {
+    r.positions.push_back(static_cast<int32_t>(p));
+  }
+  r.logits_indices = input.logits_indices;
+  r.num_reqs = input.num_reqs;
+  r.gdn_state_slots = input.gdn_state_slots;
+  r.query_start_loc = input.attn_meta.query_start_loc_cpu;
+  r.seq_lens = input.attn_meta.seq_lens_cpu;
+  r.num_computed_tokens_cpu = input.attn_meta.num_computed_tokens_cpu;
+  r.slot_mapping = input.attn_meta.slot_mapping;
+  r.num_actual_tokens = input.attn_meta.num_actual_tokens;
+  r.max_query_len = input.attn_meta.max_query_len;
+  r.block_table = input.attn_meta.block_table_tensor;
+  r.block_table_num_cols = input.attn_meta.block_table_num_cols;
+  r.gdn_num_prefill_tokens = input.gdn_meta.num_prefill_tokens;
+  if (input.gdn_meta.non_spec_state_indices_tensor.has_value()) {
+    r.gdn_state_indices = *input.gdn_meta.non_spec_state_indices_tensor;
+  }
+  if (input.gdn_meta.prefill_has_initial_state.has_value()) {
+    r.gdn_prefill_has_initial_state =
+        *input.gdn_meta.prefill_has_initial_state;
+  }
+  return r;
+}
+
 vllm::ForwardLogits ChunkCountingForward(vllm::LoadedModel& model,
                                          const vllm::ModelForwardInput& input) {
   (void)model;
   ++g_chunk_forward_calls;
   g_chunk_forward_token_counts.push_back(
       static_cast<int32_t>(input.token_ids.size()));
+  g_chunk_records.push_back(RecordChunkForward(input));
   return {};
 }
 
@@ -3697,4 +3754,171 @@ TEST_CASE("ENG-CHUNKED-PREFILL: execute_model runs ONE forward PER CHUNK") {
     CHECK(g_chunk_forward_token_counts[0] == 6);
     CHECK(g_chunk_forward_token_counts[1] == 4);
   }
+}
+
+// ─── ENG-CHUNKED-PREFILL (ISSUE-LOCAL-01M8TBA3XW1Y284PBJTYV8PWXS) ────────────
+// Consumer defect: with chunking enabled, SEQUENTIAL requests corrupt model
+// state — a request whose chunked standalone run is exact flips when it follows
+// another chunked request in the same engine process. The chunk loop's
+// per-request state hand-off (state slots, cache metadata, slot mappings) must
+// be exactly what the unchunked single-forward path produces for the SAME
+// request. This fixture drives two prefill requests back-to-back through ONE
+// chunked runner (request A's chunks, then request B's) and asserts request
+// B's per-chunk forward inputs reassemble to the unchunked path's single
+// forward input for B.
+TEST_CASE("ENG-CHUNKED-PREFILL: second sequential request's chunk inputs "
+          "reassemble to the unchunked path") {
+  vllm::ModelFactory factory;
+  factory.prepare = &ChunkCountingPrepare;
+  factory.forward = &ChunkCountingForward;
+  constexpr std::string_view kCountingArch = "ChunkCountProbeModel";
+  const vllm::ModelRegistration reg{kCountingArch, &factory, vllm::ModelInfo{}};
+
+  const HfConfig c = MakeConfig();
+  const auto MakeReq = [](const std::string& id, std::vector<int> fa_blocks,
+                          int gdn_block) {
+    return MakeNewReq(id, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, {},
+                      /*num_computed=*/0, std::move(fa_blocks), gdn_block,
+                      Greedy());
+  };
+  // A NEW request admitted in the SAME step that retires the previous one —
+  // the sequential-request battery shape (request N's chunks, then N+1's).
+  const auto MakeSequentialStep = [](NewRequestData next) {
+    SchedulerOutput so;
+    so.finished_req_ids = {"A"};
+    so.scheduled_cached_reqs = CachedRequestData::make_empty();
+    so.scheduled_new_reqs = {std::move(next)};
+    so.num_scheduled_tokens = {{"B", 10}};
+    so.total_num_scheduled_tokens = 10;
+    return so;
+  };
+
+  const auto Run = [&](bool chunked) {
+    ChunkCountingModel model(reg);
+    GPUModelRunner runner(c, model, MakeKvConfig(c), Q(),
+                          /*max_num_reqs=*/8, kMaxModelLen, 64);
+    if (chunked) runner.set_prefill_ubatch(16);
+    g_chunk_records.clear();
+    // Request A: fresh 10-token prefill, chunked (6, 4) or whole (10).
+    CHECK_FALSE(
+        runner.execute_model(NewStep({MakeReq("A", {2, 3}, 1)}, {{"A", 10}}))
+            .has_value());
+    // Request B, admitted as A retires: ANOTHER 10-token prefill on the SAME
+    // engine. Its forward inputs are the seam's state hand-off under test.
+    CHECK_FALSE(runner
+                    .execute_model(MakeSequentialStep(
+                        MakeReq("B", {4, 5}, /*gdn_block=*/2)))
+                    .has_value());
+    // B's FIRST DECODE on the same engine — the sequential battery's step right
+    // after a chunked (or whole) prefill. Its forward input must read the cache
+    // the prefill wrote through the SAME metadata either path produces.
+    CHECK_FALSE(runner.execute_model(DecodeStep("B", /*num_computed=*/10,
+                                                /*num_output=*/0))
+                    .has_value());
+    return g_chunk_records;
+  };
+
+  const std::vector<ChunkFwdRecord> chunked = Run(/*chunked=*/true);
+  const std::vector<ChunkFwdRecord> whole = Run(/*chunked=*/false);
+
+  // Both runs: A's prefill, B's prefill, B's first decode. The chunked run
+  // splits each prefill (6, 4); the whole run is one forward per step.
+  REQUIRE(chunked.size() == 5);
+  REQUIRE(whole.size() == 3);
+
+  // THE DECODE AFTER THE CHUNKED PREFILL must carry exactly the metadata the
+  // decode after the whole-step prefill carries: same slot (the recurrent
+  // state B's prefill wrote), same block table, same seq_lens/slot mapping —
+  // the consumer's cross-request corruption would show here first.
+  {
+    const ChunkFwdRecord& bd = chunked[4];
+    const ChunkFwdRecord& bwd = whole[2];
+    CHECK(bd.token_ids == bwd.token_ids);
+    CHECK(bd.positions == bwd.positions);
+    CHECK(bd.num_reqs == bwd.num_reqs);
+    CHECK(bd.seq_lens == bwd.seq_lens);
+    CHECK(bd.num_computed_tokens_cpu == bwd.num_computed_tokens_cpu);
+    CHECK(bd.query_start_loc == bwd.query_start_loc);
+    CHECK(bd.slot_mapping == bwd.slot_mapping);
+    CHECK(bd.block_table == bwd.block_table);
+    CHECK(bd.block_table_num_cols == bwd.block_table_num_cols);
+    CHECK(bd.gdn_state_indices == bwd.gdn_state_indices);
+    CHECK(bd.gdn_state_slots == bwd.gdn_state_slots);
+    CHECK(bd.logits_indices == bwd.logits_indices);
+  }
+
+  const ChunkFwdRecord& b0 = chunked[2];  // B's first chunk
+  const ChunkFwdRecord& b1 = chunked[3];  // B's second chunk (continuation)
+  const ChunkFwdRecord& bw = whole[1];    // B's unchunked forward
+
+  // Row shape: one request per chunk forward, chunks (6, 4).
+  CHECK(b0.num_reqs == 1);
+  CHECK(b1.num_reqs == 1);
+  CHECK(b0.token_ids.size() == 6);
+  CHECK(b1.token_ids.size() == 4);
+  CHECK(b0.num_actual_tokens == 6);
+  CHECK(b1.num_actual_tokens == 4);
+  CHECK(b0.max_query_len == 6);
+  CHECK(b1.max_query_len == 4);
+
+  // THE TOKEN STREAM reassembles exactly: same tokens, same positions, in
+  // order, and only the FINAL chunk owes the sampler its lm_head row.
+  CHECK(b0.token_ids == std::vector<int32_t>(bw.token_ids.begin(),
+                                             bw.token_ids.begin() + 6));
+  CHECK(b1.token_ids == std::vector<int32_t>(bw.token_ids.begin() + 6,
+                                             bw.token_ids.end()));
+  CHECK(b0.positions == std::vector<int32_t>(bw.positions.begin(),
+                                             bw.positions.begin() + 6));
+  CHECK(b1.positions == std::vector<int32_t>(bw.positions.begin() + 6,
+                                             bw.positions.end()));
+  CHECK(b0.logits_indices.empty());
+  REQUIRE(b1.logits_indices.size() == 1);
+  CHECK(b1.logits_indices[0] == 3);
+
+  // CACHE METADATA: the continuation marker (num_computed) is the chunk's own
+  // context; seq_lens is context THROUGH the chunk's last token.
+  REQUIRE(b0.num_computed_tokens_cpu.size() == 1);
+  REQUIRE(b1.num_computed_tokens_cpu.size() == 1);
+  CHECK(b0.num_computed_tokens_cpu[0] == 0);
+  CHECK(b1.num_computed_tokens_cpu[0] == 6);
+  REQUIRE(b0.seq_lens.size() == 1);
+  REQUIRE(b1.seq_lens.size() == 1);
+  CHECK(b0.seq_lens[0] == 6);
+  CHECK(b1.seq_lens[0] == 10);
+  CHECK(b0.query_start_loc == std::vector<int32_t>{0, 6});
+  CHECK(b1.query_start_loc == std::vector<int32_t>{0, 4});
+
+  // SLOT MAPPINGS: the chunked path must address the SAME physical KV rows the
+  // whole-step path writes — the per-chunk slices concatenate to the whole
+  // step's mapping, and the request-level block table rides through unchanged.
+  std::vector<int64_t> concat_slots = b0.slot_mapping;
+  concat_slots.insert(concat_slots.end(), b1.slot_mapping.begin(),
+                      b1.slot_mapping.end());
+  CHECK(concat_slots == bw.slot_mapping);
+  CHECK(b0.block_table == bw.block_table);
+  CHECK(b1.block_table == bw.block_table);
+  CHECK(b0.block_table_num_cols == bw.block_table_num_cols);
+  CHECK(b1.block_table_num_cols == bw.block_table_num_cols);
+
+  // RECURRENT STATE HAND-OFF: both chunks address the SAME state slot (the one
+  // the whole-step path used for B), the slot count matches, and the
+  // continuation carries chunk 0's written state in (has_initial_state 1) while
+  // the fresh request's first chunk starts from zero state (mask 0) — exactly
+  // what the unchunked path's mask says for B.
+  REQUIRE(b0.gdn_state_indices.size() == 1);
+  REQUIRE(b1.gdn_state_indices.size() == 1);
+  REQUIRE(bw.gdn_state_indices.size() == 1);
+  CHECK(b0.gdn_state_indices[0] == bw.gdn_state_indices[0]);
+  CHECK(b1.gdn_state_indices[0] == bw.gdn_state_indices[0]);
+  CHECK(b0.gdn_state_indices[0] >= 0);
+  CHECK(b0.gdn_state_slots == bw.gdn_state_slots);
+  REQUIRE(b0.gdn_prefill_has_initial_state.size() == 1);
+  REQUIRE(b1.gdn_prefill_has_initial_state.size() == 1);
+  REQUIRE(bw.gdn_prefill_has_initial_state.size() == 1);
+  CHECK(b0.gdn_prefill_has_initial_state[0] == 0);
+  CHECK(b1.gdn_prefill_has_initial_state[0] == 1);
+  CHECK(bw.gdn_prefill_has_initial_state[0] == 0);
+  CHECK(b0.gdn_num_prefill_tokens == 6);
+  CHECK(b1.gdn_num_prefill_tokens == 4);
+  CHECK(bw.gdn_num_prefill_tokens == 10);
 }

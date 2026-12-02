@@ -159,6 +159,27 @@ Red-first, smallest failing test first:
   (bit-for-bit on a synthetic model). RED before the hand-off exists.
 - T4: default inertness: knob unset → exactly one forward call per step,
   unchanged from today. Guards R3.
+- T5 (2026-12-02, the ISSUE-LOCAL-01M8TBA3XW1Y284PBJTYV8PWXS escalation): the
+  sequential-request hand-off fixture. TWO 10-token prefills back-to-back on
+  ONE chunked runner — request B admitted in the same step that retires A —
+  plus B's first decode; every forward's input recorded (token/position rows,
+  chunk cams, slot mappings, GDN state slots and has_initial_state masks) and
+  request B's chunked inputs asserted to reassemble to the unchunked path's
+  single-forward inputs exactly. HONEST OUTCOME: the fixture is GREEN before
+  any repair — the seam's per-request hand-off could NOT reproduce the
+  consumer's cross-request corruption on the topologies the runner-level
+  fixture can express. The chunk loop derives every per-request artifact the
+  whole-step path derives per step (fresh GDN builder per request, per-group
+  slot mapping sliced from the step's own prepared inputs, request-level
+  multi-cache channels by shared pointer by construction). The F1 reachability
+  mutation (chunk call site neutered) still reds the fixture and the T2
+  forward-count test. The consumer battery delta (6/24 chunked vs 7/24
+  unchunked, one prompt flipping) therefore does not localize to this seam's
+  orchestration; it sits inside the ULP tie-cascade churn band the consuming
+  lane already adjudicated (5/24, 6/24 and 7/24 all observed across its own
+  builds without this seam). Escalated: localizing further needs the
+  kolibri-1.1 model-local path or the shared quantized-GEMM tie seam, both out
+  of this row's scope.
 
 ## Gates
 
