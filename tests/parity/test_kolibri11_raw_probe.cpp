@@ -26,6 +26,9 @@ TEST_CASE("kolibri11_u3 raw probe") {
   ep.device = vllm::Device::kCPU;
   ep.max_model_len = 1024;
   ep.max_num_seqs = 1;
+  // VT_PROBE_UBATCH: engage the ENG-CHUNKED-PREFILL seam (0 = inert default).
+  // The oracle capture ran llama-server defaults (-b 2048 -ub 512).
+  ep.prefill_ubatch = std::getenv("VT_PROBE_UBATCH") ? std::atoi(std::getenv("VT_PROBE_UBATCH")) : 0;
   ep.kv_cache_memory_bytes = 16LL * 1024 * 1024 * 1024;
   auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
   vllm::SamplingParams sp;
