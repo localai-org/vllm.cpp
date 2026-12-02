@@ -1,0 +1,27 @@
+leg                                                        golden j*    chunked      ub0-a      ub0-b  matches
+raw:The capital of France is                                       - j=2        EXACT      EXACT       ub0-a, ub0-b
+raw:Write a Python function that reverses a string.                - j=17       j=74       j=74        NONE
+raw:Explain why the sky is blue in two sentences.                  - j=44       j=0        j=0         NONE
+raw:List three prime numbers greater than 100.                     - j=2        j=2        j=2         NONE
+raw:Translate 'good morning' into French, Spanish, and German.         - EXACT      j=0        j=0         chunked
+raw:def fibonacci(n):                                              - j=27       j=27       j=27        NONE
+raw_ignore_eos:The capital of France is                            - j=2        EXACT      EXACT       ub0-a, ub0-b
+raw_ignore_eos:Write a Python function that reverses a string.         - j=17       j=74       j=74        NONE
+raw_ignore_eos:Explain why the sky is blue in two sentences.         - j=44       j=0        j=0         NONE
+raw_ignore_eos:List three prime numbers greater than 100.          - j=2        j=2        j=2         NONE
+raw_ignore_eos:Translate 'good morning' into French, Spanish, and German.         - EXACT      j=0        j=0         chunked
+raw_ignore_eos:def fibonacci(n):                                   - j=27       j=27       j=27        NONE
+chat:The capital of France is                                      - EXACT      EXACT      EXACT       chunked, ub0-a, ub0-b
+chat:Write a Python function that reverses a string.               - j=20       EXACT      EXACT       ub0-a, ub0-b
+chat:Explain why the sky is blue in two sentences.                 - EXACT      EXACT      EXACT       chunked, ub0-a, ub0-b
+chat:List three prime numbers greater than 100.                    - EXACT      EXACT      EXACT       chunked, ub0-a, ub0-b
+chat:Translate 'good morning' into French, Spanish, and German.         - EXACT      EXACT      EXACT       chunked, ub0-a, ub0-b
+chat:def fibonacci(n):                                             - j=40       j=41       j=41        NONE
+chat_ignore_eos:The capital of France is                           - j=24       j=24       j=24        NONE
+chat_ignore_eos:Write a Python function that reverses a string.         - j=20       j=108      j=108       NONE
+chat_ignore_eos:Explain why the sky is blue in two sentences.         - j=59       j=59       j=59        NONE
+chat_ignore_eos:List three prime numbers greater than 100.         - j=52       j=52       j=52        NONE
+chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.         - j=58       j=58       j=58        NONE
+chat_ignore_eos:def fibonacci(n):                                  - j=40       j=41       j=41        NONE
+
+exact counts: chunked=6/24, ub0-a=7/24, ub0-b=7/24
