@@ -167,7 +167,10 @@ void GemvRowQ8_0(float* s_row, const BlockQ8_0x4* wgroups,
       ret1 = vdotq_s32(ret1, b_high.val[3], a3);
 
       int32x4_t ret = vpaddq_s32(ret0, ret1);
-      acc = vmlaq_f32(acc, vcvtq_f32_s32(ret),
+      // ggml-cpu/arch/arm/repack.cpp gemv uses the FUSED vfmaq_f32 (the scale
+      // product is NOT rounded before the add). The non-fused vmlaq rounds
+      // the multiply, which is ULP dust against the oracle's gemv tier.
+      acc = vfmaq_f32(acc, vcvtq_f32_s32(ret),
                       vmulq_f32(vcvt_f32_f16(ad), vcvt_f32_f16(bd)));
       a_ptr++;
       b_ptr++;
@@ -1052,6 +1055,36 @@ void KQuantRepackMatmul(Tensor& out, const Tensor& a, const Tensor& b) {
 
 }  // namespace
 
+// ggml's RUNTIME activation quantizer on this host family is the NEON one
+// (ggml-cpu/arch/arm/quants.c:43 quantize_row_q8_0, and repack.cpp:201
+// ggml_quantize_mat_q8_0_4x8, whose per-row blocks use the same arithmetic):
+// both convert with vcvtnq_s32_f32, whose ties go to EVEN. The scalar
+// reference (quantize_row_q8_0_ref, roundf) ties away from zero, and the two
+// disagree on exact .5 products — inkling2's oracle capture hits one such
+// tie, which corrupts a whole gemm row. The magic-number trick rounds in the
+// FPU's current rounding mode (nearest-even), matching vcvtnq bit-for-bit
+// for |v| <= 127 (ggml-cpu/ggml-cpu.c nearest_int shape).
+void QuantizeRowQ8_0Runtime(const float* x, BlockQ8_0* y, int64_t k) {
+  const int64_t nb = k / kQK8_0;
+  for (int64_t i = 0; i < nb; i++) {
+    float amax = 0.0f;
+    for (int j = 0; j < kQK8_0; j++) {
+      const float av = std::fabs(x[i * kQK8_0 + j]);
+      amax = amax > av ? amax : av;
+    }
+    const float d = amax / ((1 << 7) - 1);
+    const float id = d ? 1.0f / d : 0.0f;
+    const uint16_t dh = F32ToF16(d);
+    std::memcpy(&y[i].d, &dh, sizeof(dh));
+    for (int j = 0; j < kQK8_0; ++j) {
+      const float v = x[i * kQK8_0 + j] * id + 12582912.0f;
+      int q = 0;
+      std::memcpy(&q, &v, sizeof(int));
+      y[i].qs[j] = static_cast<int8_t>((q & 0x007fffff) - 0x00400000);
+    }
+  }
+}
+
 bool QuantRepackActive() {
   static const bool v = [] {
     const char* e = std::getenv("VT_CPU_QUANT_REPACK");
@@ -1086,7 +1119,11 @@ void QuantRepackMatmul(Tensor& out, const Tensor& a, const Tensor& b) {
   VT_CHECK(n % kQ8_0xNrowsInterleaved == 0 && k % kQK8_0 == 0,
            "quant_repack_matmul: N%4 and K%32 required (repack eligibility)");
 
-  const FromFloatFn from_float = QuantTraits(DType::kQ8_0).from_float;
+  // Activation quantization must be ggml's RUNTIME tier (nearest-even ties,
+  // QuantizeRowQ8_0Runtime above), not the scalar reference the QuantTraits
+  // table carries: the i8mm gemm consumes ggml_quantize_mat_q8_0_4x8-shaped
+  // rows and the gemv consumes quantize_row_q8_0-shaped rows, and both round
+  // ties to even on this host family.
   const BlockQ8_0x4* wgroups = reinterpret_cast<const BlockQ8_0x4*>(b.data);
 
   // Output: write f32 directly when possible, else into an f32 scratch that is
@@ -1118,7 +1155,7 @@ void QuantRepackMatmul(Tensor& out, const Tensor& a, const Tensor& b) {
       for (int r = 0; r < kQ8_0xNrowsInterleaved; ++r) {
         const int64_t i = g * kQ8_0xNrowsInterleaved + r;
         for (int64_t p = 0; p < k; ++p) row[p] = LoadActF32(a, i * a_rs + p);
-        from_float(row.data(), tmp.data() + r * nblocks, k);
+        QuantizeRowQ8_0Runtime(row.data(), tmp.data() + r * nblocks, k);
       }
       InterleaveQ8_0Rows4(tmp.data() + 0 * nblocks, tmp.data() + 1 * nblocks,
                           tmp.data() + 2 * nblocks, tmp.data() + 3 * nblocks,
@@ -1139,7 +1176,7 @@ void QuantRepackMatmul(Tensor& out, const Tensor& a, const Tensor& b) {
       std::vector<BlockQ8_0> arow(static_cast<size_t>(nblocks));
       std::vector<float> row(static_cast<size_t>(k));
       for (int64_t p = 0; p < k; ++p) row[p] = LoadActF32(a, i * a_rs + p);
-      from_float(row.data(), arow.data(), k);
+      QuantizeRowQ8_0Runtime(row.data(), arow.data(), k);
       float* s_row = s + i * bs;
       ParallelForRows(CurrentThreadpool(), ncol_groups,
                       [&](int64_t xg0, int64_t xg1) {

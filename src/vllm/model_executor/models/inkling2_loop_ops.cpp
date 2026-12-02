@@ -3,6 +3,8 @@
 #include "vllm/model_executor/models/inkling2_loop_ops.h"
 #include "vllm/model_executor/models/inkling2_ggml_dots.h"
 #include "vt/quant.h"
+#include "vt/device.h"
+#include "vt/tensor.h"
 
 #include <algorithm>
 #include <atomic>
@@ -11,6 +13,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <functional>
 #include <limits>
 #include <mutex>
@@ -174,6 +177,54 @@ void Inkling2MatVecMmla(float* out, const Inkling2LoopTensor& w, const float* x)
     fn(static_cast<int>(cols), s, 16, wpair.data(), row_bytes, qx.data(),
        row_bytes, 2);
     out[j] = s[0];
+  }
+}
+
+void Inkling2BatchedProj(std::vector<float>& out, const Inkling2LoopTensor& w,
+                         const Inkling2LoopWeights& owner, const float* act,
+                         int64_t tokens) {
+  const int64_t rows = w.shape[0];
+  const int64_t cols = w.shape[1];
+  out.assign(static_cast<size_t>(tokens) * static_cast<size_t>(rows), 0.0F);
+  // The oracle's prefill gemm tier: weights in the repack buffer dispatch
+  // ggml_gemm_q8_0_4x8_q8_0 (per-8-element partial scale). Eligibility mirrors
+  // vt::cpu::QuantRepackEligible plus the runtime ISA gate; anything else
+  // keeps the proven per-token arm, unchanged.
+  if (w.ggml_type == 8 && !w.q8_raw.empty() && vt::cpu::QuantRepackActive() &&
+      rows % 4 == 0 && cols % 32 == 0) {
+    if (!owner.q8_repack) owner.q8_repack = std::make_unique<Inkling2LoopWeights::Q8RepackCache>();
+    {
+      std::lock_guard<std::mutex> lock(owner.q8_repack->mu);
+      auto it = owner.q8_repack->entries.find(w.q8_raw.data());
+      if (it == owner.q8_repack->entries.end()) {
+        std::vector<uint8_t> repacked = w.q8_raw;  // keep the plain bytes intact
+        vt::cpu::QuantRepackWeight(vt::DType::kQ8_0, repacked.data(), rows, cols);
+        it = owner.q8_repack->entries.emplace(w.q8_raw.data(), std::move(repacked)).first;
+      }
+      vt::Queue q{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+      void* abytes = const_cast<float*>(act);  // read-only in QuantRepackMatmul
+      vt::Tensor at = vt::Tensor::Contiguous(abytes, vt::DType::kF32, q.device,
+                                             {tokens, cols});
+      // The cache owns the bytes; QuantRepackMatmul only reads them.
+      void* wbytes = const_cast<uint8_t*>(it->second.data());
+      vt::Tensor bt = vt::Tensor::Contiguous(wbytes, vt::DType::kF32,
+                                             q.device, {rows, cols});
+      bt.dtype = vt::DType::kQ8_0;
+      bt.repacked = true;
+      vt::Tensor ot = vt::Tensor::Contiguous(out.data(), vt::DType::kF32,
+                                             q.device, {tokens, rows});
+      vt::cpu::QuantRepackMatmul(ot, at, bt);
+    }
+    return;
+  }
+  // Non-repackable weights (NVFP4, BF16, Q5_K, small rows): the proven
+  // per-token arms, in the same shape-selection the token-major code used.
+  for (int64_t t = 0; t < tokens; ++t) {
+    float* dst = out.data() + static_cast<size_t>(t) * static_cast<size_t>(rows);
+    if (w.ggml_type == 8 && !w.q8_raw.empty())
+      Inkling2MatVecMmla(dst, w, act + static_cast<size_t>(t) * static_cast<size_t>(cols));
+    else
+      Inkling2MatVec(dst, w, act + static_cast<size_t>(t) * static_cast<size_t>(cols));
   }
 }
 
