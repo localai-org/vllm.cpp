@@ -282,7 +282,11 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
                                : fx.v_f32[static_cast<size_t>(vbase + e)];
           vkq[static_cast<size_t>(e)] += vv * vs;
         }
-        S = S * ms + vs;
+        // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc build
+        // (default -ffp-contract=fast) contracts it to one fmaf. The tree
+        // builds -ffp-contract=off, so the reference must be explicit: a
+        // mul-add here would blind the pin to the kernel's rounding.
+        S = std::fma(S, ms, vs);
       }
       const float S_inv = S == 0.0f ? 0.0f : 1.0f / S;
       float* o = &out[static_cast<size_t>((t * fx.hq + h) * d_v)];
@@ -388,6 +392,27 @@ void RunCase(bool f16_kv, bool with_window, float softcap = 0.0f) {
 }
 
 }  // namespace
+
+TEST_CASE("ggml flash order S recurrence: the contracted bit witness") {
+  // The 2026-12-02 per-key oracle/engine trace at (L0, head 26, prefill pos 2):
+  // after key 3 (s < M, ms 3dbb0870, vs 1.0f, S 3f831d7c) the PINNED build's
+  // S = S*ms + vs lands on 3f8bf95b (one fmaf rounding); the retired
+  // -ffp-contract=off form two-rounds to 3f8bf95c. The kernel must keep the
+  // contracted form; this case pins the arithmetic itself.
+  const uint32_t Sb = 0x3f831d7cu, msb = 0x3dbb0870u;
+  float S, ms;
+  std::memcpy(&S, &Sb, 4);
+  std::memcpy(&ms, &msb, 4);
+  const float vs = 1.0f;
+  const float contracted = std::fma(S, ms, vs);
+  const float two_round = (S * ms) + vs;
+  uint32_t cb, tb;
+  std::memcpy(&cb, &contracted, 4);
+  std::memcpy(&tb, &two_round, 4);
+  CHECK(cb == 0x3f8bf95bu);
+  CHECK(tb == 0x3f8bf95cu);  // the retired form, pinned so the case stays red
+                             // against any re-widening of the recurrence
+}
 
 TEST_CASE("paged attention ggml-flash-order arm: F16 KV, causal, multi-block") {
   RunCase(/*f16_kv=*/true, /*with_window=*/false);

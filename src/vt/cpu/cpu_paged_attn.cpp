@@ -472,7 +472,12 @@ using vt::cpu::PagedAttnKDotBfDot;
                     KvElem<decltype(kv_tag)::value>(v_base, vbase + e,
                                                     v_scale) *
                     vs;
-              S = S * ms + vs;
+              // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc
+              // build (default -ffp-contract=fast) contracts it to one fmaf.
+              // The tree builds -ffp-contract=off, so the form must be
+              // explicit: a mul-add here is 1-ULP S off the oracle and flips
+              // greedy tokens at depth (2026-12-02 fattn-seed bisect).
+              S = std::fma(S, ms, vs);
             }
           }
           // The ggml sink block, AFTER the key loop (:9038-9053): a new sink
@@ -490,7 +495,7 @@ using vt::cpu::PagedAttnKDotBfDot;
             } else {
               vs = std::exp(s - M);
             }
-            S = S * ms + vs;
+            S = std::fma(S, ms, vs);  // contracted per the pinned build
           }
           const float S_inv = S == 0.0f ? 0.0f : 1.0f / S;
           for (int64_t e = 0; e < d_v; ++e) acc[static_cast<size_t>(e)] *= S_inv;
