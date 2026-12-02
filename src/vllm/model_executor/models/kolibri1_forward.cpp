@@ -721,8 +721,17 @@ bool U3DumpLayerOn(int64_t layer) {
 void U3Tag(char* buf, size_t n, const char* base, int64_t layer) {
   std::snprintf(buf, n, "%s-%lld", base, static_cast<long long>(layer));
 }
+// Decode-step ceiling for the audit dumps (default 10, the historical bound;
+// VT_KOLIBRI11_U3_DEC_CAP retargets it for deep-step tie-cascade bisection).
+int64_t U3DecCap(int64_t dflt) {
+  static const int64_t cap = [] {
+    const char* ev = std::getenv("VT_KOLIBRI11_U3_DEC_CAP");
+    return ev != nullptr && ev[0] != '\0' ? std::atoll(ev) : int64_t{-1};
+  }();
+  return cap < 0 ? dflt : cap;
+}
 void U3Dump(const char* tag, int64_t layer, const Tensor& t, int64_t count) {
-  if (std::getenv("VT_KOLIBRI11_U3_DUMP") == nullptr || g_u3_decode > 10) return;
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") == nullptr || g_u3_decode > U3DecCap(10)) return;
   static FILE* f = [] {
     const char* p = std::getenv("VT_KOLIBRI11_U3_DUMP");
     return p != nullptr ? std::fopen(p, "a") : nullptr;
@@ -960,7 +969,7 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
       }
   RoundNvfp4(q_route.data(), q_route.data(), t * n_route * dh);
   if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer) &&
-      g_u3_decode <= 10) {
+      g_u3_decode <= U3DecCap(10)) {
     // Adjudication: the ROUNDED routing queries, so route_score can be
     // recomputed from our own inputs hermetically.
     std::FILE* rf = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
@@ -989,7 +998,7 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
   // Oracle cb tap route_score-<il> (kolibri1.cpp:388-389), one row per
   // token: the hermetic bit-proof input for the indexed-attention stage.
   // Same TSV schema as U3Dump, written directly (this helper has no Dev).
-  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode <= 10) {
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode <= U3DecCap(10)) {
     static FILE* sf = [] {
       const char* ev = std::getenv("VT_KOLIBRI11_U3_DUMP");
       return ev != nullptr ? std::fopen(ev, "a") : nullptr;
@@ -1021,7 +1030,7 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
         row_s[s] = -std::numeric_limits<float>::infinity();
     const auto idx = TopKIndices(row_s, n_kv, topk);
     if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer) &&
-        g_u3_decode <= 10) {
+        g_u3_decode <= U3DecCap(10)) {
       std::FILE* tf = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
       if (tf != nullptr) {
         for (size_t j = 0; j < idx.size(); ++j)
@@ -1037,7 +1046,7 @@ std::vector<float> Kolibri11SparseMask(const Tensor& k_cache, const Tensor& q3,
     BuildSparseMaskRow(mask.data() + i * n_kv, n_kv, pos_i, selected);
   }
   if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && U3DumpLayerOn(layer) &&
-      g_u3_decode <= 10) {
+      g_u3_decode <= U3DecCap(10)) {
     std::FILE* df = std::fopen(std::getenv("VT_KOLIBRI11_U3_DUMP"), "a");
     if (df != nullptr) {
       for (int64_t i = 0; i < t; ++i)
@@ -2282,7 +2291,7 @@ ForwardLogits ForwardKolibri1Forward(
     vt::Embedding(d.q, hidden_buf.t(), tab, ids.t());
   }
   StageDump("emb", -2, hidden_buf, d);
-  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode <= 10)
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode <= U3DecCap(10))
     U3Dump("embed-0", -2, hidden_buf.t(), hidden_buf.t().shape[0] * hidden_buf.t().shape[1]);
   Tensor hidden = hidden_buf.t();
   // SCRATCH MEASUREMENT ARM (the f32-residual A/B; NOT for main):
@@ -2525,7 +2534,7 @@ ForwardLogits ForwardKolibri1Forward(
   }
     }
   if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode >= 1 &&
-      g_u3_decode <= 8 && n_out >= 1) {
+      g_u3_decode <= U3DecCap(8) && n_out >= 1) {
     std::vector<float> lv(static_cast<size_t>(n_out) * vocab);
     {
       prof::Scope prof("u3_logits_dump");
