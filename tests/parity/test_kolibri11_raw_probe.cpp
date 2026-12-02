@@ -18,7 +18,9 @@ TEST_CASE("kolibri11_u3 raw probe") {
   if (!fs::exists(model)) { MESSAGE("SKIP"); return; }
   std::ifstream in("tests/parity/goldens/kolibri11_gguf_q4km/llamacpp-pr32891-5f4d22289.json");
   const nlohmann::json g = nlohmann::json::parse(in);
-  const auto& run = g.at("modes").at("raw")[0];
+  // VT_PROBE_RUN: 0-based index into the raw battery (scratch adjudication).
+  const int run_idx = std::getenv("VT_PROBE_RUN") ? std::atoi(std::getenv("VT_PROBE_RUN")) : 0;
+  const auto& run = g.at("modes").at("raw")[run_idx == 3 ? 2 : run_idx];
   const auto prompt = run.at("prompt_tokens").get<std::vector<int32_t>>();
   vllm::entrypoints::EngineParams ep;
   ep.device = vllm::Device::kCPU;

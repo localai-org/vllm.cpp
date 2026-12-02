@@ -53,6 +53,16 @@ bool Kolibri1GgmlFlashOrderArm();
 void Kolibri11AddRmsNormF32(const vt::Tensor& x, const vt::Tensor& gamma,
                             vt::Tensor& res, vt::Tensor& out, float eps,
                             bool add_to_res);
+// The U3 ggml-parity NEOX RoPE primitive (kolibri1_forward.cpp): the pinned
+// oracle's rope cache arithmetic (ops.cpp ggml_rope_cache_init @ 5f4d22289 —
+// f32 theta chain `theta = pos; theta *= powf(base, -2/n_dims)` per pair,
+// cosf/sinf) with the pinned gcc rotation contraction (fmaf(-y,s,x*c),
+// fmaf(x,s,y*c)). Exported for the red-first test test_kolibri11_rope_ggml.
+void Kolibri11HeadRmsNormGgmlF32(vt::Tensor& q, const vt::Tensor& gamma,
+                                 float eps);
+void Kolibri11GgmlRopeNeoxF32(vt::Tensor& q, vt::Tensor& k,
+                              const vt::Tensor& positions, double theta,
+                              int rot);
 // The PRODUCTION UNCACHED fp8-block dequant: the exact bytes the CPU
 // forward feeds to the GEMM when the dequant cache is disabled (the
 // `DequantFp8Block` body in kolibri1_forward.cpp). Exposed for the
