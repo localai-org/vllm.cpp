@@ -86,6 +86,10 @@ size_t PlainRowBytes(int gtype, int64_t k) {
   return gtype == 12 ? static_cast<size_t>(nb) * 144 : static_cast<size_t>(nb) * 210;
 }
 
+// The fixture-synthesis/index helpers below are used only by the aarch64
+// oracle-tap cases; on x86 those cases compile out and -Werror=unused-function
+// would fail the build, so the whole block is gated like the auxv include.
+#if defined(__aarch64__)
 void SynthWeight(int gtype, int64_t n, int64_t k, uint32_t seed,
                  std::vector<uint8_t>& w) {
   w.resize(PlainRowBytes(gtype, k) * static_cast<size_t>(n));
@@ -161,6 +165,7 @@ const Entry* Find(const std::vector<Entry>& idx, const std::string& name) {
   }
   return nullptr;
 }
+#endif  // defined(__aarch64__)
 
 }  // namespace
 
