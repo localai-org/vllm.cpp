@@ -75,6 +75,9 @@ TEST_CASE("kolibri11_u3: paged-engine greedy tokens match the oracle goldens") {
   // KVBytesPerBlock sums many groups; a single-sequence max_model_len/block_size
   // count (32) under-provisions it (0.09 GiB against 4.42 GiB needed). Give the
   // pool an explicit byte budget; ResolveNumBlocks turns it into block count.
+  // VT_PROBE_UBATCH: engage the ENG-CHUNKED-PREFILL seam (0 = inert default).
+  // The oracle capture ran llama-server defaults (-b 2048 -ub 512).
+  ep.prefill_ubatch = std::getenv("VT_PROBE_UBATCH") ? std::atoi(std::getenv("VT_PROBE_UBATCH")) : 0;
   ep.kv_cache_memory_bytes = 16LL * 1024 * 1024 * 1024;
   MESSAGE("KV pool: max_model_len=" << ep.max_model_len
           << " block_size=" << ep.block_size
