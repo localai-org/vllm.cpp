@@ -21,6 +21,8 @@ TEST_CASE("kolibri11_u3 raw probe") {
   // VT_PROBE_RUN: 0-based index into the raw battery (scratch adjudication).
   // Direct index (0..5); 0-2 preserve the historical default triple.
   const int run_idx = std::getenv("VT_PROBE_RUN") ? std::atoi(std::getenv("VT_PROBE_RUN")) : 0;
+  // VT_PROBE_NTOK: generated-token count for deep-step bisection (default 3).
+  const int ntok = std::getenv("VT_PROBE_NTOK") ? std::atoi(std::getenv("VT_PROBE_NTOK")) : 3;
   const auto& run = g.at("modes").at("raw")[run_idx];
   const auto prompt = run.at("prompt_tokens").get<std::vector<int32_t>>();
   vllm::entrypoints::EngineParams ep;
@@ -34,7 +36,7 @@ TEST_CASE("kolibri11_u3 raw probe") {
   auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
   vllm::SamplingParams sp;
   sp.temperature = 0.0;
-  sp.max_tokens = 3;
+  sp.max_tokens = ntok;
   sp.ignore_eos = true;
   sp.PostInit();
   const auto out = loaded->engine().generate(prompt, sp, "raw-probe");
@@ -42,7 +44,7 @@ TEST_CASE("kolibri11_u3 raw probe") {
   REQUIRE(out.outputs.size() == 1);
   const auto& got = out.outputs[0].token_ids;
   const auto want = run.at("gen_tokens").get<std::vector<int64_t>>();
-  for (size_t j = 0; j < got.size() && j < 3; ++j) {
+  for (size_t j = 0; j < got.size() && j < static_cast<size_t>(ntok); ++j) {
     MESSAGE("j=" << j << " got=" << got[j] << " want=" << want[j]);
     CHECK(static_cast<int64_t>(got[j]) == want[j]);
   }
