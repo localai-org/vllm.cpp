@@ -509,8 +509,12 @@ using vt::cpu::PagedAttnKDotBfDot;
                     std::fma(KvElem<decltype(kv_tag)::value>(v_base, vbase + e,
                                                              v_scale),
                              vs, acc[static_cast<size_t>(e)]);
-              S = S * ms + vs;
->>>>>>> 0e6b955d3 (feat(MODEL-TEXT-kolibri-1-1): the kolibri attention arms the shared ggml-flash-order seam)
+              // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc
+              // build (default -ffp-contract=fast) contracts it to one fmaf.
+              // The tree builds -ffp-contract=off, so the form must be
+              // explicit (the 2026-12-02 fattn trace pins it: identical s,
+              // ms, vs; S 3f8bf95b contracted vs 3f8bf95c two-rounding).
+              S = std::fma(S, ms, vs);
             }
           }
           // The ggml sink block, AFTER the key loop (:9038-9053): a new sink
