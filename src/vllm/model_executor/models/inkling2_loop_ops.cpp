@@ -236,7 +236,10 @@ void Inkling2RmsNorm(float* out, const float* x, const float* w, int64_t rows,
     for (int64_t i = 0; i < dim; ++i)
       sum += static_cast<double>(xr[i]) * xr[i];
     const float rms = std::sqrt(static_cast<float>(sum / dim) + eps);
-    for (int64_t i = 0; i < dim; ++i) out[r * dim + i] = (xr[i] / rms) * w[i];
+    // ggml_rms_norm multiplies by the reciprocal scale (ops.cpp rms_norm:
+    // ggml_vec_scale_f32 with 1/sqrtf(ms+eps)); a division rounds differently.
+    const float inv = 1.0F / rms;
+    for (int64_t i = 0; i < dim; ++i) out[r * dim + i] = (xr[i] * inv) * w[i];
   }
 }
 
@@ -337,11 +340,15 @@ void Inkling2Clip(float* out, const float* x, const float* scale,
       const float v = sr != nullptr ? xr[d] * sr[d] : xr[d];
       sum += static_cast<double>(v) * v;
     }
-    const float norm = std::sqrt(static_cast<float>(sum));
-    const float factor = threshold / std::max(norm, threshold);
+    // ggml folds clip into ggml_scale(l2_norm(cur, t), t): the l2_norm op
+    // multiplies by the reciprocal 1/fmaxf(sqrtf(sum), t) (ops.cpp:4680) and
+    // the scale op multiplies by t as a second rounded step. Two rounded
+    // multiplies, not one fused factor.
+    const float inv =
+        1.0F / std::fmax(std::sqrt(static_cast<float>(sum)), threshold);
     for (int64_t d = 0; d < dim; ++d) {
       const float v = sr != nullptr ? xr[d] * sr[d] : xr[d];
-      out[r * dim + d] = v * factor;
+      out[r * dim + d] = (v * inv) * threshold;
     }
   }
 }
@@ -363,24 +370,33 @@ void Inkling2ConvStep(float* hist, float* out, const float* cur,
                 hist + lag * stride, sizeof(float) * static_cast<size_t>(channels));
   std::memcpy(window.data() + (n_conv - 1) * channels, cur,
               sizeof(float) * static_cast<size_t>(channels));
+  // ggml's executed chain (inkling2.cpp:281-324): ggml_ssm_conv accumulates
+  // the STATIC taps in f32, one channel row at a time (ops.cpp
+  // ggml_compute_forward_ssm_conv_f32: sumf is float, taps in window order);
+  // the dynamic taps are then added as per-lag f32 tensor adds in lag order
+  // (inkling2.cpp:309-322), then the residual add and the ggml_scale. Staged
+  // f32, not a fused f64 sum.
   for (int64_t c = 0; c < channels; ++c) {
-    double sum = 0.0;
+    float sum = 0.0F;
     for (int64_t lag = 0; lag < n_conv; ++lag)
       // GGUF dims [n_conv, channels] are stored reversed row-major
       // [channels, n_conv]: element (channel c, tap lag) is c*n_conv + lag.
-      sum += static_cast<double>(window[static_cast<size_t>(lag * channels + c)]) *
+      sum += window[static_cast<size_t>(lag * channels + c)] *
              weight[static_cast<size_t>(c * n_conv + lag)];
-    if (dynamic != nullptr) {
-      const int64_t head_dim_c = channels / n_heads;
+    out[c] = sum;
+  }
+  if (dynamic != nullptr) {
+    const int64_t head_dim_c = channels / n_heads;
+    for (int64_t c = 0; c < channels; ++c) {
       const int64_t head = c / head_dim_c;
+      // lag runs over taps in tap order; window row (n_conv-1-lag) is the
+      // input at time t-lag... matching llama.cpp's view at offset
+      // (n_conv-1-lag) paired with dynamic tap lag (inkling2.cpp:311-313).
       for (int64_t lag = 0; lag < n_conv; ++lag) {
-        sum += static_cast<double>(window[static_cast<size_t>(lag * channels + c)]) *
-               // llama.cpp taps dynamic at (n_conv-1-lag) of the window,
-               // stored head-major: head*n_conv + (n_conv-1-lag).
-               dynamic[static_cast<size_t>(head * n_conv + (n_conv - 1 - lag))];
+        out[c] += window[static_cast<size_t>((n_conv - 1 - lag) * channels + c)] *
+                  dynamic[static_cast<size_t>(head * n_conv + lag)];
       }
     }
-    out[c] = static_cast<float>(sum);
   }
   // ggml_scale(cur + out, 1/sqrt((dynamic ? 2 : 1)*n_conv + 1)).
   const float scale =

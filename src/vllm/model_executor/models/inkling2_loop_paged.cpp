@@ -396,6 +396,10 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       }
 
       if (dump) TapWrite("attn_in", ip, in0);
+      if (std::getenv("VT_INKLING2_TAPS_OUT") != nullptr && ip == 0) {
+        TapWrite("in1", ip, in1);
+        TapWrite("in2", ip, in2);
+      }
     };
 
     // Stage C (sequential in position): the short conv, clipping, the paged
@@ -431,15 +435,34 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       std::vector<float> k(k_in, k_in + kvheads * dh);
       std::vector<float> v(v_in, v_in + kvheads * dh);
       std::vector<float> r(r_in, r_in + p.n_rel * heads);
+      const bool tapconv =
+          std::getenv("VT_INKLING2_TAPS_OUT") != nullptr && (ip == 0 || ip == 5);
+      if (tapconv && ip == 0) {
+        TapWrite("kpreconv", ip, k);
+        TapWrite("vpreconv", ip, v);
+        float* hk = ConvRow(gst, state_slot, packed, 0, conv, channels);
+        TapWrite("hist_k_pre", ip,
+                 std::vector<float>(hk, hk + (conv - 1) * (kvheads * dh)));
+      }
       if (!swa) {
         if (dump && ip == 5) TapWrite("k_proj", ip, k);
+        if (tapconv && ip == 0)
+          TapWrite("kproj_in", ip,
+                   std::vector<float>(k_in, k_in + kvheads * dh));
         std::vector<float> dyn(dyn_k, dyn_k + conv * kvheads);
+        if (tapconv && ip == 0) TapWrite("dyn_k", ip, dyn);
         conv_step(gst, packed,0, k, b.k_conv, dyn.data(), kvheads * dh, kvheads, k);
         std::vector<float> dyn_v(dyn_v_in, dyn_v_in + conv * kvheads);
         conv_step(gst, packed,kv_dim, v, b.v_conv, dyn_v.data(), kvheads * dh, kvheads, v);
       } else {
         conv_step(gst, packed,0, k, b.k_conv, nullptr, kvheads * dh, kvheads, k);
         conv_step(gst, packed,kv_dim, v, b.v_conv, nullptr, kvheads * dh, kvheads, v);
+      }
+      if (tapconv && ip == 0) {
+        TapWrite("kpostconv", ip, k);
+        TapWrite("vpostconv", ip, v);
+        TapWrite("qpreclip", ip, q);
+        TapWrite("rpreclip", ip, r);
       }
       Inkling2Clip(q.data(), q.data(), b.q_clip.Ptr(), heads, dh, p.qk_clip);
       Inkling2Clip(k.data(), k.data(), nullptr, kvheads, dh, p.qk_clip);
@@ -449,10 +472,16 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                         dh, p.eps);
       Inkling2Clip(r.data(), r.data(), b.rel_clip.Ptr(), heads, p.n_rel,
                    p.rel_clip);
+      if (tapconv && ip == 0) {
+        TapWrite("kclip", ip, k);
+        TapWrite("vclip", ip, v);
+        TapWrite("rclip", ip, r);
+      }
       if (!swa) {
         for (float& f : q) f *= tau;
         for (float& f : r) f *= tau;
       }
+      if (tapconv && ip == 0) TapWrite("qtau", ip, q);
 
       // ── paged K/V store and causal gather (inkling2.cpp:366-394)
       VT_CHECK(pos / kv.block_size < kv_cols &&

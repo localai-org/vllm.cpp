@@ -255,6 +255,20 @@ TEST_CASE("inkling2_loop clip scales each row to its L2 threshold") {
   }
 }
 
+TEST_CASE("inkling2_loop clip bit-matches the ggml two-step scale") {
+  // ggml executes clip as ggml_scale(ggml_l2_norm(cur, t), t): the l2_norm op
+  // multiplies by the reciprocal 1/fmaxf(sqrtf(sum), t) (ggml-cpu ops.cpp
+  // l2_norm scale) and the scale op multiplies by t as a second rounded step.
+  // The previous fused factor t/max(norm,t) rounds differently; this dim-1
+  // case separates the two and pins the executed ggml arithmetic.
+  constexpr float x = -31.533966064453125F, threshold = 20.481225967407227F;
+  const float want = -20.481224060058594F;
+  std::vector<float> row(1, x);
+  std::vector<float> got(1);
+  vllm::Inkling2Clip(got.data(), row.data(), nullptr, 1, 1, threshold);
+  CHECK(got[0] == want);
+}
+
 TEST_CASE("inkling2_loop short conv matches the dense causal reference") {
   // test_core_ops.py::_dense_conv with width=4, dynamic=false; the residual
   // and the 1/sqrt(width+1) scale are part of the op, tolerance rtol=1e-2.
@@ -283,6 +297,30 @@ TEST_CASE("inkling2_loop short conv matches the dense causal reference") {
     }
   }
 }
+
+TEST_CASE("inkling2_loop short conv accumulates in staged f32 like ggml") {
+  // ggml_compute_forward_ssm_conv_f32 accumulates the static taps in FLOAT,
+  // sequentially (ops.cpp:10170-10176: "not using ggml_vec_dot_f32, because
+  // its sum is in double precision" — the opposite choice). The previous
+  // fused f64 sum rounds differently; this tap set separates the two and
+  // pins the executed ggml arithmetic.
+  constexpr int64_t channels = 1, nconv = 4;
+  const std::vector<float> cur = {0.594294011592865F, -0.7224651575088501F,
+                                  0.23490503430366516F, -0.7466015219688416F};
+  const std::vector<float> weight = {-0.44103527069091797F, 0.8326907157897949F,
+                                     0.5314509272575378F, -0.6807915568351746F};
+  std::vector<float> hist(static_cast<size_t>((nconv - 1) * channels), 0.0F);
+  std::vector<float> got(static_cast<size_t>(channels));
+  for (int64_t t = 0; t < 4; ++t)
+    vllm::Inkling2ConvStep(hist.data(), got.data(), cur.data() + t, weight.data(),
+                           nullptr, channels, 1, nconv, channels);
+  // Only the last token sees the full window; its static sum (before the
+  // residual add and the 1/sqrt(5) scale) is the staged f32 accumulation.
+  const float scale = 1.0F / std::sqrt(static_cast<float>(nconv + 1));
+  const float want = (-0.2305741310119629F + cur[3]) * scale;
+  CHECK(got[0] == want);
+}
+
 
 TEST_CASE("inkling2_loop controller matches the per-stream reference") {
   // loop.py::Inkling2MessageController.forward, fp32 reference; rank 64.
