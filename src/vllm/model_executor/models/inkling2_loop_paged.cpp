@@ -43,7 +43,7 @@ std::vector<float> GatherQuery(const std::vector<float>& mixed, int64_t q,
 }
 
 void TapWrite(const char* name, int64_t layer, const std::vector<float>& v) {
-  if (std::strcmp(name, "loop_msg") == 0 && v.size() >= 9216) {
+  if (std::strcmp(name, "loop_msg") == 0 && v.size() > 9217) {
     const int64_t e = 2304, nq = 4;
     const int64_t idx[8] = {0, 1, e-1, e, e+1, e*nq-1, e*nq, e*nq+1};
     std::fprintf(stderr, "VLLMLAYOUT ne=%lld,%lld,1,1 values:", (long long)e,
@@ -279,36 +279,60 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                      nchan, n_heads, conv, channels);
   };
 
+
+  // ── Layer-major prefill (row NEW-CANDIDATE-PORTS wave 4). The oracle's
+  // prefill is LAYER-major: one nrc=T mul_mat per projection per layer, whose
+  // weights sit in the CPU repack buffer and dispatch to
+  // ggml_gemm_q8_0_4x8_q8_0 (per-8-element partial scale, d_w[l]*d_x[l]). A
+  // per-token m=1 call can never reach that gemm tier, and its vec_dot order
+  // (four 8-wide partials summed before one scale) is ULP dust against it —
+  // the seeded divergence behind the raw j=5 flip. So for T>=2 the
+  // repack-eligible Q8_0 projections (q/k/v/r/dyn/sinks; NVFP4, BF16 and
+  // Q5_K keep their proven arms) are issued ONCE per layer over the whole
+  // ubatch through vt::cpu::QuantRepackMatmul, bit-proven against the
+  // oracle's captured kproj rows (4096/4096 gemm tier, 1024/1024 gemv tier).
+  // Decode (T==1) keeps the existing per-token arm byte-identical.
+  std::vector<float> taus(static_cast<size_t>(T));
+  std::vector<std::vector<float>> xs(static_cast<size_t>(T));
+  std::vector<std::vector<std::vector<float>>> blocks_l(static_cast<size_t>(T));
+  std::vector<std::vector<float>> prelude_out_l(static_cast<size_t>(T));
+  std::vector<std::vector<std::vector<float>>> prelude_blocks_l(static_cast<size_t>(T));
   for (int64_t tt = 0; tt < T; ++tt) {
     const int64_t pos = static_cast<int64_t>(input.positions[static_cast<size_t>(tt)]);
     const int32_t token = input.token_ids[static_cast<size_t>(tt)];
     VT_CHECK(token >= 0 && token < p.vocab_padded,
              "inkling2_loop paged forward: prompt token id out of range");
-    std::vector<float> x(static_cast<size_t>(H));
+    std::vector<float>& x = xs[static_cast<size_t>(tt)];
+    x.resize(static_cast<size_t>(H));
     // token_embd.weight is row-major [padded vocab, hidden]: the row stride is
     // the hidden width, not the vocabulary count.
     const float* emb = w.embed.Ptr() + static_cast<size_t>(token) * static_cast<size_t>(H);
     std::memcpy(x.data(), emb, static_cast<size_t>(H) * sizeof(float));
     Inkling2RmsNorm(x.data(), x.data(), w.tok_norm.Ptr(), 1, H, p.eps);
-    const float tau = 1.0F + p.log_alpha *
-                      std::log(std::max(1.0F, static_cast<float>(pos + 1) /
-                                                     static_cast<float>(p.log_floor)));
+    taus[static_cast<size_t>(tt)] =
+        1.0F + p.log_alpha *
+                   std::log(std::max(1.0F, static_cast<float>(pos + 1) /
+                                                   static_cast<float>(p.log_floor)));
+  }
 
-    std::vector<std::vector<float>> blocks;
-    std::vector<std::vector<float>> prelude_blocks;
-    std::vector<float> prelude_out;
+    // Stage A (per token, pure): the AttnRes bank mix, the gated cross-pass
+    // controller and the input norms. No cache or weight state is touched, so
+    // it can run for every token of the ubatch before the projections.
+    const auto layer_stageA = [&](int64_t ip, int64_t slot, int64_t tt,
+                                  std::vector<float>& cur,
+                                  std::vector<std::vector<float>>& bank_blocks,
+                                  const std::vector<float>* messages,
+                                  std::vector<float>& in0,
+                                  std::vector<float>& in1,
+                                  std::vector<float>& in2,
+                                  std::vector<float>& inp_sa) {
+    // inp_sa is the PRE-norm residual: the block-boundary push and the
+    // residual adds both use it (the original code saved it before the norms).
+    inp_sa = cur;
 
-    // `slot` is llama.cpp's expanded cache-slot index. Physical weights and
-    // the runner's per-layer page are shared; the pass index selects a head
-    // plane in that page and a channel block in that layer's conv state.
-    const auto layer = [&](int64_t ip, int64_t slot, std::vector<float>& cur,
-                           std::vector<std::vector<float>>& bank_blocks,
-                           const std::vector<float>* messages) {
       int64_t phys = 0, pass = 0, packed = 0;
       Inkling2LoopSlotLayout(p, slot, &phys, &pass, &packed);
       const Inkling2LoopLayerWeights& b = w.layers[static_cast<size_t>(phys)];
-      PagedKvCache& kv = input.attn_kv[0];
-      GdnStateCache& gst = input.gdn_state[0];
       const int64_t head_off = packed * kvheads;
       if (std::getenv("VT_INKLING2_SLOT_PROBE") != nullptr && ip == p.core_start)
         std::fprintf(stderr,
@@ -320,21 +344,16 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                      static_cast<long long>(head_off),
                      static_cast<long long>(packed * channels));
       const bool swa = p.swa(ip);
-      const int64_t heads = p.heads[static_cast<size_t>(ip)];
-      const int64_t dh = p.head_dim;
-      const std::vector<float> inp_sa = cur;
-      const bool dump = tt == T - 1 &&
-                        std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
-      // ggml selects its vec_dot by nrc: batched prefill (T>=2) uses the
-      // aarch64 i8mm mmla tier, single-token decode keeps the generic dot.
-      const bool batched_proj = T >= 2;
-      const auto proj = [&](float* o, const Inkling2LoopTensor& w, const float* x) {
-        if (batched_proj) Inkling2MatVecMmla(o, w, x);
-        else Inkling2MatVec(o, w, x);
-      };
+      const bool dump =
+          tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
+      // The per-token projection arm moved to Inkling2BatchedProj: for T>=2
+      // the repack-eligible Q8_0 weights must reach the gemm tier, which a
+      // per-token m=1 call can never do.
 
       // ── AttnRes mix + optional gated cross-pass controller (inkling2.cpp:313-340)
-      std::vector<float> in0 = cur, in1 = cur, in2 = cur;
+      in0 = cur;
+      in1 = cur;
+      in2 = cur;
       std::vector<float> mixed;
       if (ip > 0) {
         // Sliding-window layers store ONE query as a rank-1 [hidden] tensor;
@@ -377,23 +396,47 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       }
 
       if (dump) TapWrite("attn_in", ip, in0);
-      // ── attention projections, short conv, clipping (inkling2.cpp:342-364)
-      std::vector<float> q(static_cast<size_t>(heads * dh));
-      std::vector<float> k(static_cast<size_t>(kvheads * dh));
-      std::vector<float> v(static_cast<size_t>(kvheads * dh));
-      std::vector<float> r(static_cast<size_t>(p.n_rel * heads));
-      proj(q.data(), b.wq, in0.data());
-      proj(k.data(), b.wk, in1.data());
-      proj(v.data(), b.wv, in2.data());
-      proj(r.data(), b.rel, in0.data());
-      std::vector<float> dyn(static_cast<size_t>(conv * kvheads));
+    };
+
+    // Stage C (sequential in position): the short conv, clipping, the paged
+    // K/V store, attention, gate/wo and MoE. Projection rows arrive from the
+    // layer-major batch; the conv state and cache writes stay per position.
+    const auto layer_stageC = [&](int64_t ip, int64_t slot, int64_t tt, float tau,
+                                  std::vector<float>& cur,
+                                  std::vector<std::vector<float>>& bank_blocks,
+                                  const std::vector<float>& in0,
+                                  const std::vector<float>& inp_sa,
+                                  const float* q_in, const float* k_in,
+                                  const float* v_in, const float* r_in,
+                                  const float* dyn_k, const float* dyn_v_in,
+                                  const float* sinks_in,
+                                  const std::vector<float>* messages) {
+    int64_t phys = 0, cpass = 0, packed = 0;
+    Inkling2LoopSlotLayout(p, slot, &phys, &cpass, &packed);
+    const Inkling2LoopLayerWeights& b = w.layers[static_cast<size_t>(phys)];
+    PagedKvCache& kv = input.attn_kv[0];
+    GdnStateCache& gst = input.gdn_state[0];
+    const int64_t head_off = packed * kvheads;
+    const bool swa = p.swa(ip);
+    const int64_t heads = p.heads[static_cast<size_t>(ip)];
+    const int64_t dh = p.head_dim;
+    const int64_t pos =
+        static_cast<int64_t>(input.positions[static_cast<size_t>(tt)]);
+    const bool dump =
+        tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
+      // ── short conv, clipping (inkling2.cpp:342-364). The projections were
+      // issued once for the whole ubatch above; this row's K/V are mutated in
+      // place by the conv exactly as the token-major code did.
+      std::vector<float> q(q_in, q_in + heads * dh);
+      std::vector<float> k(k_in, k_in + kvheads * dh);
+      std::vector<float> v(v_in, v_in + kvheads * dh);
+      std::vector<float> r(r_in, r_in + p.n_rel * heads);
       if (!swa) {
         if (dump && ip == 5) TapWrite("k_proj", ip, k);
-        proj(dyn.data(), b.k_conv_proj, in1.data());
-        if (dump && ip == 5) TapWrite("dyn_k", ip, dyn);
+        std::vector<float> dyn(dyn_k, dyn_k + conv * kvheads);
         conv_step(gst, packed,0, k, b.k_conv, dyn.data(), kvheads * dh, kvheads, k);
-        proj(dyn.data(), b.v_conv_proj, in2.data());
-        conv_step(gst, packed,kv_dim, v, b.v_conv, dyn.data(), kvheads * dh, kvheads, v);
+        std::vector<float> dyn_v(dyn_v_in, dyn_v_in + conv * kvheads);
+        conv_step(gst, packed,kv_dim, v, b.v_conv, dyn_v.data(), kvheads * dh, kvheads, v);
       } else {
         conv_step(gst, packed,0, k, b.k_conv, nullptr, kvheads * dh, kvheads, k);
         conv_step(gst, packed,kv_dim, v, b.v_conv, nullptr, kvheads * dh, kvheads, v);
@@ -436,8 +479,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       }
       // Per-head sink logits are a projection of the (mixed, controlled,
       // normalized) attention input, not a stored weight (inkling2.cpp:371).
-      std::vector<float> sinks(static_cast<size_t>(heads));
-      proj(sinks.data(), b.sink_proj, in0.data());
+      std::vector<float> sinks(sinks_in, sinks_in + heads);
       const int64_t extent = swa ? p.n_swa : p.n_extent;
       std::vector<const float*> keys, vals;
       for (int64_t j = 0; j <= pos; ++j) {
@@ -544,58 +586,141 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       if (dump) TapWrite("l_out", ip, cur);
     };
 
-    for (int64_t ip = 0; ip < p.core_start; ++ip) {
-      layer(ip, ip, x, blocks, nullptr);
-      if (ip == p.core_start - 1) {
-        prelude_out = x;
-        prelude_blocks = blocks;
-      }
-    }
-    for (int64_t pass = 0; pass < p.passes; ++pass) {
-      std::vector<const float*> bank;
-      std::vector<float> bank_out;
-      // The bank must OWN its contents: `blocks` is replaced by
-      // `prelude_blocks` below, so pointers into its elements dangle.
-      // llama.cpp's bank copies ggml tensor pointers, which stay valid.
-      std::vector<std::vector<float>> bank_storage;
-      if (pass > 0) {
-        for (size_t i = prelude_blocks.size() + 1; i < blocks.size(); ++i)
-          bank_storage.push_back(blocks[i]);
-        std::reverse(bank_storage.begin(), bank_storage.end());
-        for (const auto& b : bank_storage) bank.push_back(b.data());
-        bank_out = x;
-        x = prelude_out;
-        blocks = prelude_blocks;
-      }
-      for (int64_t ip = p.core_start; ip < p.core_end; ++ip) {
-        const int64_t slot = pass == 0
-                                 ? ip
-                                 : p.layers + (pass - 1) * (p.core_end - p.core_start) +
-                                       (ip - p.core_start);
-        std::vector<float> messages;
-        if (pass > 0) {
-          messages.resize(static_cast<size_t>(4 * H));
-          Inkling2AttnRes(messages.data(), bank, bank_out.data(),
-                          w.layers[static_cast<size_t>(ip)].msg_query.Ptr(),
-                          4, 1, H);
-          if (tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr) {
-            TapWrite("loop_msg", ip, messages);
-            for (const float* b : bank) TapWrite("bank", ip, std::vector<float>(b, b + H));
-            TapWrite("bank_out", ip, bank_out);
-          }
-        }
-        layer(ip, slot, x, blocks, pass > 0 ? &messages : nullptr);
-      }
-    }
-    for (int64_t ip = p.core_end; ip < p.layers; ++ip) layer(ip, ip, x, blocks, nullptr);
+  // Per-token bank snapshot for a loop pass (the bank must OWN its contents;
+  // llama.cpp's bank copies ggml tensor pointers, which stay valid).
+  struct BankState {
+    std::vector<std::vector<float>> storage;
+    std::vector<const float*> bank;
+    std::vector<float> bank_out;
+  };
+  std::vector<BankState> banks(static_cast<size_t>(T));
 
+  // One layer across the WHOLE ubatch: stage A per token, then the batched
+  // projections (the oracle's gemm order), then stage C per token through the
+  // conv state and the paged cache.
+  const auto layer_ub = [&](int64_t ip, int64_t slot, int64_t pass,
+                            const std::vector<BankState>* banks) {
+    int64_t phys = 0, ppass = 0, packed = 0;
+    Inkling2LoopSlotLayout(p, slot, &phys, &ppass, &packed);
+    const Inkling2LoopLayerWeights& b = w.layers[static_cast<size_t>(phys)];
+    const bool swa = p.swa(ip);
+    const int64_t heads = p.heads[static_cast<size_t>(ip)];
+
+    std::vector<std::vector<float>> a0(static_cast<size_t>(T)), a1(static_cast<size_t>(T)),
+        a2(static_cast<size_t>(T)), sa(static_cast<size_t>(T));
+    std::vector<std::vector<float>> msgs(static_cast<size_t>(T));
+    for (int64_t tt = 0; tt < T; ++tt) {
+      const std::vector<float>* msg = nullptr;
+      if (pass > 0) {
+        // Per-(pass, ip) cross-pass messages, exactly as the token-major code
+        // recomputed them: the bank snapshot is fixed within a pass, the
+        // message query is per layer.
+        std::vector<float>& m = msgs[static_cast<size_t>(tt)];
+        m.resize(static_cast<size_t>(4 * H));
+        Inkling2AttnRes(m.data(), (*banks)[static_cast<size_t>(tt)].bank,
+                        (*banks)[static_cast<size_t>(tt)].bank_out.data(),
+                        b.msg_query.Ptr(), 4, 1, H);
+        if (tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr) {
+          TapWrite("loop_msg", ip, m);
+          for (const float* bp : (*banks)[static_cast<size_t>(tt)].bank)
+            TapWrite("bank", ip, std::vector<float>(bp, bp + H));
+          TapWrite("bank_out", ip, (*banks)[static_cast<size_t>(tt)].bank_out);
+        }
+        msg = &m;
+      }
+      layer_stageA(ip, slot, tt, xs[static_cast<size_t>(tt)],
+                   blocks_l[static_cast<size_t>(tt)], msg, a0[static_cast<size_t>(tt)],
+                   a1[static_cast<size_t>(tt)], a2[static_cast<size_t>(tt)],
+                   sa[static_cast<size_t>(tt)]);
+    }
+
+    // Stack the normalized attention inputs into row-major [T, H] matrices.
+    std::vector<float> act0(static_cast<size_t>(T) * static_cast<size_t>(H)),
+        act1(act0.size()), act2(act0.size());
+    for (int64_t tt = 0; tt < T; ++tt) {
+      std::memcpy(act0.data() + tt * H, a0[static_cast<size_t>(tt)].data(),
+                  static_cast<size_t>(H) * sizeof(float));
+      std::memcpy(act1.data() + tt * H, a1[static_cast<size_t>(tt)].data(),
+                  static_cast<size_t>(H) * sizeof(float));
+      std::memcpy(act2.data() + tt * H, a2[static_cast<size_t>(tt)].data(),
+                  static_cast<size_t>(H) * sizeof(float));
+    }
+    std::vector<float> q_all, k_all, v_all, r_all, dynk_all, dynv_all, sinks_all;
+    Inkling2BatchedProj(q_all, b.wq, w, act0.data(), T);
+    Inkling2BatchedProj(k_all, b.wk, w, act1.data(), T);
+    Inkling2BatchedProj(v_all, b.wv, w, act2.data(), T);
+    Inkling2BatchedProj(r_all, b.rel, w, act0.data(), T);
+    if (!swa) {
+      Inkling2BatchedProj(dynk_all, b.k_conv_proj, w, act1.data(), T);
+      Inkling2BatchedProj(dynv_all, b.v_conv_proj, w, act2.data(), T);
+    }
+    Inkling2BatchedProj(sinks_all, b.sink_proj, w, act0.data(), T);
+    const int64_t q_rows = b.wq.shape[0], k_rows = b.wk.shape[0],
+                  v_rows = b.wv.shape[0], r_rows = b.rel.shape[0],
+                  // SWA layers carry no dynamic-conv projections: the tensors
+                  // exist but their shape is empty, so guard the row count.
+                  dk_rows = b.k_conv_proj.shape.empty()
+                                ? 0
+                                : b.k_conv_proj.shape[0],
+                  sinks_rows = heads;
+    for (int64_t tt = 0; tt < T; ++tt) {
+      layer_stageC(ip, slot, tt, taus[static_cast<size_t>(tt)],
+                   xs[static_cast<size_t>(tt)], blocks_l[static_cast<size_t>(tt)],
+                   a0[static_cast<size_t>(tt)], sa[static_cast<size_t>(tt)],
+                   q_all.data() + tt * q_rows, k_all.data() + tt * k_rows,
+                   v_all.data() + tt * v_rows, r_all.data() + tt * r_rows,
+                   swa ? nullptr : dynk_all.data() + tt * dk_rows,
+                   swa ? nullptr : dynv_all.data() + tt * dk_rows,
+                   sinks_all.data() + tt * sinks_rows,
+                   pass > 0 ? &msgs[static_cast<size_t>(tt)] : nullptr);
+    }
+  };
+
+  for (int64_t ip = 0; ip < p.core_start; ++ip) {
+    layer_ub(ip, ip, 0, nullptr);
+    if (ip == p.core_start - 1) {
+      for (int64_t tt = 0; tt < T; ++tt) {
+        prelude_out_l[static_cast<size_t>(tt)] = xs[static_cast<size_t>(tt)];
+        prelude_blocks_l[static_cast<size_t>(tt)] = blocks_l[static_cast<size_t>(tt)];
+      }
+    }
+  }
+  for (int64_t pass = 0; pass < p.passes; ++pass) {
+    if (pass > 0) {
+      for (int64_t tt = 0; tt < T; ++tt) {
+        BankState& bs = banks[static_cast<size_t>(tt)];
+        bs.storage.clear();
+        bs.bank.clear();
+        for (size_t i = prelude_blocks_l[static_cast<size_t>(tt)].size() + 1;
+             i < blocks_l[static_cast<size_t>(tt)].size(); ++i)
+          bs.storage.push_back(blocks_l[static_cast<size_t>(tt)][i]);
+        std::reverse(bs.storage.begin(), bs.storage.end());
+        for (const auto& sb : bs.storage) bs.bank.push_back(sb.data());
+        bs.bank_out = xs[static_cast<size_t>(tt)];
+        xs[static_cast<size_t>(tt)] = prelude_out_l[static_cast<size_t>(tt)];
+        blocks_l[static_cast<size_t>(tt)] = prelude_blocks_l[static_cast<size_t>(tt)];
+      }
+    }
+    for (int64_t ip = p.core_start; ip < p.core_end; ++ip) {
+      const int64_t slot = pass == 0
+                               ? ip
+                               : p.layers + (pass - 1) * (p.core_end - p.core_start) +
+                                     (ip - p.core_start);
+      layer_ub(ip, slot, pass, pass > 0 ? &banks : nullptr);
+    }
+  }
+  for (int64_t ip = p.core_end; ip < p.layers; ++ip) layer_ub(ip, ip, 0, nullptr);
+
+  for (int64_t tt = 0; tt < T; ++tt) {
     std::vector<float> out_mix;
-    mix(blocks, x, w.output_res_query, 1, out_mix);
+    mix(blocks_l[static_cast<size_t>(tt)], xs[static_cast<size_t>(tt)],
+        w.output_res_query, 1, out_mix);
     std::vector<float> normed(static_cast<size_t>(H));
     Inkling2RmsNorm(normed.data(), out_mix.data(), w.output_norm.Ptr(), 1, H, p.eps);
     std::memcpy(hiddens.data() + static_cast<size_t>(tt * H), normed.data(),
                 static_cast<size_t>(H) * sizeof(float));
   }
+
 
   // The runner samples over config_.vocab_size, which the W0 builder pins to
   // the GGUF's PADDED vocabulary (201024), while the oracle only scores the

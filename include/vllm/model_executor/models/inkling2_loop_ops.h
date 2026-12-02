@@ -24,6 +24,16 @@ void Inkling2MatVec(float* out, const Inkling2LoopTensor& w, const float* x);
 // Inkling2MatVec where the tier or the Q8_0 encoding is unavailable).
 void Inkling2MatVecMmla(float* out, const Inkling2LoopTensor& w, const float* x);
 
+// Layer-major ubatch projection (row NEW-CANDIDATE-PORTS wave 4): out[t, :] =
+// W @ act[t, :] for all T rows in ONE call. Repack-eligible Q8_0 weights
+// (QuantRepackActive, rows%4==0, cols%32==0) go through vt::cpu::QuantRepackMatmul
+// against a lazily repacked copy cached on `owner` — the oracle's gemm order,
+// bit-proven against the captured kproj tap. Everything else falls back to the
+// proven per-token arms (mmla for Q8_0, the dot arms otherwise).
+void Inkling2BatchedProj(std::vector<float>& out, const Inkling2LoopTensor& w,
+                         const Inkling2LoopWeights& owner, const float* act,
+                         int64_t tokens);
+
 // llama.cpp inkling2.cpp:176-205 (mix_stack + mix). Sources are the completed
 /// block states, last first, then `last` (the current partial block). Each
 /// source is RMS-normalized with eps 1e-6 and no gamma; scores are

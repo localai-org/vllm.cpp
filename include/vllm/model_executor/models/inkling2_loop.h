@@ -5,6 +5,9 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -115,6 +118,18 @@ struct Inkling2LoopLayerWeights {
 struct Inkling2LoopWeights {
   Inkling2LoopTensor embed, head, tok_norm, output_norm, output_res_query;
   std::vector<Inkling2LoopLayerWeights> layers;  // physical layers
+
+  // Layer-major prefill (row NEW-CANDIDATE-PORTS wave 4): lazily built
+  // repacked Q8_0 copies of the projection weights, keyed by the tensor's
+  // q8_raw data pointer, so the gemm tier (ggml_gemm_q8_0_4x8_q8_0 order) is
+  // reachable without touching the proven plain/mmla decode arms. Mutable:
+  // Forward receives the weights as const. Lifetime is the weights object's,
+  // so a reload can never alias a stale cache.
+  struct Q8RepackCache {
+    std::mutex mu;
+    std::map<const void*, std::vector<uint8_t>> entries;
+  };
+  mutable std::unique_ptr<Q8RepackCache> q8_repack;  // lazily created
 };
 
 // Census and validation refuse by tensor name before any weight byte is read.

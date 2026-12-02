@@ -54,6 +54,9 @@ TEST_CASE("Q8_0 repacked gemm is bit-identical to ggml's gemm") {
   }
 
   vt::Queue q{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  // The WEIGHT side bytes are shared by both computations, so their tie
+  // rounding is irrelevant here; the ACTIVATION side below is where the two
+  // quantizations must agree (see the tie case).
   const auto from_float = vt::cpu::QuantTraits(vt::DType::kQ8_0).from_float;
   const int64_t nblocks = kK / vt::cpu::kQK8_0;
   std::mt19937 rng(0x4656414DU);
@@ -71,6 +74,17 @@ TEST_CASE("Q8_0 repacked gemm is bit-identical to ggml's gemm") {
     if (c % 5 == 2) {
       for (int64_t p = 0; p < kK; ++p) a[p] = (p % 2 == 0) ? mag : -mag;
     }
+    if (c % 5 == 3) {
+      // Exact .5 quantization ties: with amax=127 (d=1, id=1 exact) every
+      // non-max element lands on k+0.5, where roundf (ties away) and the
+      // aarch64 runtime vcvtnq (ties to even) disagree. This pins the tie
+      // behaviour the inkling2 oracle capture depends on (wave-4 bit-proof).
+      for (int64_t p = 0; p < kK; ++p) {
+        a[p] = (p % vt::cpu::kQK8_0 == 0)
+                   ? 127.0F
+                   : ((p % 2 == 0) ? 2.5F : -0.5F);
+      }
+    }
 
     std::vector<uint8_t> plain(
         static_cast<std::size_t>(kN) * nblocks * sizeof(vt::cpu::BlockQ8_0));
@@ -83,12 +97,32 @@ TEST_CASE("Q8_0 repacked gemm is bit-identical to ggml's gemm") {
     std::vector<uint8_t> wrp = plain;
     vt::cpu::QuantRepackWeight(vt::DType::kQ8_0, wrp.data(), kN, kK);
 
-    // The activation side of ggml's gemm must carry the SAME interleave vt
-    // builds internally: quantize each row, then interleave four rows per group.
+    // The activation side of ggml's gemm must carry the SAME interleave AND
+    // the SAME tie rounding vt builds internally: ggml's runtime quantizer on
+    // aarch64 (quantize_row_q8_0 / quantize_mat_q8_0_4x8, vcvtnq) rounds ties
+    // to EVEN, unlike the scalar roundf reference. Quantize here the way the
+    // seam does (nearest-even via the magic-number trick).
     std::vector<vt::cpu::BlockQ8_0> arow(
         static_cast<std::size_t>(kM) * nblocks);
     for (int64_t r = 0; r < kM; ++r) {
-      from_float(a.data() + r * kK, arow.data() + r * nblocks, kK);
+      const float* x = a.data() + r * kK;
+      for (int64_t i = 0; i < nblocks; ++i) {
+        float amax = 0.0F;
+        for (int j = 0; j < vt::cpu::kQK8_0; ++j) {
+          const float av = std::fabs(x[i * vt::cpu::kQK8_0 + j]);
+          amax = amax > av ? amax : av;
+        }
+        const float d = amax / 127.0F;
+        const float id = d != 0.0F ? 1.0F / d : 0.0F;
+        arow[r * nblocks + i].d = vt::F32ToF16(d);
+        for (int j = 0; j < vt::cpu::kQK8_0; ++j) {
+          const float v = x[i * vt::cpu::kQK8_0 + j] * id + 12582912.0F;
+          int q = 0;
+          std::memcpy(&q, &v, sizeof(int));
+          arow[r * nblocks + i].qs[j] =
+              static_cast<int8_t>((q & 0x007fffff) - 0x00400000);
+        }
+      }
     }
     std::vector<vt::cpu::BlockQ8_0x4> act(static_cast<std::size_t>(nblocks) *
                                           (kM / vt::cpu::kQ8_0xNrowsInterleaved));
@@ -133,5 +167,5 @@ TEST_CASE("Q8_0 repacked gemm is bit-identical to ggml's gemm") {
           << 100 * static_cast<std::uint64_t>(kM * kN)
           << " golden=" << hex.str());
   CHECK(mismatches == 0);
-  CHECK(golden == 0x2297b6b80999049eULL);  // pinned oracle bits, see evidence
+  CHECK(golden == 0xda8cffe505d4fb0fULL);  // pinned oracle bits, see evidence
 }
