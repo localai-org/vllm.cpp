@@ -374,9 +374,10 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
           vkq[static_cast<size_t>(e)] = std::fma(vv, vs, vkq[static_cast<size_t>(e)]);
         }
         // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc build
-        // (default -ffp-contract=fast) contracts it to one fmaf. The tree
-        // builds -ffp-contract=off, so the reference must be explicit: a
-        // mul-add here would blind the pin to the kernel's rounding.
+        // (default -ffp-contract=fast) contracts it to a single fmaf - the
+        // live-libggml harness and the 2026-12-02 fattn trace both pin the
+        // contracted result (e.g. S 3f831d7c, ms 3dbb0870, vs 1.0f ->
+        // 3f8bf95b contracted, 3f8bf95c under two roundings).
         S = std::fma(S, ms, vs);
       }
       const float S_inv = S == 0.0f ? 0.0f : 1.0f / S;

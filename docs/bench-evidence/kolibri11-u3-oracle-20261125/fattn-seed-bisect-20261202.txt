@@ -1,0 +1,90 @@
+# FATTN-SEED BISECT — 2026-12-02 (S-recurrence contraction)
+
+Third seed of the kolibri-1.1 U3 ladder (after the rope theta chain and the
+head-norm variance sum). The named "sub-tap norm-head ULP band" resolves to the
+attention core's online-softmax SUM recurrence, not a norm.
+
+## Capture validation (predecessor wave banked, verified before any re-run)
+- engine ub0/ub512 dumps (/tmp/kolibri11-u3-oracle-tap/our-hn-ub{0,512}.tsv):
+  present and complete (step 1 = 11 prefill positions x L0/L1, steps 2-3
+  decode; attn_norm, q/k_qknorm, q/k_rope, kqv, oproj, caches, bits columns).
+- oracle captures: BOTH FAILED (chunked: `$2: unbound variable` before the
+  server started; unchunked: `--ctx-checkpoints 0` value not passed through).
+  Re-run clean: /tmp/u3-wtp/headnorm-{chunked,unchunk}/ (capture rc=0).
+  Token confirmation: chunked = golden [14147,65,14330,...]; unchunked diverges
+  at j=2 (46) — the SAME value the unchunked engine probe produces, i.e. the
+  engine-unchunked == oracle-unchunked behaviorally before this wave.
+
+## Bisection (leg raw[3], unchunked pf03_t11, both L0..L1, pos 0..10)
+- L0 prefill EXACT bitwise vs oracle node taps: proj_in, q_proj_out,
+  v_proj_out, q_rope, k_rope (bisect_headnorm.py, t=11 filter).
+- The q/k_qknorm "61440/67584 DIFF from pos 1" is the RECORDED ALIASED-TAP
+  artifact (input and downstream rope exact); not a real divergence.
+- Seed: L0 attn_oproj diverges from prefill pos 1 (first diff exactly at flat
+  2560), 1-2 ULP; L1 attn_norm-1 (addnorm output) diverges 1739/28160 from row
+  4 — the residual stream carries the band into L1 and the quantized GEMM tie
+  cascade.
+
+## Attention-core tap
+- The dense build_attn never cb's the pre-oproj core for the sliding layers
+  (kolibri1.cpp:403 taps the SPARSE path only); the flash node is auto-named
+  node_28 in every graph. Tapped it via LLAMA_KOLIBRI1_U3_WTP_NODES=node_28
+  (scratch build /tmp/llamacpp-kolibri11-tap, census patch added
+  LLAMA_KOLIBRI1_U3_WTP_CENSUS to enumerate graph node names).
+- RESULT: oracle node_28 (FLASH_ATTN_EXT out, f32) vs engine
+  attn_out_pre_norm_core-0 = 3454/67584 DIFF, every diff exactly 1 ULP, first
+  at pos 2 (head 26). Pos 0-1 exact.
+
+## Per-key trace (oracle ops.cpp one_chunk vs engine ggml_flash_order arm)
+Env-gated per-key (s, M, S, vs, ms) dumps: LLAMA_KOLIBRI1_U3_FATTN_TRACE /
+VT_PAGED_ATTN_TRACE (scratch, since removed). First block (head 26, pos 2):
+ic0/ic1 identical s,M,S; ic2 identical s (40b04509), ms (3dbb0870), vs
+(3f800000) — but S differs: oracle 3f8bf95b, engine 3f8bf95c.
+
+## Root cause
+ops.cpp:9039 @ 5f4d22289 writes `S = S*ms + vs`. The pinned gcc build compiles
+it under the default -ffp-contract=fast, i.e. ONE fmaf rounding. The vllm.cpp
+tree builds -ffp-contract=off, so the arm's literal transcription performs two
+roundings. Same defect at the sink block (ops.cpp:9057). The KQ dot is NOT the
+cause: a live-libggml harness (/tmp/fattn_dot.c, links the pinned
+libggml-cpu.so) and the engine dot produce identical bits on the exact tapped
+inputs (ic0 bf19c479, ic1 40475daf, ic2 40b04509).
+
+## Fix (model-shared arm, kolibri-armed)
+src/vt/cpu/cpu_paged_attn.cpp ggml_flash_order arm: both S recurrences
+(key loop and sink) -> std::fma(S, ms, vs). No other expression in one_chunk
+has a contractable mul-add (vec_scale/mad are single ops or explicit fma).
+
+## Red-first + mutation
+- RED: tests/vt/test_ops_paged_attn_ggml_flash_order.cpp — the reference
+  GgmlFlashOrderRef S recurrence set to the oracle-contracted fma first; all 4
+  RunCase cases FAIL on arm-vs-ref (the fixture's random recurrences hit the
+  divergent form; the old ref was uncontracted too, so the gate was blind).
+- GREEN: kernel fixed -> 5 cases / 18 assertions pass (including the new
+  contracted-bit-witness case: fma(3f831d7c, 3dbb0870, 1.0) = 3f8bf95b,
+  two-round = 3f8bf95c, both pinned).
+- MUTATION: kernel fma sites reverted to mul-add -> 4/5 cases RED; byte-exact
+  restore -> GREEN.
+
+## Bitwise proof + gate trajectory
+- Engine L0 flash core vs oracle node_28 after the fix: 67584/67584 BITWISE
+  EXACT (matched unchunked chunking).
+- Raw probe (leg 3, UB=0): j=2 = 46 — now EQUAL TO THE UNCHUNKED ORACLE'S OWN
+  TOKENS (the golden is the CHUNKED oracle capture; this gap is the chunking
+  lever, not arithmetic).
+- 24-gate, rebuilt binaries, UB=0 (unchunked): 1147/2705, 0/24 tags exact —
+  the engine now reproduces the unchunked oracle exactly, whose tokens differ
+  from the chunked golden on the previously "accidentally exact" legs.
+- 24-gate, UB=512 (chunked): 1274/2686, 6/24 exact with the legs MOVED ONTO
+  the chunked-reachable set (raw + raw_ignore_eos "The capital of France is",
+  raw + raw_ignore_eos sky, chat capital, chat Translate); raw:Write first
+  diff stays j=17. The chunked direction now needs the deeper quantized-GEMM
+  tie stages (first diffs at j=36..113), and the unchunked direction needs the
+  chunk seam default-on — the ladder's held-config question returns to the
+  developer with this evidence, not self-ratified.
+
+Logs: u3dump/{hn-oracle-rerun.log,hn-oracle-attnext.log,hn-oracle-attn28.log,
+probe-fattn-fix.log,gate-fattnfix-20261202.log,gate-fattnfix-ub512-20261202.log,
+fattnfix-status.log}; traces /tmp/u3-wtp/fattn-trace-{oracle,engine}.tsv;
+oracle taps /tmp/u3-wtp/headnorm-{chunked,unchunk,attnext,attn28}/; harness
+/tmp/fattn_dot{,_eng}.{c,cpp}.
