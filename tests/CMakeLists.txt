@@ -3528,13 +3528,10 @@ vllm_cpp_add_test(test_qwen3_dflash2_exl3 vllm/models/test_qwen3_dflash2_exl3.cp
 # forward twin: vt::MatmulNvfp4 is registered for CUDA only, so there is no host
 # path to decode a packed weight against.
 vllm_cpp_add_test(test_qwen3_dflash2_nvfp4 vllm/models/test_qwen3_dflash2_nvfp4.cpp)
-# QUANT-GGUF-CIQ-GEMM G7: repack-at-load for the q8_0 quant GEMM. Proves the
-# i8mm interleave transform matches make_block_q8_0x4 and round-trips (portable),
-# and that the repacked gemm/gemv is BYTE-IDENTICAL to the plain quant GEMM
-# across decode/leftover/prefill shapes and thread counts (i8mm boxes; skips
-# coherently elsewhere). Reaches src/ for the block/repack/threadpool headers.
-vllm_cpp_add_test(test_ops_quant_repack vt/test_ops_quant_repack.cpp)
-target_include_directories(test_ops_quant_repack PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# QUANT-GGUF-CIQ-GEMM: the Q8_0 repack test below is registered by the W1 lane
+# under the tap-gated block (byte-compare against the pinned ggml library; the
+# fused Q8_0 gemm accumulation makes cross-tier byte identity a wrong invariant,
+# superseding the plain-path memcmp this block used to pin).
 # QUANT-GGUF-CIQ-GEMM (q4k/q6k repack seam): the Q4_K/Q6_K repack twins and the
 # oracle-contract (fused) Q8_K quantizer arms, pinned BYTE-FOR-BYTE to the tap
 # build at llama.cpp 5f4d22289 (tests/fixtures/quant-q4k-q6k-repack-oracle-
