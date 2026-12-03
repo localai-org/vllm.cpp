@@ -75,6 +75,8 @@ struct Lcg {
   }
 };
 
+// RandF16/PlainRowBytes are likewise consumed only by the aarch64-gated cases.
+#if defined(__aarch64__)
 uint16_t RandF16(Lcg& lcg) {
   uint16_t bits = static_cast<uint16_t>(lcg.next() >> 16);
   bits &= 0x83FF;
@@ -85,6 +87,7 @@ size_t PlainRowBytes(int gtype, int64_t k) {
   const int64_t nb = k / static_cast<int64_t>(kQK_K);
   return gtype == 12 ? static_cast<size_t>(nb) * 144 : static_cast<size_t>(nb) * 210;
 }
+#endif  // defined(__aarch64__)
 
 // The fixture-synthesis/index helpers below are used only by the aarch64
 // oracle-tap cases; on x86 those cases compile out and -Werror=unused-function
