@@ -201,10 +201,110 @@ Stop with `NEEDS_DECISION` if the mainline arms carry a tensor or KV that neithe
   (NVFP4 with per-expert F32 scale, Q8_0, Q5_K, F32, BF16); bf16 masters are
   rejected for this CPU arm. Not implemented in W1 — correctness first, and
   the gate recipe stays `numactl --interleave=all`, one arm per process.
+- **Chat-mode exact gate: PRE-EXISTING failure 55-vs-71, coordinator-tracked,
+  not chased in W1.** The first chat prompt stops at 55 generated tokens where
+  the `abca69200` oracle stops at 71 (first token 166910 vs 174520). Reproduced
+  byte-identically on the pre-restructure stash baseline at HEAD `f68f1ad47`
+  (wave-4 PROCESS entry, 2026-11-30), so it is not a W1-wave regression; the
+  chat legs are a different golden set from the raw legs the campaign gated.
+  The owner is the coordinator; W1's completion state records it, not repairs
+  it.
+- The flash-attention split-kv decode regime (`nek1 >= 512`) and the tiled
+  regime (`neq1 >= 64`): neither executes on any graph the W1 gate issues
+  (prefill chunks `[1]+[4]`, decode `n_kv < 512` in the failing window, MoE
+  per-token `m=1`), so the `ggml_flash_attn_ext` split-kv/reduce-partials arm
+  and the `ggml_gemm_q5_K_8x8_q8_K` (M>3) tier are recorded UNEXERCISED. Both
+  are aarch64 DotProd-gated like everything they sit beside (`VT_CPU_INKLING2_Q5K_DOT`
+  default auto; the whole W1 kernel set compiles only for `__aarch64__` with
+  DotProd/i8mm), so W1 is an aarch64-only arm by construction.
+- The Q5_K gemm tier (`ggml_gemm_q5_K_8x8_q8_K`, rows > 3): NOT transcribed
+  because no graph this arm issues reaches it; recorded unexercised, same
+  reason as the split-kv regime above.
 
 ## Now
 
-ACTIVE — spec written before implementation on `/tmp/inkling2-w1`. No forward code exists at this commit.
+GATE GREEN, ROW COMPLETE for the W1 scope (2026-12-05). The exact-token gate is
+6/6 raw legs all-128 exact vs llama.cpp `abca69200` — 799/799 doctest
+assertions, gate exit 0 (`/tmp/ink2-w1-cap/w15-gate.log`), after wave 15 landed
+the Q5_K repack+gemv transcription. The chat-mode failure (55-vs-71) is
+PRE-EXISTING, reproduced byte-identically on the pre-campaign stash baseline,
+and is coordinator-tracked under `## Owed`; it is not part of the raw gate the
+row declares. Unexercised regimes are named in `## Owed`, not silently absent:
+Q5_K gemm tier, flash split-kv (>=512) decode regime, tiled regime. aarch64
+only (DotProd/i8mm gating). The gate was RE-RUN GREEN after the completion
+rebase onto `main` `7b5a69dd4` (quant seam + flash-order + chunked-prefill +
+olala landed underneath): 799/799 assertions, exit 0, 2026-12-05 — the rebase
+did not move the arithmetic. Perf axes (tok/s, RSS-resident vs
+dequant-on-demand) are owed to the benchmark rows; the `33aeb17f8`/`abca69200`
+reference rates in `## Gates / evidence` are the denominator.
+
+## Outcome
+
+**Measured.** The declared exact-token gate: 6/6 raw prompts, 128 greedy tokens
+each, token-for-token equal to the committed goldens
+`tests/parity/goldens/inkling2_loop_gguf_q4km/llamacpp-abca69200.json` and the
+UD-Q8_K_XL twin — doctest 799/799 assertions, exit 0 (wave-15,
+`/tmp/ink2-w1-cap/w15-gate.log`; full wave-by-wave ladder in
+`.agents/evidence/inkling2-loop-w1-20261125/PROCESS.md`). The campaign went
+from first-divergence at generated token 5 (wave 3) to all-128 exact through a
+strictly no-tolerance-tuning ladder: conv history/GQA/sink fixes (w1-2),
+nearest-even Q8_0 runtime tie rule + fused gemm accumulation (w4),
+layer-major prefill + repack-tier routing (w4-5), clip two-multiply + reciprocal-rms
++ staged conv sum (w6), ggml `vec_dot_f32`/`vec_dot_f16_f32` NEON transcriptions
+and explicit-fma recurrences (w7), control-op per-half rms (w13), Q8_0 expert
+down-projection onto the shared repack seam (w14), Q5_K repack+gemv
+transcription (w15).
+
+**Falsified premises — each closed with bitwise evidence, none absorbed.**
+
+- *Batch-shape premise* (w3: "m=1 can never reach the repack gemm tier's
+  arithmetic"): falsified in w5 — on the oracle's real rows the mmla/gemv tier
+  is BITWISE equal to the gemm tier (1024/1024 per row, taps.0001/0002;
+  `/tmp/ink2-w1-cap/`).
+- *Kernel-class premise* (w3 three-way verdict: the gate red comes from the
+  projection dispatch): falsified in w5/w6 — after the tie fix the projections
+  are bitwise; the residual sits in the conv/clip stage
+  (`cmp_w6*.py` captures).
+- *Scalar-order premise* (wave-10/11 "state ordering"): falsified — our
+  sources were bitwise equal to the oracle's at every mix site; the executed
+  defect was the n>=4 combine form (w11, il12 ffn_mix 892/2304 under
+  ascending-fma vs 0/2304 under the `vec_dot_f32` combine, `ours-w11.bin`
+  mutant).
+- *Fused wqkv*: falsified at source — the oracle issues separate wk/wq/wv
+  mul_mats (`inkling2.cpp:408-410`).
+- *Wrong transcription targets, three times*: (1) flash score dot as
+  `ggml_vec_dot_f32` (w7) — corrected to the F16-cache `vec_dot_f16_f32`
+  per-64-chunk double-sum (w7 addendum, att_raw 485 -> 0/3072); (2) Q5_K
+  block_q5_Kx8 "1280 B / Q4_K-style high bits" (w14 staged probe red
+  2304/2304) — corrected to 1408 B, 96 scale bytes in two 48-byte halves,
+  `make_block_q5_Kx8` (`ggml-cpu/repack.cpp:3349`), probe then 2304/2304 and
+  775296/775296 sweep; (3) wave-13 "blk.20-23 ffn type 13 = Q8_0" — corrected
+  to Q5_K from the actual byte counts, which redirected w14/w15 to the expert
+  arms.
+- *Joint-rms control* (w12: cycle1 attn_in 0.456 red with bitwise inputs): the
+  retired `loop.py` joint-rms reference was the wrong op; the oracle
+  normalizes each concat half independently (`ggml-cpu/ops.cpp:4269-4289`).
+  Fixed in w13; mutant fails 24 assertions (`w13-red.log`).
+- *Wrong quantizer tie rule* (w4): the seam's scalar roundf reference
+  (ties-away-from-zero) vs ggml's runtime nearest-even (`vcvtnq`/magic-number)
+  — one exact-.5 tie corrupted a whole gemm row; `QuantizeRowQ8_0Runtime` now
+  feeds both tiers, golden re-pinned `0xda8cffe505d4fb0f`.
+- *Wrong `ggml_v_expf` form* and the *rope/headnorm/clip/rms/conv/combine
+  forms*: each pinned against the executed oracle chain before replacement —
+  clip is two rounded multiplies, rms/l2_norm multiply by the reciprocal,
+  conv is a staged f32 static sum plus per-lag dynamic adds, the n>=4 bank
+  combine is a `vec_dot_f32` call (w6/w11 taps; `cmp_w6*.py`, `cmp_w11*.py`,
+  `cmp_w12g`).
+
+All oracle-side evidence is in `/tmp/ink2-w1-cap/` (taps, comparators, probe
+sources, gate logs); the committed record trail is the lane PROCESS.md.
+
+**Rejected defaults.** The repack tier is runtime-gated auto (DotProd probe),
+not forced: x86 and pre-DotProd aarch64 keep the proven vec_dot reference, and
+the A/B leg (`VT_CPU_INKLING2_Q5K_DOT=0`) exists so the tiers stay comparable
+in one binary. The W1 gate keeps stored-quant arithmetic (no f32 masters) per
+the 2026-11-26 amendment; dequant-on-demand stays owed with its measured RSS
+motivation.
 
 ## Git integration
 
