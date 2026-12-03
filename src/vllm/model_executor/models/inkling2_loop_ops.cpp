@@ -411,6 +411,72 @@ void Inkling2ConvStep(float* hist, float* out, const float* cur,
                 sizeof(float) * static_cast<size_t>(channels));
 }
 
+
+// Transcription of ggml_vec_dot_f32's non-SVE NEON branch
+// (ggml-cpu/vec.cpp:11, vec.cpp:105-152: GGML_F32_STEP=16, GGML_F32_EPR=4,
+// four f32 accumulator vectors, GGML_F32x4_REDUCE pairwise tree, then the
+// scalar leftovers). This is the kernel ggml's flash_attn_ext executes for
+// the score dot when the K cache is F32 (ggml-cpu.c:219-224:
+// vec_dot = ggml_vec_dot_f32, vec_dot_type = F32, so Q is not converted).
+// The double-accumulating Dot above is the scalar (GGML_SIMD-off) fallback
+// and differs from the executed NEON form by 1-ULP dust, which was the
+// wave-7 att_raw defect. Validated bitwise 7680/7680 cases against the
+// live libggml-cpu.so of the pinned tap build (abca69200), including the
+// fmul+fadd groups-of-4 and explicit-fma tail of the executed binary.
+float Inkling2DotF32Vec(const float* x, const float* y, int64_t n) {
+  constexpr int64_t kStep = 16;  // GGML_F32_STEP
+  constexpr int64_t kEpr = 4;    // GGML_F32_EPR
+  constexpr int64_t kArr = kStep / kEpr;  // GGML_F32_ARR
+  float sumf = 0.0F;
+  const int64_t np = n & ~(kStep - 1);
+  float sum[kArr][kEpr] = {};
+  for (int64_t i = 0; i < np; i += kStep) {
+    for (int64_t j = 0; j < kArr; ++j) {
+      for (int64_t l = 0; l < kEpr; ++l) {
+        sum[j][l] =
+            std::fma(x[i + j * kEpr + l], y[i + j * kEpr + l], sum[j][l]);
+      }
+    }
+  }
+  // GGML_F32x4_REDUCE: vaddq pairs, then GGML_F32x4_REDUCE_ONE (vaddvq_f32).
+  for (int64_t l = 0; l < kEpr; ++l) sum[0][l] += sum[2][l];
+  for (int64_t l = 0; l < kEpr; ++l) sum[1][l] += sum[3][l];
+  for (int64_t l = 0; l < kEpr; ++l) sum[0][l] += sum[1][l];
+  sumf = (sum[0][0] + sum[0][1]) + (sum[0][2] + sum[0][3]);
+  // Leftovers: the executed binary groups them by 4 as fmul then fadd
+  // (no contraction) and runs the <=3 remainder as explicit fma.
+  int64_t i = np;
+  for (; i + kEpr <= n; i += kEpr) {
+    const float p0 = x[i] * y[i];
+    const float p1 = x[i + 1] * y[i + 1];
+    const float p2 = x[i + 2] * y[i + 2];
+    const float p3 = x[i + 3] * y[i + 3];
+    sumf = sumf + p0;
+    sumf = p1 + sumf;
+    sumf = p2 + sumf;
+    sumf = sumf + p3;
+  }
+  for (; i < n; ++i) sumf = std::fma(x[i], y[i], sumf);
+  return sumf;
+}
+
+// ggml_vec_dot_f16_f32's GGML_SIMD branch (ggml-cpu/vec.cpp:425-449): the
+// F16 key is widened to F32 and dotted with ggml_vec_dot_f32 in 64-element
+// chunks, with the chunk results accumulated in ggml_float (double) and a
+// final scalar ggml_float tail. The K argument holds F16-rounded values
+// already (the emulated cache), so widening is the identity here.
+float Inkling2DotF16F32(const float* x, const float* y, int64_t n) {
+  double sumf = 0.0;
+  int64_t i = 0;
+  for (; i + 64 <= n; i += 64)
+    sumf += static_cast<double>(Inkling2DotF32Vec(x + i, y + i, 64));
+  if (i < n) {
+    sumf += static_cast<double>(Inkling2DotF32Vec(x + i, y + i, n - i));
+    i = n;
+  }
+  return static_cast<float>(sumf);
+}
+
 void Inkling2AttentionStep(float* out, const float* q,
                            const std::vector<const float*>& keys,
                            const std::vector<const float*>& vals,
@@ -434,7 +500,14 @@ void Inkling2AttentionStep(float* out, const float* q,
     for (int64_t j = 0; j < n_kv; ++j) {
       const float mv = F32FromF16(F16FromF32(bias[j * heads + h]));
       if (mv == -std::numeric_limits<float>::infinity()) continue;
-      float s = Dot(qh, keys[static_cast<size_t>(j)] + kh * head_dim, head_dim) * scale;
+      // The flash K tensor is the F16 cache row, so the executed score dot
+      // is ggml_vec_dot_f16_f32 (ggml-cpu.c:226-230), which widens the F16
+      // key to F32 in 64-element chunks and sums the chunk results in
+      // double (vec.cpp:425-449). Our cache rows already hold the
+      // F16-rounded values.
+      float s = Inkling2DotF16F32(keys[static_cast<size_t>(j)] + kh * head_dim,
+                                  qh, head_dim) *
+                scale;
       s += mv;
       const float Mold = M;
       float ms = 1.0F;
@@ -449,7 +522,10 @@ void Inkling2AttentionStep(float* out, const float* q,
       const float* v = vals[static_cast<size_t>(j)] + kh * head_dim;
       for (int64_t d = 0; d < head_dim; ++d)
         acc[static_cast<size_t>(d)] = std::fma(v[d], vs, acc[static_cast<size_t>(d)]);
-      S = S * ms + vs;
+      // The pinned oracle build compiles with the default
+      // -ffp-contract=fast, so this recurrence executes as one fmaf; this
+      // tree builds with -ffp-contract=off, hence the explicit fma.
+      S = std::fma(S, ms, vs);
     }
     float ss = 0.0F;  // oracle passes a zero sink tensor to build_attn
     float ms = 1.0F;
@@ -461,7 +537,7 @@ void Inkling2AttentionStep(float* out, const float* q,
     } else {
       vs = std::exp(ss - M);
     }
-    S = S * ms + vs;
+    S = std::fma(S, ms, vs);
     float* oh = out + h * head_dim;
     const float inv = S == 0.0F ? 0.0F : 1.0F / S;
     for (int64_t d = 0; d < head_dim; ++d) oh[d] = acc[d] * inv;

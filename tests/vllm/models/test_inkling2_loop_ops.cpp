@@ -45,6 +45,84 @@ Inkling2LoopTensor Tensor(std::vector<int64_t> shape, const std::vector<float>& 
 
 }  // namespace
 
+
+
+TEST_CASE("inkling2_loop flash score dot bit-matches ggml_vec_dot_f16_f32") {
+  // The flash K tensor is the F16 cache row, so the executed score dot is
+  // ggml_vec_dot_f16_f32's GGML_SIMD branch: per-64-chunk ggml_vec_dot_f32
+  // results summed in f64 (ggml-cpu/vec.cpp:425-449). Pinned against the
+  // live libggml-cpu.so of the pinned tap build (abca69200) under the
+  // project's own -ffp-contract=off flags; bit-pinned goldens, one seeded
+  // generator per case.
+  struct Case {
+    unsigned seed;
+    float x0;
+    float want;
+  };
+  constexpr Case kCases[] = {
+      {20261203u, 0.878904521F, -16.0916786F},
+      {20261204u, -1.21295893F, -3.96095514F},
+      {20261205u, -2.09395981F, -18.9713593F},
+      {20261206u, 0.639203906F, 12.4298801F},
+  };
+  for (const Case& c : kCases) {
+    std::mt19937 gen(c.seed);
+    std::normal_distribution<float> d(0.0F, 1.0F);
+    std::vector<float> xf(128), y(128);
+    for (int64_t i = 0; i < 128; ++i) {
+      xf[static_cast<size_t>(i)] = d(gen);
+      y[static_cast<size_t>(i)] = d(gen);
+    }
+    REQUIRE(xf[0] == c.x0);
+    std::vector<float> xr(128);
+    for (int64_t i = 0; i < 128; ++i) {
+      const auto h = static_cast<_Float16>(xf[static_cast<size_t>(i)]);
+      xr[static_cast<size_t>(i)] = static_cast<float>(h);
+    }
+    CHECK(vllm::Inkling2DotF16F32(xr.data(), y.data(), 128) == c.want);
+  }
+}
+
+TEST_CASE("inkling2_loop f32 score dot bit-matches ggml_vec_dot_f32") {
+  // The flash_attn_ext score dot for an F32 K cache is ggml_vec_dot_f32's
+  // NEON branch (ggml-cpu/vec.cpp:105-152), not the double-accumulating
+  // scalar fallback. Pinned against the live libggml-cpu.so of the pinned
+  // tap build (abca69200); the sequence below reproduces the vectors the
+  // goldens were captured from.
+  struct Case {
+    int64_t n;
+    float want;
+  };
+  // Goldens captured from the live libggml-cpu.so under the project's own
+  // -ffp-contract=off flags (the generator draws are themselves
+  // contraction-sensitive), bit-pinned to survive decimal round-trip.
+  constexpr Case kCases[] = {
+      {128, -22.4058952F}, {128, -3.87644577F},  {128, -12.3237677F},
+      {128, -15.6224155F}, {23, -1.21663249F},   {23, -1.90797222F},
+      {23, -1.30924237F},  {23, 0.53867352F},
+  };
+  std::mt19937 gen(20261202);
+  std::normal_distribution<float> d(0.0F, 1.0F);
+  int scalar_would_lose = 0;
+  for (const Case& c : kCases) {
+    std::vector<float> x(static_cast<size_t>(c.n)),
+        y(static_cast<size_t>(c.n));
+    for (int64_t i = 0; i < c.n; ++i) {
+      x[static_cast<size_t>(i)] = d(gen);
+      y[static_cast<size_t>(i)] = d(gen);
+    }
+    CHECK(vllm::Inkling2DotF32Vec(x.data(), y.data(), c.n) == c.want);
+    double acc = 0.0;
+    for (int64_t i = 0; i < c.n; ++i)
+      acc += static_cast<double>(x[static_cast<size_t>(i)]) *
+             y[static_cast<size_t>(i)];
+    if (static_cast<float>(acc) != c.want) ++scalar_would_lose;
+  }
+  // Mutation guard: the pinned goldens must discriminate the NEON form from
+  // the old double-accumulating mirror. If they ever agree, the pin is blind.
+  CHECK(scalar_would_lose > 0);
+}
+
 TEST_CASE("inkling2_loop served logits cannot sample a padded id") {
   // The runner samples over config.vocab_size (the padded GGUF width). A
   // temperature-0 step must return the argmax of the ORACLE's unpadded vocab,

@@ -67,6 +67,19 @@ void Inkling2ConvStep(float* hist, float* out, const float* cur,
 /// `bias` is [tokens * keys * heads], the gathered relative bias minus the
 /// sink projection; `keys`/`vals` are one row per key [kv_heads * head_dim].
 /// The extra zero-logit sink contributes the +1 in the softmax denominator.
+// ggml_vec_dot_f32 (ggml-cpu/vec.cpp:11), the non-SVE NEON branch: four
+/// f32 accumulator vectors, step 16, pairwise tree reduce, and the executed
+/// binary's fmul+fadd groups-of-4 / explicit-fma tail. This is the score dot
+/// ggml's flash_attn_ext runs when the K cache is F32 (ggml-cpu.c:219-224);
+/// the double-accumulating scalar form differs by 1-ULP dust.
+float Inkling2DotF32Vec(const float* x, const float* y, int64_t n);
+
+// ggml_vec_dot_f16_f32 (ggml-cpu/vec.cpp:380), the GGML_SIMD branch: f64
+// accumulation of per-64-chunk ggml_vec_dot_f32 results over the F16 key
+// (already rounded; widening is the identity). This is the flash_attn_ext
+// score dot when the K cache is F16 (ggml-cpu.c:226-230).
+float Inkling2DotF16F32(const float* x, const float* y, int64_t n);
+
 void Inkling2AttentionStep(float* out, const float* q,
                            const std::vector<const float*>& keys,
                            const std::vector<const float*>& vals,
