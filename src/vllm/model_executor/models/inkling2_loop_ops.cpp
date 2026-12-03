@@ -407,19 +407,24 @@ void Inkling2Control(float* out, const float* cur, const float* msg,
   for (int64_t t = 0; t < tokens; ++t) {
     const float* c = cur + t * dim;
     const float* m = msg + t * dim;
-    // ggml_concat along dim 1, then rms_norm over the 2*dim row (eps 1e-6).
-    std::memcpy(pair.data(), c, sizeof(float) * static_cast<size_t>(dim));
-    std::memcpy(pair.data() + dim, m, sizeof(float) * static_cast<size_t>(dim));
-    double sum = 0.0;
-    for (int64_t i = 0; i < 2 * dim; ++i) {
-      const float sq = pair[static_cast<size_t>(i)] *
-                       pair[static_cast<size_t>(i)];
-      sum += static_cast<double>(sq);
-    }
-    const float rms = std::sqrt(static_cast<float>(sum / (2 * dim)) + 1e-6F);
-    const float inv = 1.0F / rms;
-    for (int64_t i = 0; i < 2 * dim; ++i)
-      pair[static_cast<size_t>(i)] *= inv;
+    // ggml_concat stacks cur and message along dim 1 -> (dim, 2, tokens);
+    // ggml_rms_norm then normalizes over ne00 = dim, so each HALF carries its
+    // own rms (ops.cpp:4269-4289) and only afterwards is the gate reshaped to
+    // (2*dim, tokens). Normalizing the joint 2*dim row is a different op.
+    // Scale form matches ggml: mean = float(sum/ne00) with a double sum of
+    // f32-rounded squares, scale = 1/sqrtf(mean + eps), y = x*scale.
+    auto rms_half = [dim](const float* x, float* y) {
+      double sum = 0.0;
+      for (int64_t i = 0; i < dim; ++i) {
+        const float sq = x[i] * x[i];
+        sum += static_cast<double>(sq);
+      }
+      const float mean = static_cast<float>(sum / dim);
+      const float scale = 1.0F / std::sqrt(mean + 1e-6F);
+      for (int64_t i = 0; i < dim; ++i) y[i] = x[i] * scale;
+    };
+    rms_half(c, pair.data());
+    rms_half(m, pair.data() + dim);
     MatVec(hidden.data(), down, pair.data());
     MatVec(g.data(), gain, hidden.data());
     MatVec(f.data(), forget, hidden.data());
