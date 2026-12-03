@@ -117,6 +117,10 @@ void MatVec(float* out, const Inkling2LoopTensor& w, const float* x) {
 
 }  // namespace
 
+// Measurement-only tap writer, defined in inkling2_loop_paged.cpp.
+void Inkling2TapWrite(const char* name, int64_t layer,
+                      const std::vector<float>& v);
+
 void Inkling2MatVec(float* out, const Inkling2LoopTensor& w, const float* x) {
   const int64_t rows = w.shape[0];
   const int64_t cols = w.shape[1];
@@ -642,7 +646,18 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
   std::vector<float> logits(static_cast<size_t>(ne));
   std::vector<float> probs(static_cast<size_t>(ne));
   std::vector<float> selection(static_cast<size_t>(ne));
-  MatVec(logits.data(), w.ffn_gate_inp, x);
+  // expert_router_f32=true (inkling2.cpp:129): the router weight stays F32 in
+  // the GGUF, so ggml's F32 traits run the NEON ggml_vec_dot_f32 branch
+  // (ggml-cpu.c:219-224), not the double-accumulating scalar fallback the
+  // generic Inkling2MatVec f32 arm implements.
+  {
+    const float* rw = w.ffn_gate_inp.Ptr();
+    RowPool::Get().Run(ne, [out = logits.data(), rw, x, hidden](int64_t a,
+                                                                 int64_t b) {
+      for (int64_t e = a; e < b; ++e)
+        out[e] = Inkling2DotF32Vec(rw + e * hidden, x, hidden);
+    });
+  }
   for (int64_t e = 0; e < ne; ++e) {
     probs[static_cast<size_t>(e)] =
         1.0F / (1.0F + std::exp(-logits[static_cast<size_t>(e)]));
@@ -665,11 +680,17 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
     weights[static_cast<size_t>(j)] = probs[static_cast<size_t>(idx[static_cast<size_t>(j)])];
     sum += weights[static_cast<size_t>(j)];
   }
-  for (int64_t j = 0; j < k; ++j)
-    weights[static_cast<size_t>(j)] =
-        static_cast<float>(weights[static_cast<size_t>(j)] /
-                           (sum + 1e-20)) *
-        p.route_scale;
+  // ggml executes ggml_sum_rows (double accumulate, f32 store) then
+  // ggml_scale_bias(wsum, 1.0f, eps) then an f32 ggml_div — so the sum and
+  // the eps add round to f32 first and each weight divides in f32, unlike a
+  // single double-precision division (llama-graph.cpp:2492-2513).
+  const float denom = static_cast<float>(sum) + 1e-20F;
+  const bool scale_w = p.route_scale != 0.0F && p.route_scale != 1.0F;
+  for (int64_t j = 0; j < k; ++j) {
+    float nw = weights[static_cast<size_t>(j)] / denom;
+    if (scale_w) nw *= p.route_scale;
+    weights[static_cast<size_t>(j)] = nw;
+  }
 
   std::fill(out, out + hidden, 0.0F);
   std::vector<float> gate(static_cast<size_t>(inter));
@@ -697,6 +718,11 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
   std::vector<uint8_t> qx(static_cast<size_t>(hidden / inkling2_dots::kQ8_0Group *
                                               inkling2_dots::kQ8_0BlockBytes));
   if (nvfp4) inkling2_dots::QuantizeRowQ8_0(x, hidden, qx.data());
+  const bool taps = std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
+  std::vector<float> t_gu(static_cast<size_t>(taps ? k * 2 * inter : 0));
+  std::vector<float> t_si(static_cast<size_t>(taps ? k * inter : 0));
+  std::vector<float> t_dn(static_cast<size_t>(taps ? k * hidden : 0));
+  std::vector<float> t_wt(static_cast<size_t>(taps ? k * hidden : 0));
   for (int64_t j = 0; j < k; ++j) {
     const int64_t e = idx[static_cast<size_t>(j)];
     const float* gu = w.gate_up_exps.Ptr() + (e * 2 * inter) * hidden;
@@ -725,15 +751,27 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
       }
     });
     // situ(gate, up) = beta*tanh(gate/beta)*sigmoid(gate) * lb*tanh(up/lb).
+    // ggml executes each beta scale as TWO rounded f32 multiplies via
+    // ggml_scale(ggml_tanh(ggml_scale(v, 1/beta)), beta)
+    // (llama-graph.cpp:2636-2643), i.e. tanh(v * fl(1/beta)) * beta — a
+    // divide-by-beta rounds differently from multiply-by-reciprocal.
+    const float invb = 1.0F / p.situ_beta;
+    const float invl =
+        p.situ_linear_beta > 0.0F ? 1.0F / p.situ_linear_beta : 0.0F;
     for (int64_t i = 0; i < inter; ++i) {
       const float g = gate[static_cast<size_t>(i)];
       const float u = up[static_cast<size_t>(i)];
-      float a = p.situ_beta * std::tanh(g / p.situ_beta) *
+      float a = std::tanh(g * invb) * p.situ_beta *
                 (1.0F / (1.0F + std::exp(-g)));
       a *= p.situ_linear_beta > 0.0F
-               ? p.situ_linear_beta * std::tanh(u / p.situ_linear_beta)
+               ? std::tanh(u * invl) * p.situ_linear_beta
                : u;
       act[static_cast<size_t>(i)] = a;
+    }
+    if (taps) {
+      std::memcpy(t_gu.data() + (static_cast<size_t>(j) * 2 * inter), gate.data(), static_cast<size_t>(inter) * sizeof(float));
+      std::memcpy(t_gu.data() + (static_cast<size_t>(j) * 2 + 1) * inter, up.data(), static_cast<size_t>(inter) * sizeof(float));
+      std::memcpy(t_si.data() + static_cast<size_t>(j) * inter, act.data(), static_cast<size_t>(inter) * sizeof(float));
     }
     std::vector<uint8_t> qact(static_cast<size_t>(inter / inkling2_dots::kQ8_0Group *
                                                   inkling2_dots::kQ8_0BlockBytes));
@@ -756,7 +794,23 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
       }
     });
     const float wt = weights[static_cast<size_t>(j)];
-    for (int64_t r = 0; r < hidden; ++r) out[r] += wt * down[static_cast<size_t>(r)];
+    for (int64_t r = 0; r < hidden; ++r) {
+      if (taps) {
+        t_dn[static_cast<size_t>(j * hidden + r)] = down[static_cast<size_t>(r)];
+        t_wt[static_cast<size_t>(j * hidden + r)] = wt * down[static_cast<size_t>(r)];
+      }
+      out[r] += wt * down[static_cast<size_t>(r)];
+    }
+  }
+  if (taps) {
+    Inkling2TapWrite("moe_logits", 0, logits);
+    Inkling2TapWrite("moe_probs", 0, probs);
+    Inkling2TapWrite("moe_sel", 0, selection);
+    Inkling2TapWrite("moe_weights", 0, weights);
+    Inkling2TapWrite("moe_gate_up", 0, t_gu);
+    Inkling2TapWrite("moe_situ", 0, t_si);
+    Inkling2TapWrite("moe_down", 0, t_dn);
+    Inkling2TapWrite("moe_weighted", 0, t_wt);
   }
 }
 

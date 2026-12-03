@@ -122,6 +122,11 @@ void Sigmoid(float* out, const float* x, int64_t n) {
 
 }  // namespace
 
+void Inkling2TapWrite(const char* name, int64_t layer,
+                      const std::vector<float>& v) {
+  TapWrite(name, layer, v);
+}
+
 void Inkling2LoopServeLogits(float* out, const float* scores, int64_t vocab,
                              int64_t vocab_padded, float softcap) {
   for (int64_t i = 0; i < vocab_padded; ++i)
@@ -394,7 +399,6 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         Inkling2RmsNorm(in1.data(), in1.data(), b.k_inp_norm.Ptr(), 1, H, p.eps);
         Inkling2RmsNorm(in2.data(), in2.data(), b.v_inp_norm.Ptr(), 1, H, p.eps);
       }
-
       if (dump) TapWrite("attn_in", ip, in0);
       if (std::getenv("VT_INKLING2_TAPS_OUT") != nullptr && ip == 0) {
         TapWrite("in1", ip, in1);
