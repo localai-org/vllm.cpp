@@ -1106,8 +1106,13 @@ TEST_CASE("inkling2_loop short conv accumulates in staged f32 like ggml") {
 }
 
 
-TEST_CASE("inkling2_loop controller matches the per-stream reference") {
-  // loop.py::Inkling2MessageController.forward, fp32 reference; rank 64.
+TEST_CASE("inkling2_loop controller matches the ggml control form") {
+  // Oracle (llama.cpp abca69200) inkling2.cpp:330-343: gate = concat(cur,
+  // message) along dim 1 -> (dim, 2, tokens); ggml_rms_norm(eps 1e-6)
+  // normalizes over ne00 = dim, so EACH HALF carries its own rms
+  // (ggml-cpu/ops.cpp:4269-4289); only then is the gate reshaped to
+  // (2*dim, tokens). The retired joint 2*dim normalization is a different op
+  // and was the wave-13 red (0.456 at cycle1 ip6 attn_in, bitwise inputs).
   constexpr int64_t dim = 128, rank = 64;
   std::vector<float> c = Rnd(dim, 21), m = Rnd(dim, 22);
   auto down = Tensor({rank, 2 * dim}, Rnd(rank * 2 * dim, 23));
@@ -1116,13 +1121,21 @@ TEST_CASE("inkling2_loop controller matches the per-stream reference") {
   std::vector<float> got(static_cast<size_t>(dim));
   vllm::Inkling2Control(got.data(), c.data(), m.data(), down, gain, forget, 1,
                         dim, rank);
+  // ggml-form reference: per-half rms (double sum of f32-rounded squares,
+  // mean = float(sum/dim), scale = 1/sqrtf(mean + eps), y = x*scale).
   std::vector<float> pair(static_cast<size_t>(2 * dim));
-  std::memcpy(pair.data(), c.data(), sizeof(float) * static_cast<size_t>(dim));
-  std::memcpy(pair.data() + dim, m.data(), sizeof(float) * static_cast<size_t>(dim));
-  double ss = 0.0;
-  for (float v : pair) ss += static_cast<double>(v) * v;
-  const float rms = std::sqrt(static_cast<float>(ss / (2 * dim)) + 1e-6F);
-  for (float& v : pair) v /= rms;
+  auto norm_half = [dim](const float* x, float* y) {
+    double s = 0.0;
+    for (int64_t i = 0; i < dim; ++i) {
+      const float sq = x[i] * x[i];
+      s += static_cast<double>(sq);
+    }
+    const float mean = static_cast<float>(s / dim);
+    const float scale = 1.0F / std::sqrt(mean + 1e-6F);
+    for (int64_t i = 0; i < dim; ++i) y[i] = x[i] * scale;
+  };
+  norm_half(c.data(), pair.data());
+  norm_half(m.data(), pair.data() + dim);
   auto dot = [](const float* a, const float* b, int64_t n) {
     double s = 0.0;
     for (int64_t i = 0; i < n; ++i) s += static_cast<double>(a[i]) * b[i];
@@ -1139,6 +1152,85 @@ TEST_CASE("inkling2_loop controller matches the per-stream reference") {
                        std::tanh(g) * m[static_cast<size_t>(d)];
     CHECK(Close(got[static_cast<size_t>(d)], want, 1e-5F, 1e-5F));
   }
+}
+
+TEST_CASE("inkling2_loop controller normalizes cur and message halves separately") {
+  // Discriminating bitwise pin: a case where the joint 2*dim rms and the
+  // per-half rms differ, asserting the exact per-half values. The joint form
+  // fails this by construction (verified: the pre-fix binary was red here).
+  constexpr int64_t dim = 4, rank = 2;
+  const std::vector<float> c = {1.0F, 2.0F, 3.0F, 4.0F};
+  const std::vector<float> m = {100.0F, 0.5F, -3.0F, 7.0F};
+  auto down = Tensor({rank, 2 * dim},
+                     std::vector<float>{0.1F, -0.2F, 0.3F, 0.4F, -0.5F, 0.6F,
+                                        -0.7F, 0.8F, 0.9F, -1.0F, 1.1F, -1.2F,
+                                        1.3F, -1.4F, 1.5F, -1.6F});
+  auto gain = Tensor({dim, rank},
+                     std::vector<float>{0.25F, -0.75F, 0.5F, -0.25F, 0.125F,
+                                        -0.375F, 0.625F, -0.875F});
+  auto forget = Tensor({dim, rank},
+                       std::vector<float>{-0.5F, 0.5F, -0.25F, 0.75F, 0.375F,
+                                          -0.625F, 0.875F, -0.125F});
+  std::vector<float> got(static_cast<size_t>(dim));
+  vllm::Inkling2Control(got.data(), c.data(), m.data(), down, gain, forget, 1,
+                        dim, rank);
+  std::vector<float> pair(static_cast<size_t>(2 * dim));
+  auto norm_half = [dim](const float* x, float* y) {
+    double s = 0.0;
+    for (int64_t i = 0; i < dim; ++i) {
+      const float sq = x[i] * x[i];
+      s += static_cast<double>(sq);
+    }
+    const float mean = static_cast<float>(s / dim);
+    const float scale = 1.0F / std::sqrt(mean + 1e-6F);
+    for (int64_t i = 0; i < dim; ++i) y[i] = x[i] * scale;
+  };
+  norm_half(c.data(), pair.data());
+  norm_half(m.data(), pair.data() + dim);
+  auto dot = [](const float* a, const float* b, int64_t n) {
+    double s = 0.0;
+    for (int64_t i = 0; i < n; ++i) s += static_cast<double>(a[i]) * b[i];
+    return static_cast<float>(s);
+  };
+  std::vector<float> g(static_cast<size_t>(dim)), f(static_cast<size_t>(dim));
+  for (int64_t d = 0; d < dim; ++d) {
+    const float h0 = dot(down.Ptr(), pair.data(), 2 * dim);
+    const float h1 = dot(down.Ptr() + 2 * dim, pair.data(), 2 * dim);
+    g[static_cast<size_t>(d)] = h0 * gain.Ptr()[static_cast<size_t>(d * rank)] +
+           h1 * gain.Ptr()[static_cast<size_t>(d * rank + 1)];
+    f[static_cast<size_t>(d)] = h0 * forget.Ptr()[static_cast<size_t>(d * rank)] +
+           h1 * forget.Ptr()[static_cast<size_t>(d * rank + 1)];
+  }
+  for (int64_t d = 0; d < dim; ++d) {
+    const float want =
+        (c[static_cast<size_t>(d)] - std::tanh(f[static_cast<size_t>(d)]) * c[static_cast<size_t>(d)]) +
+        std::tanh(g[static_cast<size_t>(d)]) * m[static_cast<size_t>(d)];
+    // The dot tier inside Inkling2MatVec (ggml NEON vec_dot_f32) rounds
+    // differently from this scalar double-accumulating reference, so this
+    // pin is near-exact rather than bitwise; the joint-rms mutant fails it
+    // by orders of magnitude (red: 0.530556 vs -1.00826).
+    CHECK(Close(got[static_cast<size_t>(d)], want, 1e-5F, 1e-5F));
+  }
+  // The joint 2*dim normalization must NOT reproduce this: show the two
+  // forms actually differ on these inputs.
+  std::vector<float> joint;
+  joint.insert(joint.end(), c.begin(), c.end());
+  joint.insert(joint.end(), m.begin(), m.end());
+  double ss = 0.0;
+  for (float v : joint) {
+    const float sq = v * v;
+    ss += static_cast<double>(sq);
+  }
+  const float joint_scale =
+      1.0F / std::sqrt(static_cast<float>(ss / (2 * dim)) + 1e-6F);
+  double cs = 0.0;
+  for (int64_t i = 0; i < dim; ++i) {
+    const float sq = c[static_cast<size_t>(i)] * c[static_cast<size_t>(i)];
+    cs += static_cast<double>(sq);
+  }
+  const float half_scale =
+      1.0F / std::sqrt(static_cast<float>(cs / dim) + 1e-6F);
+  REQUIRE(joint_scale != half_scale);
 }
 
 TEST_CASE("inkling2_loop f32 MatVec dot bit-matches ggml_vec_dot_f32") {
