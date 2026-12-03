@@ -16,6 +16,7 @@
 
 #include "vllm/model_executor/models/inkling2_loop.h"
 #include "vllm/model_executor/models/inkling2_ggml_dots.h"
+#include "vllm/model_executor/models/inkling2_q5k_repack_gemv.h"
 #include "vt/quant.h"
 #include "vllm/model_executor/models/inkling2_loop_ops.h"
 #include "vllm/model_executor/models/inkling2_loop_paged.h"
@@ -1324,4 +1325,162 @@ TEST_CASE("inkling2_loop Q8_0 mmla nrc=2 dot matches pinned ggml") {
   CHECK(b[1] == 0x41116bc9U);
   CHECK(b[2] == 0x41a499fdU);
   CHECK(b[3] == 0xbfdee314U);
+}
+
+namespace {
+// Deterministic fixture bytes shared by the two Q5_K repack+gemv pins below.
+// Same LCG as the wave-15 fixture generator (/tmp/ink2-w1-cap/genq5kfix.cpp);
+// the generator's raw-bytes checksum 0x63083378 pins the stream.
+uint32_t g_q5k_fixture_state = 0x12345678u;
+uint32_t Q5KFixtureLcg() {
+  g_q5k_fixture_state = g_q5k_fixture_state * 1664525u + 1013904223u;
+  return g_q5k_fixture_state;
+}
+// Each pin rebuilds the SAME fixture: reset to the generator seed first, so
+// test order can never change the bytes.
+void Q5KFixtureReset() { g_q5k_fixture_state = 0x12345678u; }
+std::vector<uint8_t> Q5KFixtureWeights() {
+  const int rows = 32, esz = 176;
+  std::vector<uint8_t> raw(static_cast<size_t>(rows) * esz);
+  for (auto& b : raw) b = static_cast<uint8_t>(Q5KFixtureLcg() >> 16);
+  for (int r = 0; r < rows; ++r) {
+    uint8_t* p = raw.data() + r * esz;
+    for (int i = 0; i < 8; ++i) {
+      uint16_t hv = static_cast<uint16_t>(0x3800u | (Q5KFixtureLcg() & 0x3ffu));
+      p[2 * i] = static_cast<uint8_t>(hv & 0xff);
+      p[2 * i + 1] = static_cast<uint8_t>(hv >> 8);
+      hv = static_cast<uint16_t>(0x3000u | (Q5KFixtureLcg() & 0x3ffu));
+      p[2 + 2 * i] = static_cast<uint8_t>(hv & 0xff);
+      p[2 + 2 * i + 1] = static_cast<uint8_t>(hv >> 8);
+    }
+  }
+  return raw;
+}
+std::vector<float> Q5KFixtureX() {
+  std::vector<float> x(256);
+  for (int i = 0; i < 256; ++i) {
+    x[static_cast<size_t>(i)] =
+        (static_cast<float>(static_cast<int>(Q5KFixtureLcg() % (1u << 20))) /
+         262144.0F) - 2.0F;
+  }
+  return x;
+}
+// Expected gate/up outputs, captured from the LIVE libggml-cpu.so of the
+// pinned tap build (quantize_row_q8_K + ggml_gemv_q5_K_8x8_q8_K on the
+// oracle's own repack_q5_K_to_q5_K_8_bl(8) bytes).
+constexpr uint32_t kQ5KGolden[32] = {
+    0xc63af0f9U, 0xc65d9faaU, 0xc62ecc56U, 0xc6a1fb19U, 0xc618bc6fU,
+    0xc6a5ab1fU, 0xc696d8ceU, 0xc6134305U, 0xc62fae8aU, 0xc5ede248U,
+    0xc6949c6aU, 0xc63b8c7fU, 0xc680c23cU, 0xc62ea8e2U, 0xc6923617U,
+    0xc64e955aU, 0xc60aa723U, 0xc6037c25U, 0xc5f8fc88U, 0xc638643aU,
+    0xc664af72U, 0xc68a04a9U, 0xc6cf7962U, 0xc45085b3U, 0xc649bf25U,
+    0xc65fff97U, 0xc673cf7dU, 0xc5e8681aU, 0xc6823fd2U, 0xc5f8dea8U,
+    0xc656b204U, 0xc65a25feU};
+inline float Q5KGoldenFloat(size_t i) {
+  float f = 0.0F;
+  std::memcpy(&f, &kQ5KGolden[i], 4);
+  return f;
+}
+}  // namespace
+
+TEST_CASE("inkling2_loop Q5_K expert repack+gemv tier matches pinned ggml") {
+  // Wave 15: verbatim transcription of repack_q5_K_to_q5_K_8_bl(8)
+  // (ggml-cpu/repack.cpp:3730) and ggml_gemv_q5_K_8x8_q8_K
+  // (arch/arm/repack.cpp:1198). The transcription was proven bitwise against
+  // the live tap-build library: 11057024/11057024 repack bytes (dlsym'd
+  // oracle repacker) and 775296/775296 gemv outputs across 8 shapes x 48
+  // activations; this pin keeps the executed byte contract from drifting.
+  if (!vllm::inkling2_q5k::GemvActive()) return;
+  Q5KFixtureReset();
+  const auto raw = Q5KFixtureWeights();
+  // Self-check the fixture stream against the generator.
+  uint32_t c = 0;
+  for (auto b : raw) c = c * 31u + b;
+  REQUIRE(c == 0x63083378u);
+  std::vector<uint8_t> repacked(static_cast<size_t>(32 / 8) * 1408);
+  vllm::inkling2_q5k::RepackQ5KExpert(raw.data(), 32, 256, repacked.data());
+  const auto x = Q5KFixtureX();
+  std::vector<uint8_t> qx(292);
+  vllm::inkling2_dots::QuantizeRowQ8_K(x.data(), 256, qx.data());
+  std::vector<float> out(32);
+  vllm::inkling2_q5k::GemvQ5K8x8Q8K(256, 32, out.data(), repacked.data(),
+                                    qx.data());
+  for (int i = 0; i < 32; ++i) {
+    uint32_t b = 0;
+    std::memcpy(&b, &out[static_cast<size_t>(i)], 4);
+    CHECK(b == kQ5KGolden[i]);
+  }
+}
+
+TEST_CASE("inkling2_loop MoE routes Q5_K gate/up through the repack gemv tier") {
+  // Reachability pin: the dispatch predicate must select the wave-15 tier
+  // for a Q5_K expert tensor, and the served MoE output must be the oracle
+  // tier's, not the vec_dot reference's. The fixture is discriminating: the
+  // vec_dot arm disagrees with the pinned oracle words below (verified by
+  // mutation in wave 15).
+  if (!vllm::inkling2_q5k::GemvActive()) return;
+  Q5KFixtureReset();
+  const int64_t hidden = 256, inter = 16;
+  const auto raw = Q5KFixtureWeights();
+  const auto x = Q5KFixtureX();
+
+  vllm::Inkling2LoopLayerWeights w;
+  w.gate_up_exps.ggml_type = 13;  // GGML_TYPE_Q5_K
+  w.gate_up_exps.q5k_raw = raw;
+  w.gate_up_exps.shape = {1, 2 * inter, hidden};
+  // One-hot f32 down projection: the down dot returns act[r] exactly under
+  // ANY accumulation order, so out[r] isolates wt * situ(gate[r], up[r]).
+  w.down_exps.shape = {1, hidden, inter};
+  w.down_exps.data.assign(static_cast<size_t>(hidden) *
+                              static_cast<size_t>(inter),
+                          0.0F);
+  for (int64_t r = 0; r < inter; ++r)
+    w.down_exps.data[static_cast<size_t>(r) * static_cast<size_t>(inter) +
+                     static_cast<size_t>(r)] = 1.0F;
+  w.ffn_gate_inp.shape = {1, hidden};
+  w.ffn_gate_inp.data.assign(static_cast<size_t>(hidden), 0.0F);
+  for (int64_t i = 0; i < hidden; ++i)
+    w.ffn_gate_inp.data[static_cast<size_t>(i)] =
+        x[static_cast<size_t>(hidden - 1 - i)];
+  w.exp_probs_b.shape = {1};
+  w.exp_probs_b.data = {0.0F};
+
+  vllm::Inkling2LoopParams p;
+  p.hidden = hidden;
+  p.experts = 1;
+  p.topk = 1;
+  p.expert_ff = inter;
+  p.situ_beta = 1.0F;
+  p.situ_linear_beta = 1.0F;
+  p.route_scale = 1.0F;
+
+  std::vector<float> out(static_cast<size_t>(hidden));
+  vllm::Inkling2Moe(out.data(), x.data(), w, p, 0);
+
+  // Expected chain, oracle-derived through pinned pieces: gate/up are the
+  // pinned lib words; situ is the executed elementwise form
+  // (llama-graph.cpp:2636-2643); the weight is the executed f32 chain
+  // sigmoid -> sum_rows -> eps add -> divide.
+  float logit = vllm::Inkling2DotF32Vec(w.ffn_gate_inp.data.data(), x.data(),
+                                        hidden);
+  const float prob = 1.0F / (1.0F + std::exp(-logit));
+  const float wt = prob / (prob + 1e-20F);
+  const float invb = 1.0F / p.situ_beta;
+  const float invl = 1.0F / p.situ_linear_beta;
+  for (int64_t r = 0; r < hidden; ++r) {
+    float a = 0.0F;
+    if (r < inter) {
+      const float g = Q5KGoldenFloat(static_cast<size_t>(r));
+      const float u = Q5KGoldenFloat(static_cast<size_t>(inter + r));
+      a = std::tanh(g * invb) * p.situ_beta *
+          (1.0F / (1.0F + std::exp(-g)));
+      a *= std::tanh(u * invl) * p.situ_linear_beta;
+    }
+    uint32_t eb = 0, ob = 0;
+    const float expected = wt * a;
+    std::memcpy(&eb, &expected, 4);
+    std::memcpy(&ob, &out[static_cast<size_t>(r)], 4);
+    if (eb != ob) MESSAGE("row ", r, " eb=", eb, " ob=", ob);
+    CHECK(eb == ob);
+  }
 }

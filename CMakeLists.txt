@@ -829,6 +829,7 @@ add_library(vllm STATIC
   src/vllm/model_executor/models/inkling2_loop_gguf_config.cpp
   src/vllm/model_executor/models/inkling2_loop_gguf_weights.cpp
   src/vllm/model_executor/models/inkling2_loop_ops.cpp
+  src/vllm/model_executor/models/inkling2_q5k_repack_gemv.cpp
   src/vllm/model_executor/models/inkling2_loop_paged.cpp
   src/vllm/model_executor/models/inkling2_loop_registry.cpp
   src/vllm/model_executor/models/maxwell_config.cpp
@@ -1589,6 +1590,13 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   set_source_files_properties(
     src/vt/cpu/cpu_quant_dot_q6k_neon.cpp PROPERTIES
     COMPILE_DEFINITIONS VT_CPU_ARM_Q6K_DOT=1
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-march=armv8.2-a+dotprod+fp16>")
+  # INKLING2-Q5K-GEMV: the Q5_K expert gate/up repack+gemv transcription for
+  # the inkling2_loop W1 lane needs the same surgical per-file +dotprod build
+  # so vdotq_s32 is exposed; runtime entry is gated by the same HWCAP DotProd
+  # probe (VT_CPU_INKLING2_Q5K_DOT, default auto).
+  set_source_files_properties(
+    src/vllm/model_executor/models/inkling2_q5k_repack_gemv.cpp PROPERTIES
     COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-march=armv8.2-a+dotprod+fp16>")
   # KERNEL-CPU-A76-Q8-DOT is Linux-only because its dispatch uses HWCAP/MIDR
   # and the hand-written file carries ELF assembler directives. Other arm64
