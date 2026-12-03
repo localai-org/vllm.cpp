@@ -256,7 +256,7 @@ static float GgmlVExpfLane(float x);
 
 void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
                      const float* last, const float* queries, int64_t queries_n,
-                     int64_t tokens, int64_t dim) {
+                     int64_t tokens, int64_t dim, int64_t tap_layer) {
   const int64_t n = static_cast<int64_t>(sources.size()) + 1;
   const float inv_scale = 1.0F / std::sqrt(static_cast<float>(dim));
   // One normalized source row per (source, token). ggml_rms_norm with eps 1e-6
@@ -280,6 +280,9 @@ void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
       const float inv = 1.0F / rms;
       for (int64_t d = 0; d < dim; ++d) y[d] = x[d] * inv;
     }
+  }
+  if (tap_layer >= 0 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr) {
+    Inkling2TapWrite("mix_states", tap_layer, norm);
   }
   // out[q, t, d] = softmax_q,n(score) weighted sum of normalized sources.
   std::vector<float> logits(static_cast<size_t>(n));
@@ -326,22 +329,29 @@ void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
       for (int64_t s = 0; s < n; ++s)
         probs[static_cast<size_t>(s)] =
             ex[static_cast<size_t>(s)] * rsum;
+      if (tap_layer >= 0 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr)
+        Inkling2TapWrite("mix_probs", tap_layer, probs);
       // ggml's mul_mat result is [n_queries, n_embd, n_tokens] with the
       // QUERY axis fastest (ne[0]=n_queries). Store element (query q, dim d)
       // at q + d*queries_n, not q*dim + d. The final mul_mat is a vec_dot
-      // over n states whose executed form is a fma-accumulated f32 sum in
-      // ascending state order (gcc contraction); a mul+add chain rounds
-      // differently.
+      // over the n states whose executed kernel is ggml_vec_dot_f32 itself,
+      // NOT a plain ascending fma chain: the executed binary contracts each
+      // 4-element group as fmul then fadd (products rounded first) and runs
+      // a <=3 remainder as explicit fma. At n<=2 both forms coincide — that
+      // is why the n<=2 mixes validated bitwise — and at n=4 they diverge
+      // (892/2304 ULP at il12). Inkling2DotF32Vec reproduces the executed
+      // binary bit-exactly (probe: 80000/80000 cases at n=1..40 against the
+      // live libggml-cpu.so).
       float* o = out + static_cast<size_t>(t * queries_n * dim);
+      std::vector<float> col(static_cast<size_t>(n));
       for (int64_t d = 0; d < dim; ++d) {
         const int64_t oi = q + d * queries_n;
-        float acc = 0.0F;
         for (int64_t s = 0; s < n; ++s) {
           const float* y = norm.data() + (s * tokens + t) * dim;
-          acc = std::fma(probs[static_cast<size_t>(s)],
-                         y[static_cast<size_t>(d)], acc);
+          col[static_cast<size_t>(s)] = y[static_cast<size_t>(d)];
         }
-        o[static_cast<size_t>(oi)] = acc;
+        o[static_cast<size_t>(oi)] =
+            Inkling2DotF32Vec(col.data(), probs.data(), n);
       }
     }
   }

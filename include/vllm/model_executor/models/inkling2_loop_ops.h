@@ -41,7 +41,7 @@ void Inkling2BatchedProj(std::vector<float>& out, const Inkling2LoopTensor& w,
 /// mix is a weighted sum of the normalized sources. out: [queries, tokens, dim].
 void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
                      const float* last, const float* queries, int64_t queries_n,
-                     int64_t tokens, int64_t dim);
+                     int64_t tokens, int64_t dim, int64_t tap_layer = -1);
 
 // llama.cpp inkling2.cpp:254-265 (control). h = down(rms_norm([cur; msg]));
 /// out = (1 - tanh(forget(h))) * cur + tanh(gain(h)) * msg.

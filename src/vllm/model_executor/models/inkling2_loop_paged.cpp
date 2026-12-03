@@ -122,6 +122,11 @@ void Sigmoid(float* out, const float* x, int64_t n) {
 
 }  // namespace
 
+// Wave-11 diagnosis only: the layer of the AttnRes mix currently running, set
+// around each stage so the bank states and probabilities land in the tap
+// stream when VT_INKLING2_MIX_TAPS is set.
+static thread_local int64_t g_inkling2_mix_tap_layer = -1;
+
 void Inkling2TapWrite(const char* name, int64_t layer,
                       const std::vector<float>& v) {
   TapWrite(name, layer, v);
@@ -253,11 +258,13 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                        const std::vector<float>& cur,
                        const Inkling2LoopTensor& query, int64_t nq,
                        std::vector<float>& out) {
+
     std::vector<const float*> sources;
     for (auto it = blocks.rbegin(); it != blocks.rend(); ++it)
       sources.push_back(it->data());
     out.resize(static_cast<size_t>(nq * H));
-    Inkling2AttnRes(out.data(), sources, cur.data(), query.Ptr(), nq, 1, H);
+    Inkling2AttnRes(out.data(), sources, cur.data(), query.Ptr(), nq, 1, H,
+                    g_inkling2_mix_tap_layer);
   };
 
   const auto conv_step = [&](GdnStateCache& g, int64_t packed, int64_t block_off,
@@ -351,6 +358,8 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       const bool swa = p.swa(ip);
       const bool dump =
           tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
+      g_inkling2_mix_tap_layer =
+          std::getenv("VT_INKLING2_MIX_TAPS") != nullptr ? ip : -1;
       // The per-token projection arm moved to Inkling2BatchedProj: for T>=2
       // the repack-eligible Q8_0 weights must reach the gemm tier, which a
       // per-token m=1 call can never do.
@@ -432,6 +441,8 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         static_cast<int64_t>(input.positions[static_cast<size_t>(tt)]);
     const bool dump =
         tt == T - 1 && std::getenv("VT_INKLING2_TAPS_OUT") != nullptr;
+    g_inkling2_mix_tap_layer =
+        std::getenv("VT_INKLING2_MIX_TAPS") != nullptr ? ip : -1;
       // ── short conv, clipping (inkling2.cpp:342-364). The projections were
       // issued once for the whole ubatch above; this row's K/V are mutated in
       // place by the conv exactly as the token-major code did.

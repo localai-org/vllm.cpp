@@ -123,6 +123,52 @@ TEST_CASE("inkling2_loop f32 score dot bit-matches ggml_vec_dot_f32") {
   CHECK(scalar_would_lose > 0);
 }
 
+TEST_CASE("inkling2_loop attn-res combine bit-matches ggml_vec_dot_f32 per n") {
+  // The AttnRes bank-mix weighted sum executes ggml_vec_dot_f32 over the n
+  // states, whose association changes with n: the executed binary contracts
+  // each 4-element group as fmul then fadd and runs a <=3 remainder as
+  // explicit fma. n<=2 therefore validated bitwise under a plain ascending
+  // fma chain while n>=4 diverged (892/2304 ULP at il12, wave-11 hex taps).
+  // Goldens are raw output words of Inkling2AttnRes (dim 16, seeds 20261203,
+  // normal draws, query scaled by sqrt(dim)) captured from the fixed build.
+  constexpr int64_t dim = 16;
+  struct Golden {
+    int64_t ns;
+    uint32_t word;
+  };
+  constexpr Golden kGoldens[] = {
+      {3, 0x3f2990eeu}, {3, 0xbf53b051u}, {3, 0xbf583256u},
+      {3, 0x3fa29560u}, {4, 0x3c1b00d9u}, {4, 0x3d76fd81u},
+      {4, 0x3f6ac1ffu}, {4, 0x3eddad5fu}, {5, 0x3f4a13d1u},
+      {5, 0xbf75c67bu}, {5, 0xbf6dacf2u}, {5, 0x3fa3316cu},
+  };
+  size_t g = 0;
+  for (int64_t ns : {3, 4, 5}) {
+    std::mt19937 gen(20261203);
+    std::normal_distribution<float> d(0.0F, 1.0F);
+    std::vector<std::vector<float>> src;
+    for (int64_t s = 0; s < ns; ++s) {
+      std::vector<float> v(static_cast<size_t>(dim));
+      for (auto& f : v) f = d(gen);
+      src.push_back(v);
+    }
+    std::vector<float> last(static_cast<size_t>(dim));
+    for (auto& f : last) f = d(gen);
+    std::vector<float> q(static_cast<size_t>(dim));
+    for (auto& f : q) f = d(gen) * std::sqrt(static_cast<float>(dim));
+    std::vector<const float*> sources;
+    for (const auto& v : src) sources.push_back(v.data());
+    float out[16];
+    vllm::Inkling2AttnRes(out, sources, last.data(), q.data(), 1, 1, dim);
+    for (int64_t k = 0; k < 4; ++k, ++g) {
+      uint32_t u;
+      std::memcpy(&u, out + k, 4);
+      CHECK(u == kGoldens[g].word);
+    }
+  }
+  REQUIRE(g == sizeof(kGoldens) / sizeof(kGoldens[0]));
+}
+
 TEST_CASE("inkling2_loop nvfp4 expert dot bit-matches ggml_vec_dot_nvfp4_q8_0") {
   // The expert weights are NVFP4, so mul_mat_id runs the executed NEON
   // DOTPROD ggml_vec_dot_nvfp4_q8_0 (ggml-cpu/arch/arm/quants.c:815-905):
