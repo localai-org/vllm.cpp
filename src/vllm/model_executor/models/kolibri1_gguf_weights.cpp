@@ -215,6 +215,34 @@ Kolibri1ExpertWeights OwnExpertQuant(const GgufTensorInfo& gate,
                                             nullptr, false, false, false);
   x.down_proj.bf16 = vllm::OwnGgufQuantBlocks(down, hidden, inter, e * hidden,
                                               nullptr, false, false, false);
+  // KOLIBRI11-U3 repacked expert slices (the owed mul_mat_id arm, measured
+  // 2026-12-03): the pinned oracle REPACKS the 3D expert towers too — the
+  // repack predicate keys on ne[1] % 8 == 0 (repack.cpp:5011-5017, NEON +
+  // matmul_int8) — and its mul_mat_id runs ONE ggml_gemv_{q4_K,q6_K}_8x8_q8_K
+  // per (weight row, routed slot) over the repacked bytes with the fused
+  // q8_K activation quantizer (ggml-cpu.c mul_mat_id_one_chunk; the tiled
+  // takeover is quant-src0-only and returns false on aarch64, so the grouped
+  // call is per-row gemv, NOT a third fp order). Our unrepacked slices rode
+  // the plain vec_dot_q4_K_q6_K class and diverged at 1-ULP on ~85% of the
+  // routed output at the final prompt position (L2/L3 moe_routed vs
+  // ffn_moe_out, the raw:Translate j=0 seed). Each slice carries the SAME
+  // second-copy design as OwnProjection; the shared seam's
+  // QuantRepackMatmul dispatch (rows <= 3 gemv) then reproduces the oracle's
+  // per-slot class bit-for-bit.
+  const auto repack_slice = [&](const GgufTensorInfo& t, const OwnedTensor& plain,
+                                OwnedTensor& rep, int64_t out, int64_t in) {
+    vt::DType wdt;
+    if (plain.Empty() || !vllm::KeepQuantDType(t.ggml_type, &wdt) ||
+        !vt::cpu::QuantRepackEligible(wdt, out, in)) {
+      return;
+    }
+    rep = MakeOwnedBytes(wdt, {out, in}, vt::RowSizeBytes(wdt, in) * out);
+    std::memcpy(rep.bytes.data(), plain.bytes.data(), plain.bytes.size());
+    vt::cpu::QuantRepackWeight(wdt, rep.bytes.data(), out, in);
+  };
+  repack_slice(gate, x.gate_proj.bf16, x.gate_proj.rep, inter, hidden);
+  repack_slice(up, x.up_proj.bf16, x.up_proj.rep, inter, hidden);
+  repack_slice(down, x.down_proj.bf16, x.down_proj.rep, hidden, inter);
   return x;
 }
 
@@ -461,6 +489,16 @@ HfConfig Kolibri1HfConfigFromGguf(const GgufFile& gguf) {
 
   c.raw = std::move(raw);
   return c;
+}
+
+Kolibri1ExpertWeights Kolibri11ExpertQuantForTest(const GgufFile& gguf,
+                                                  int64_t layer, int64_t expert,
+                                                  int64_t inter, int64_t hidden) {
+  // Same shapes/names as the loader's keep-quant path (LoadKolibri1FromGguf).
+  const GgufTensorInfo& gate = gguf.Get(Blk(layer, "ffn_gate_exps.weight"));
+  const GgufTensorInfo& up = gguf.Get(Blk(layer, "ffn_up_exps.weight"));
+  const GgufTensorInfo& down = gguf.Get(Blk(layer, "ffn_down_exps.weight"));
+  return OwnExpertQuant(gate, up, down, expert, inter, hidden);
 }
 
 Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
