@@ -155,7 +155,8 @@ void Inkling2MatVec(float* out, const Inkling2LoopTensor& w, const float* x) {
   }
   const float* p = w.Ptr();
   RowPool::Get().Run(rows, [out, p, cols, x](int64_t a, int64_t b) {
-    for (int64_t j = a; j < b; ++j) out[j] = Dot(p + j * cols, x, cols);
+    for (int64_t j = a; j < b; ++j)
+      out[j] = Inkling2DotF32Vec(p + j * cols, x, cols);
   });
 }
 
