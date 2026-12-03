@@ -435,8 +435,9 @@ struct ResolvedBT {
   // shared seam; kolibri1_gguf_weights.cpp OwnProjection, repacked by
   // vt::cpu::QuantRepackWeight). Non-empty routes EVERY row count through
   // vt::cpu::QuantRepackMatmul with `rep.repacked` set (the flag is what
-  // MatmulBTQuant keys on); expert tower slices stay unrepacked (mul_mat_id
-  // over a repacked tower is an owed arm).
+  // MatmulBTQuant keys on); expert tower slices carry the copy too (the
+  // mul_mat_id arm, OwnExpertQuant — the oracle's grouped call is per-row
+  // gemv on this pin, so per-slot M=1 calls reproduce it bit-for-bit).
   Tensor rep;
   bool has_rep = false;
 };

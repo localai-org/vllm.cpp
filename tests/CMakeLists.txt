@@ -5022,6 +5022,10 @@ target_include_directories(test_kolibri11_flash_order PRIVATE ${CMAKE_SOURCE_DIR
 # (the 2026-12-03 tower-wave seed; default is the transcription itself).
 vllm_cpp_add_test(test_kolibri11_silu_ggml vllm/models/test_kolibri11_silu_ggml.cpp)
 target_include_directories(test_kolibri11_silu_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3: the routed-expert slices carry the repacked mul_mat_id arm
+# (the oracle repacks the 3D towers; its mul_mat_id is per-row gemv).
+vllm_cpp_add_test(test_kolibri11_expert_repack vllm/models/test_kolibri11_expert_repack.cpp)
+target_include_directories(test_kolibri11_expert_repack PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # KOLIBRI11-U3: the MoE router dot mirrors ggml_vec_dot_f32 for every t
 # (GGML_USE_LLAMAFILE is undefined in the pinned build; one arm, no M
 # dispatch).

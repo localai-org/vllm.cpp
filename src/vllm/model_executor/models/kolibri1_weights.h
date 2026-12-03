@@ -87,8 +87,8 @@ struct Kolibri1Projection {
   // keeps the PLAIN stored blocks for every path that does not set that flag
   // (expert slices / mul_mat_id; a repacked weight under vec_dot would be
   // garbage — the repack is a byte permutation, not a layout-neutral change).
-  // Only attention/dense/shared projections carry the copy; expert tower
-  // slices do not.
+  // Attention/dense/shared projections AND the expert tower slices (the
+  // mul_mat_id arm, kolibri1_gguf_weights.cpp OwnExpertQuant) carry the copy.
   OwnedTensor rep;
 
   bool IsFp8Block() const { return !fp8_block.Empty(); }
