@@ -400,7 +400,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         Inkling2RmsNorm(in2.data(), in2.data(), b.v_inp_norm.Ptr(), 1, H, p.eps);
       }
       if (dump) TapWrite("attn_in", ip, in0);
-      if (std::getenv("VT_INKLING2_TAPS_OUT") != nullptr && ip == 0) {
+      if (std::getenv("VT_INKLING2_TAPS_OUT") != nullptr) {
         TapWrite("in1", ip, in1);
         TapWrite("in2", ip, in2);
       }
@@ -440,9 +440,12 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       std::vector<float> v(v_in, v_in + kvheads * dh);
       std::vector<float> r(r_in, r_in + p.n_rel * heads);
       const bool tapconv =
-          std::getenv("VT_INKLING2_TAPS_OUT") != nullptr && (ip == 0 || ip == 5);
-      if (tapconv && ip == 0) {
+          std::getenv("VT_INKLING2_TAPS_OUT") != nullptr && true;
+      if (tapconv) {
+        TapWrite("kproj", ip, k);
         TapWrite("kpreconv", ip, k);
+        TapWrite("wvproj", ip, v);
+        TapWrite("relproj", ip, r);
         TapWrite("vpreconv", ip, v);
         float* hk = ConvRow(gst, state_slot, packed, 0, conv, channels);
         TapWrite("hist_k_pre", ip,
@@ -450,19 +453,20 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       }
       if (!swa) {
         if (dump && ip == 5) TapWrite("k_proj", ip, k);
-        if (tapconv && ip == 0)
+        if (tapconv)
           TapWrite("kproj_in", ip,
                    std::vector<float>(k_in, k_in + kvheads * dh));
         std::vector<float> dyn(dyn_k, dyn_k + conv * kvheads);
-        if (tapconv && ip == 0) TapWrite("dyn_k", ip, dyn);
+        if (tapconv) TapWrite("dyn_k", ip, dyn);
         conv_step(gst, packed,0, k, b.k_conv, dyn.data(), kvheads * dh, kvheads, k);
         std::vector<float> dyn_v(dyn_v_in, dyn_v_in + conv * kvheads);
+        if (tapconv) TapWrite("vconvproj", ip, dyn_v);
         conv_step(gst, packed,kv_dim, v, b.v_conv, dyn_v.data(), kvheads * dh, kvheads, v);
       } else {
         conv_step(gst, packed,0, k, b.k_conv, nullptr, kvheads * dh, kvheads, k);
         conv_step(gst, packed,kv_dim, v, b.v_conv, nullptr, kvheads * dh, kvheads, v);
       }
-      if (tapconv && ip == 0) {
+      if (tapconv) {
         TapWrite("kpostconv", ip, k);
         TapWrite("vpostconv", ip, v);
         TapWrite("qpreclip", ip, q);
@@ -476,7 +480,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                         dh, p.eps);
       Inkling2Clip(r.data(), r.data(), b.rel_clip.Ptr(), heads, p.n_rel,
                    p.rel_clip);
-      if (tapconv && ip == 0) {
+      if (tapconv) {
         TapWrite("kclip", ip, k);
         TapWrite("vclip", ip, v);
         TapWrite("rclip", ip, r);
@@ -485,7 +489,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         for (float& f : q) f *= tau;
         for (float& f : r) f *= tau;
       }
-      if (tapconv && ip == 0) TapWrite("qtau", ip, q);
+      if (tapconv) TapWrite("qtau", ip, q);
 
       // ── paged K/V store and causal gather (inkling2.cpp:366-394)
       VT_CHECK(pos / kv.block_size < kv_cols &&
@@ -527,15 +531,15 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       for (int64_t j = 0, c = 0; j <= pos; ++j) {
         if (pos - j >= extent) continue;
         for (int64_t h = 0; h < heads; ++h) {
-          double s = 0.0;
-          for (int64_t rr = 0; rr < p.n_rel; ++rr)
-            // GGUF dims [n_rel, extent] are reversed row-major [extent, n_rel].
-            s += static_cast<double>(b.rel_bias.Ptr()[(pos - j) * p.n_rel + rr]) *
-                 // llama.cpp reshapes attn_rel's output to [n_rel, n_head,
-                 // n_tokens], so the feature index is h*n_rel + rel.
-                 r[static_cast<size_t>(h * p.n_rel + rr)];
+          // The oracle builds this table with ggml_mul_mat on F32 weights
+          // (inkling2.cpp:374-380), so the executed dot is ggml_vec_dot_f32's
+          // NEON branch with f32 lane accumulators — not a double sum. The
+          // router-logits fix (wave 9) is the same class.
           flat[static_cast<size_t>(c * heads + h)] =
-              static_cast<float>(s) - sinks[static_cast<size_t>(h)];
+              Inkling2DotF32Vec(
+                  b.rel_bias.Ptr() + (pos - j) * p.n_rel,
+                  r.data() + h * p.n_rel, p.n_rel) -
+              sinks[static_cast<size_t>(h)];
         }
         ++c;
       }
@@ -567,7 +571,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       Inkling2AttentionStep(att.data(), q.data(), keys, vals, flat.data(), heads,
                             kvheads, dh, static_cast<int64_t>(keys.size()),
                             1.0F / std::sqrt(static_cast<float>(dh)));
-      if (dump && (ip == 0 || ip == 5)) TapWrite("att_raw", ip, att);
+      if (dump) TapWrite("att_raw", ip, att);
       std::vector<float> gateval(static_cast<size_t>(heads * dh));
       {
         // The oracle executes this as the same repack-gemm/mmla Q8_0 tier as
@@ -577,10 +581,10 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
         Inkling2BatchedProj(gate_rows, b.wqkv_gate, w, in0.data(), 1);
         gateval = std::move(gate_rows);
       }
-      if (tapconv && ip == 0) TapWrite("gate_raw", ip, gateval);
+      if (tapconv) TapWrite("gate_raw", ip, gateval);
       Sigmoid(gateval.data(), gateval.data(), heads * dh);
       for (size_t i = 0; i < att.size(); ++i) att[i] *= gateval[i];
-      if (tapconv && ip == 0) TapWrite("wo_in", ip, att);
+      if (tapconv) TapWrite("wo_in", ip, att);
       std::vector<float> wo(static_cast<size_t>(H));
       {
         std::vector<float> wo_rows;
@@ -625,7 +629,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
       Inkling2RmsNorm(ffn_mix.data(), ffn_mix.data(), b.ffn_norm.Ptr(), 1, H, p.eps);
       if (dump) TapWrite("ffn_norm", ip, ffn_mix);
       std::vector<float> moe(static_cast<size_t>(H));
-      Inkling2Moe(moe.data(), ffn_mix.data(), b, p);
+      Inkling2Moe(moe.data(), ffn_mix.data(), b, p, ip);
       if (dump) TapWrite("moe", ip, moe);
       conv_step(gst, packed,2 * kv_dim + H, moe, b.ffn_post_conv, nullptr, H, 1, moe);
       for (int64_t i = 0; i < H; ++i) cur[static_cast<size_t>(i)] = ffn_inp[static_cast<size_t>(i)] + moe[static_cast<size_t>(i)];
