@@ -233,8 +233,13 @@ void Inkling2RmsNorm(float* out, const float* x, const float* w, int64_t rows,
   for (int64_t r = 0; r < rows; ++r) {
     const float* xr = x + r * dim;
     double sum = 0.0;
-    for (int64_t i = 0; i < dim; ++i)
-      sum += static_cast<double>(xr[i]) * xr[i];
+    for (int64_t i = 0; i < dim; ++i) {
+      // ggml squares in f32 and widens the ROUNDED product (ops.cpp
+      // rms_norm: sum += (ggml_float)(x[i00] * x[i00])); a double square
+      // skips the f32 rounding and drifts the sum by one ULP.
+      const float sq = xr[i] * xr[i];
+      sum += static_cast<double>(sq);
+    }
     const float rms = std::sqrt(static_cast<float>(sum / dim) + eps);
     // ggml_rms_norm multiplies by the reciprocal scale (ops.cpp rms_norm:
     // ggml_vec_scale_f32 with 1/sqrtf(ms+eps)); a division rounds differently.
@@ -242,6 +247,8 @@ void Inkling2RmsNorm(float* out, const float* x, const float* w, int64_t rows,
     for (int64_t i = 0; i < dim; ++i) out[r * dim + i] = (xr[i] * inv) * w[i];
   }
 }
+
+static float GgmlVExpfLane(float x);
 
 void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
                      const float* last, const float* queries, int64_t queries_n,
@@ -258,11 +265,16 @@ void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
     for (int64_t t = 0; t < tokens; ++t) {
       const float* x = row + t * dim;
       double sum = 0.0;
-      for (int64_t d = 0; d < dim; ++d)
-        sum += static_cast<double>(x[d]) * x[d];
+      for (int64_t d = 0; d < dim; ++d) {
+        const float sq = x[d] * x[d];
+        sum += static_cast<double>(sq);
+      }
       const float rms = std::sqrt(static_cast<float>(sum / dim) + 1e-6F);
       float* y = norm.data() + (s * tokens + t) * dim;
-      for (int64_t d = 0; d < dim; ++d) y[d] = x[d] / rms;
+      // ggml_rms_norm scales by the reciprocal (memcpy + ggml_vec_scale_f32
+      // with 1/sqrtf(mean+eps)); a division rounds differently.
+      const float inv = 1.0F / rms;
+      for (int64_t d = 0; d < dim; ++d) y[d] = x[d] * inv;
     }
   }
   // out[q, t, d] = softmax_q,n(score) weighted sum of normalized sources.
@@ -273,29 +285,99 @@ void Inkling2AttnRes(float* out, const std::vector<const float*>& sources,
     for (int64_t t = 0; t < tokens; ++t) {
       float maxv = -std::numeric_limits<float>::infinity();
       for (int64_t s = 0; s < n; ++s) {
+        // The scores mul_mat dispatches ggml_vec_dot_f32; its NEON branch is
+        // transcribed bit-exactly by Inkling2DotF32Vec (wave 7). The double
+        // Dot here flipped the softmax probabilities by one ULP.
         logits[static_cast<size_t>(s)] =
-            Dot(norm.data() + (s * tokens + t) * dim, query, dim) * inv_scale;
+            Inkling2DotF32Vec(norm.data() + (s * tokens + t) * dim, query,
+                              dim) *
+            inv_scale;
         maxv = std::max(maxv, logits[static_cast<size_t>(s)]);
       }
+      // ggml_soft_max_ext (ops.cpp): wp = wp*scale, max, then
+      // ggml_vec_soft_max_f32 — groups of four ggml_v_expf lanes summed
+      // pairwise in double (vaddvq order (e0+e1)+(e2+e3)), scalar expf tail;
+      // finally probs = exp * (1.0/sum) as one rounded reciprocal multiply,
+      // NOT a per-element division.
+      std::vector<float> ex(static_cast<size_t>(n));
       double z = 0.0;
-      for (int64_t s = 0; s < n; ++s)
-        z += std::exp(logits[static_cast<size_t>(s)] - maxv);
+      int64_t s4 = 0;
+      for (; s4 + 4 <= n; s4 += 4) {
+        float e[4];
+        for (int l = 0; l < 4; ++l)
+          e[l] = GgmlVExpfLane(
+              logits[static_cast<size_t>(s4 + l)] - maxv);
+        const float t0 = e[0] + e[1];
+        const float t1 = e[2] + e[3];
+        z += static_cast<double>(t0 + t1);
+        for (int l = 0; l < 4; ++l)
+          ex[static_cast<size_t>(s4 + l)] = e[l];
+      }
+      for (int64_t s = s4; s < n; ++s) {
+        const float v = std::exp(logits[static_cast<size_t>(s)] - maxv);
+        z += static_cast<double>(v);
+        ex[static_cast<size_t>(s)] = v;
+      }
+      const float rsum = static_cast<float>(1.0 / z);
       for (int64_t s = 0; s < n; ++s)
         probs[static_cast<size_t>(s)] =
-            static_cast<float>(std::exp(logits[static_cast<size_t>(s)] - maxv) / z);
+            ex[static_cast<size_t>(s)] * rsum;
       // ggml's mul_mat result is [n_queries, n_embd, n_tokens] with the
       // QUERY axis fastest (ne[0]=n_queries). Store element (query q, dim d)
-      // at q + d*queries_n, not q*dim + d.
+      // at q + d*queries_n, not q*dim + d. The final mul_mat is a vec_dot
+      // over n states whose executed form is a fma-accumulated f32 sum in
+      // ascending state order (gcc contraction); a mul+add chain rounds
+      // differently.
       float* o = out + static_cast<size_t>(t * queries_n * dim);
-      for (int64_t d = 0; d < dim; ++d) o[static_cast<size_t>(q + d * queries_n)] = 0.0F;
-      for (int64_t s = 0; s < n; ++s) {
-        const float* y = norm.data() + (s * tokens + t) * dim;
-        const float ps = probs[static_cast<size_t>(s)];
-        for (int64_t d = 0; d < dim; ++d)
-          o[static_cast<size_t>(q + d * queries_n)] += ps * y[d];
+      for (int64_t d = 0; d < dim; ++d) {
+        const int64_t oi = q + d * queries_n;
+        float acc = 0.0F;
+        for (int64_t s = 0; s < n; ++s) {
+          const float* y = norm.data() + (s * tokens + t) * dim;
+          acc = std::fma(probs[static_cast<size_t>(s)],
+                         y[static_cast<size_t>(d)], acc);
+        }
+        o[static_cast<size_t>(oi)] = acc;
       }
     }
   }
+}
+
+// One lane of ggml_v_expf's aarch64 NEON branch (ggml-cpu/vec.h:1184),
+// reproduced with scalar fused ops; vfmaq(a,b,c) = a + b*c and
+// vfmsq(a,b,c) = a - b*c round exactly as the scalar fma forms below.
+static float GgmlVExpfLane(float x) {
+  auto bits_of = [](float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, sizeof(u));
+    return u;
+  };
+  auto float_of = [](uint32_t u) {
+    float f;
+    std::memcpy(&f, &u, sizeof(f));
+    return f;
+  };
+  const float r = 0x1.8p23F;
+  const float z = std::fma(x, 0x1.715476p+0F, r);
+  const float nf = z - r;
+  const float b = std::fma(-nf, 0x1.7f7d1cp-20F,
+                           std::fma(-nf, 0x1.62e4p-1F, x));
+  const uint32_t zbits = bits_of(z);
+  const uint32_t ebits = zbits << 23;
+  const float k = float_of(ebits + bits_of(1.0F));
+  const float an = std::fabs(nf);
+  const bool big = an > 126.0F;
+  const float u = b * b;
+  const float pa = std::fma(0x1.555e66p-3F, b, 0x1.fffdb6p-2F);
+  const float pb = std::fma(0x1.0e4020p-7F, b, 0x1.573e2ep-5F);
+  const float j = std::fma(std::fma(pb, u, pa), u, 0x1.ffffecp-1F * b);
+  const float fast = std::fma(j, k, k);
+  if (!big) return fast;
+  const uint32_t d = nf <= 0.0F ? 0x82000000u : 0u;
+  const float s1 = float_of(0x7f000000u + d);
+  const float s2 = float_of(ebits - d);
+  if (an > 192.0F) return s1 * s1;
+  return big ? std::fma(s2, s2, j) * s1 : fast;
 }
 
 void Inkling2Control(float* out, const float* cur, const float* msg,
@@ -314,11 +396,15 @@ void Inkling2Control(float* out, const float* cur, const float* msg,
     std::memcpy(pair.data(), c, sizeof(float) * static_cast<size_t>(dim));
     std::memcpy(pair.data() + dim, m, sizeof(float) * static_cast<size_t>(dim));
     double sum = 0.0;
-    for (int64_t i = 0; i < 2 * dim; ++i)
-      sum += static_cast<double>(pair[static_cast<size_t>(i)]) *
-             pair[static_cast<size_t>(i)];
+    for (int64_t i = 0; i < 2 * dim; ++i) {
+      const float sq = pair[static_cast<size_t>(i)] *
+                       pair[static_cast<size_t>(i)];
+      sum += static_cast<double>(sq);
+    }
     const float rms = std::sqrt(static_cast<float>(sum / (2 * dim)) + 1e-6F);
-    for (int64_t i = 0; i < 2 * dim; ++i) pair[static_cast<size_t>(i)] /= rms;
+    const float inv = 1.0F / rms;
+    for (int64_t i = 0; i < 2 * dim; ++i)
+      pair[static_cast<size_t>(i)] *= inv;
     MatVec(hidden.data(), down, pair.data());
     MatVec(g.data(), gain, hidden.data());
     MatVec(f.data(), forget, hidden.data());
@@ -338,7 +424,10 @@ void Inkling2Clip(float* out, const float* x, const float* scale,
     double sum = 0.0;
     for (int64_t d = 0; d < dim; ++d) {
       const float v = sr != nullptr ? xr[d] * sr[d] : xr[d];
-      sum += static_cast<double>(v) * v;
+      // ggml's l2_norm squares in f32 and widens the ROUNDED product
+      // (ops.cpp:4675); a double square skips the f32 rounding step.
+      const float sq = v * v;
+      sum += static_cast<double>(sq);
     }
     // ggml folds clip into ggml_scale(l2_norm(cur, t), t): the l2_norm op
     // multiplies by the reciprocal 1/fmaxf(sqrtf(sum), t) (ops.cpp:4680) and

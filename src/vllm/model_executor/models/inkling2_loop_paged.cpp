@@ -565,11 +565,24 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                             1.0F / std::sqrt(static_cast<float>(dh)));
       if (dump && (ip == 0 || ip == 5)) TapWrite("att_raw", ip, att);
       std::vector<float> gateval(static_cast<size_t>(heads * dh));
-      Inkling2MatVec(gateval.data(), b.wqkv_gate, in0.data());
+      {
+        // The oracle executes this as the same repack-gemm/mmla Q8_0 tier as
+        // q/k/v/r (build_lora_mm on the whole graph), not the plain
+        // Inkling2MatVec dot; route it through the identical arm.
+        std::vector<float> gate_rows;
+        Inkling2BatchedProj(gate_rows, b.wqkv_gate, w, in0.data(), 1);
+        gateval = std::move(gate_rows);
+      }
+      if (tapconv && ip == 0) TapWrite("gate_raw", ip, gateval);
       Sigmoid(gateval.data(), gateval.data(), heads * dh);
       for (size_t i = 0; i < att.size(); ++i) att[i] *= gateval[i];
+      if (tapconv && ip == 0) TapWrite("wo_in", ip, att);
       std::vector<float> wo(static_cast<size_t>(H));
-      Inkling2MatVec(wo.data(), b.wo, att.data());
+      {
+        std::vector<float> wo_rows;
+        Inkling2BatchedProj(wo_rows, b.wo, w, att.data(), 1);
+        wo = std::move(wo_rows);
+      }
       if (dump) TapWrite("wo_raw", ip, wo);
       conv_step(gst, packed,2 * kv_dim, wo, b.post_conv, nullptr, H, 1, wo);
       if (dump) TapWrite("attn_out", ip, wo);
@@ -600,12 +613,12 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                         b.ctrl_gain[3], b.ctrl_forget[3], 1, H, p.gate_rank);
         ffn_mix = blended;
       }
-      Inkling2RmsNorm(ffn_mix.data(), ffn_mix.data(), b.ffn_norm.Ptr(), 1, H, p.eps);
       if (dump) {
         TapWrite("ffn_mix", ip, ffn_mix);
         TapWrite("l0_in", ip, inp_sa);
         TapWrite("ffn_inp", ip, ffn_inp);
       }
+      Inkling2RmsNorm(ffn_mix.data(), ffn_mix.data(), b.ffn_norm.Ptr(), 1, H, p.eps);
       if (dump) TapWrite("ffn_norm", ip, ffn_mix);
       std::vector<float> moe(static_cast<size_t>(H));
       Inkling2Moe(moe.data(), ffn_mix.data(), b, p);
