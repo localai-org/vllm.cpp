@@ -21,9 +21,11 @@ TEST_CASE("kolibri11_u3 raw probe") {
   // VT_PROBE_RUN: 0-based index into the raw battery (scratch adjudication).
   // Direct index (0..5); 0-2 preserve the historical default triple.
   const int run_idx = std::getenv("VT_PROBE_RUN") ? std::atoi(std::getenv("VT_PROBE_RUN")) : 0;
+  // VT_PROBE_MODE: golden battery mode (default "raw"); e.g. chat_ignore_eos.
+  const std::string mode = std::getenv("VT_PROBE_MODE") ? std::getenv("VT_PROBE_MODE") : "raw";
   // VT_PROBE_NTOK: generated-token count for deep-step bisection (default 3).
   const int ntok = std::getenv("VT_PROBE_NTOK") ? std::atoi(std::getenv("VT_PROBE_NTOK")) : 3;
-  const auto& run = g.at("modes").at("raw")[run_idx];
+  const auto& run = g.at("modes").at(mode)[run_idx];
   const auto prompt = run.at("prompt_tokens").get<std::vector<int32_t>>();
   vllm::entrypoints::EngineParams ep;
   ep.device = vllm::Device::kCPU;
@@ -37,7 +39,7 @@ TEST_CASE("kolibri11_u3 raw probe") {
   vllm::SamplingParams sp;
   sp.temperature = 0.0;
   sp.max_tokens = ntok;
-  sp.ignore_eos = true;
+  sp.ignore_eos = mode.find("ignore_eos") != std::string::npos;
   sp.PostInit();
   const auto out = loaded->engine().generate(prompt, sp, "raw-probe");
   REQUIRE(out.finished);
