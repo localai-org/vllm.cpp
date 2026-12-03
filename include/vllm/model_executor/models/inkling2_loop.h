@@ -113,6 +113,16 @@ struct Inkling2LoopLayerWeights {
   bool has_loop = false;
   Inkling2LoopTensor msg_query;                 // [hidden, 4]
   Inkling2LoopTensor ctrl_down[4], ctrl_gain[4], ctrl_forget[4];
+
+  // Wave-14: lazily repacked Q8_0 expert weights for the shared-seam MoE arm,
+  // keyed by (q8_raw data pointer, expert index). Mutable: the MoE receives
+  // the layer weights as const. Lifetime is the layer weights', so a reload
+  // can never alias a stale repack.
+  struct Q8ExpertRepackCache {
+    std::mutex mu;
+    std::map<std::pair<const void*, int64_t>, std::vector<uint8_t>> entries;
+  };
+  mutable std::unique_ptr<Q8ExpertRepackCache> q8_expert_repack;
 };
 
 struct Inkling2LoopWeights {
