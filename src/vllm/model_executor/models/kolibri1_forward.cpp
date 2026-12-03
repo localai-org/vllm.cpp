@@ -1553,12 +1553,62 @@ DBuf DenseBlock(Dev d, const Kolibri1LayerWeights& lw, const Tensor& x,
 
 // f32 SiLU-and-mul, the oracle's op on the f32 stream (the hermetic dense
 // and tower gates prove the exact form: x/(1+e^-x) * y, kolibri1.cpp:497-540).
+//
+// The expf seed (2026-12-03 MoE-tower wave): the pinned oracle computes silu
+// through ggml's VECTORIZED expf — ggml_v_expf(float32x4_t), the Arm
+// optimized-computing polynomial at ggml-cpu/vec.h:1184-1222 @ 5f4d22289 —
+// NOT libm expf. The two disagree at 1-ULP class on ~12% of inputs; the
+// oracle's ggml_vec_swiglu_f32 then multiplies silu(x)*g per element
+// (vec.cpp:500-536). A naive std::exp form leaves a 439/3584 1-ULP band on
+// the L0 dense swiglu at decode j0 (and 574/2560 on ffn_out), exactly the
+// sub-ULP seed the tap-free logits instrument traced to the tower. The
+// scalar transcription below is lane-wise identical to the NEON kernel
+// (every operation a single f32 op, explicit fmaf where the NEON uses
+// vfma/vfms); bitwise 0/3584 vs the oracle decode tap and 0/3584 vs the
+// chunk-1 prefill tap (u3dump evidence 2026-12-03).
+static float Kolibri11GgmlVExpfF32(float x) {
+  const float r = 0x1.8p23f;
+  const float z = fmaf(x, 0x1.715476p+0f, r);
+  const float n = z - r;
+  const float b = fmaf(-n, 0x1.7f7d1cp-20f, fmaf(-n, 0x1.62e4p-1f, x));
+  uint32_t zu;
+  std::memcpy(&zu, &z, 4);
+  const uint32_t e = zu << 23;
+  float k;
+  {
+    const uint32_t kb = e + 0x3f800000u;
+    std::memcpy(&k, &kb, 4);
+  }
+  const bool c = std::fabs(n) > 126.0f;
+  const float u = b * b;
+  const float inner1 = fmaf(0x1.555e66p-3f, b, 0x1.fffdb6p-2f);
+  const float inner2 = fmaf(0x1.0e4020p-7f, b, 0x1.573e2ep-5f);
+  const float mid = fmaf(inner2, u, inner1);
+  const float j = fmaf(mid, u, 0x1.ffffecp-1f * b);
+  if (!c) return fmaf(k, j, k);
+  const uint32_t d = (n <= 0.0f ? 0x82000000u : 0u);
+  float s1;
+  {
+    const uint32_t sb = d + 0x7f000000u;
+    std::memcpy(&s1, &sb, 4);
+  }
+  float s2;
+  {
+    const uint32_t s2b = e - d;
+    std::memcpy(&s2, &s2b, 4);
+  }
+  if (std::fabs(n) > 192.0f) return s1 * s1;
+  if (c) return fmaf(s2, j, s2) * s1;
+  return fmaf(k, k, j);
+}
+
 void SiluMulF32(const float* g, const float* u, float* a, int64_t n) {
   for (int64_t i = 0; i < n; ++i) {
     const float v = g[i];
-    a[i] = (v / (1.0F + std::exp(-v))) * u[i];
+    a[i] = (v / (1.0F + Kolibri11GgmlVExpfF32(-v))) * u[i];
   }
 }
+
 
 // Kolibri-1.1 U3 dense prefix, the f32-graph mirror: f32 activations over
 // the STORED quantized gate/up/down through vt::MatmulBTQuant, f32 SiLU-mul,
@@ -1569,13 +1619,35 @@ DBuf DenseBlockF32(Dev d, const Kolibri1LayerWeights& lw, const Tensor& x,
   const Tensor& xin = x.dtype == DType::kF32
       ? x
       : (vt::CastF32(d.q, x32.t(), x), x32.t());
+  // Dump-gated: the U3Dump writes below only fire with VT_KOLIBRI11_U3_DUMP
+  // set, so the Downloads here must not run without it either.
+  const bool u3_dense_dump = U3DumpLayerOn(g_u3_layer) &&
+                             std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr;
+  const int64_t ng = t * BTOutN(lw.dense_gate);
+  const int64_t nd = t * BTOutN(lw.dense_down);
+  static std::vector<float> cg, cu, ca, co;
   DBuf g = LinearBT(d, xin, lw.dense_gate, t, DType::kF32, "dense_gate");
+  if (u3_dense_dump) { cg.resize(static_cast<size_t>(ng)); g.Download(d, cg.data()); }
   DBuf u = LinearBT(d, xin, lw.dense_up, t, DType::kF32, "dense_up");
+  if (u3_dense_dump) { cu.resize(static_cast<size_t>(ng)); u.Download(d, cu.data()); }
   DBuf a(d, DType::kF32, {t, BTOutN(lw.dense_up)});
   SiluMulF32(static_cast<const float*>(g.ptr()),
              static_cast<const float*>(u.ptr()),
              static_cast<float*>(a.ptr()), t * BTOutN(lw.dense_up));
+  if (u3_dense_dump) { ca.resize(static_cast<size_t>(ng));
+    std::memcpy(ca.data(), a.ptr(), static_cast<size_t>(ng) * 4); }
   DBuf o = LinearBT(d, a.t(), lw.dense_down, t, DType::kF32, "dense_down");
+  if (u3_dense_dump) { co.resize(static_cast<size_t>(nd)); o.Download(d, co.data()); }
+  if (u3_dense_dump) {
+    Tensor gt = dense_attn::MakeTensor(cg.data(), DType::kF32, d.q.device, {t, BTOutN(lw.dense_gate)});
+    U3Dump("dense_gate", g_u3_layer, gt, ng);
+    Tensor ut = dense_attn::MakeTensor(cu.data(), DType::kF32, d.q.device, {t, BTOutN(lw.dense_up)});
+    U3Dump("dense_up", g_u3_layer, ut, ng);
+    Tensor at = dense_attn::MakeTensor(ca.data(), DType::kF32, d.q.device, {t, BTOutN(lw.dense_up)});
+    U3Dump("dense_swiglu", g_u3_layer, at, ng);
+    Tensor ot = dense_attn::MakeTensor(co.data(), DType::kF32, d.q.device, {t, BTOutN(lw.dense_down)});
+    U3Dump("dense_out", g_u3_layer, ot, nd);
+  }
   if (f32_out) return o;  // the f32-residual arm keeps the oracle's f32 leg
   DBuf out(d, DType::kBF16, {t, BTOutN(lw.dense_down)});
   vt::CastBf16(d.q, out.t(), o.t());
@@ -2190,8 +2262,20 @@ static void LayerDumpAll(Dev d, int64_t layer, DBuf& attn, DBuf& attn_n,
 }
 
 
+
+
+
+
 }  // namespace
 
+// Exported for the red-first test test_kolibri11_silu_ggml (vllm scope, like
+// Kolibri11AddRmsNormF32 above).
+void Kolibri11SiluMulGgmlF32(const float* g, const float* u, float* a,
+                             int64_t n) {
+  SiluMulF32(g, u, a, n);
+}
+float Kolibri11GgmlVExpfExportedF32(float x) { return Kolibri11GgmlVExpfF32(x); }
+float Kolibri11SiluMulOneF32(float g) { return g / (1.0F + Kolibri11GgmlVExpfF32(-g)); }
 // THE ONE COMPUTE-CLASS RULE (spec .agents/specs/kolibri1-bf16-arm.md §2).
 // The class a site's bytes ride is the bf16-dot class iff EVERY conjunct
 // holds:
@@ -2400,6 +2484,9 @@ ForwardLogits ForwardKolibri1Forward(
       vt::RmsNorm(d.q, attn_n.t(), attn.t(), w_pa, vt::RmsNormArgs{eps, false});
     }
     StageDump("attn_n", l, attn_n, d);
+    // SCRATCH BISECTION DUMP: the post-attention norm output = the oracle's
+    // attn_post_norm-<L> tap.
+    if (U3DumpLayerOn(l)) { char ap_tag[64]; U3Tag(ap_tag, sizeof(ap_tag), "attn_post", l); U3Dump(ap_tag, l, attn_n.t(), t * h); }
 
     // post_attention_layernorm carries the residual: residual += the
     // POST-NORMED attention output (kolibri1.py:250).
@@ -2423,6 +2510,9 @@ ForwardLogits ForwardKolibri1Forward(
     }
     StageDump("dh2", l, dh2, d);
     if (l == 0) U3Dump("ffn_norm-0", l, dh2.t(), t * h);
+    // SCRATCH BISECTION DUMP: the residual AFTER the attention add = the
+    // oracle's ffn_inp-<L> tap (the x the ffn norm consumes).
+    if (U3DumpLayerOn(l)) { char fx_tag[64]; U3Tag(fx_tag, sizeof(fx_tag), "ffn_x", l); U3Dump(fx_tag, l, res.t(), t * h); }
 
     // Kolibri-1.1 dense prefix replaces the MoE tower on mlp_only_layers.
     // The U3 f32-graph mirror (indexer_top_k > 0) routes both arms through

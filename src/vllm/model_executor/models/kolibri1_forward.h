@@ -63,6 +63,15 @@ void Kolibri11HeadRmsNormGgmlF32(vt::Tensor& q, const vt::Tensor& gamma,
 void Kolibri11GgmlRopeNeoxF32(vt::Tensor& q, vt::Tensor& k,
                               const vt::Tensor& positions, double theta,
                               int rot);
+// The U3 ggml-parity SiLU-and-mul primitive (kolibri1_forward.cpp): silu
+// through ggml's vectorized expf (ggml_v_expf float32x4_t, ggml-cpu/
+// vec.h:1184-1222 @ 5f4d22289) transcribed lane-wise scalar, NOT libm expf
+// (1-ULP class disagreement on ~12% of inputs, the 2026-12-03 tower-wave
+// seed). Exported for the red-first test test_kolibri11_silu_ggml.
+void Kolibri11SiluMulGgmlF32(const float* g, const float* u, float* a,
+                             int64_t n);
+float Kolibri11GgmlVExpfExportedF32(float x);
+float Kolibri11SiluMulOneF32(float g);
 // The PRODUCTION UNCACHED fp8-block dequant: the exact bytes the CPU
 // forward feeds to the GEMM when the dequant cache is disabled (the
 // `DequantFp8Block` body in kolibri1_forward.cpp). Exposed for the
