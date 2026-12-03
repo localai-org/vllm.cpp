@@ -164,31 +164,59 @@ inline int Mxfp4NibbleValue(uint8_t n) {
 #pragma GCC optimize ("fp-contract=off")
 #endif
 inline float DotNvfp4Q8_0(const uint8_t* w, const uint8_t* qx, int64_t n) {
+  // Transcription of the EXECUTED NEON DOTPROD ggml_vec_dot_nvfp4_q8_0
+  // (ggml-cpu/arch/arm/quants.c:815-905; the pinned oracle binary
+  // disassembles to tbl/sdot/addp/scvtf/fmul/fmla/faddp): two sdot chains
+  // over the 16-byte lo/hi nibble vectors of qs bytes 0..15 (chain A) and
+  // 16..31 (chain B) against the zip'd 16-byte q8 halves, one vpaddq folding
+  // quarter groups into four sumi lanes, then four f32 lanes each holding
+  // one fma per super-block, and a pairwise lane reduce. The previous scalar
+  // fallback arm summed dy*d*sumi sequentially and differed by 1-ULP dust
+  // (il0 moe 1713/2304 @9.5e-7). Validated bitwise 2000/2000 random draws at
+  // n in {64, 512, 2304} against the live libggml-cpu.so (nvfp4probe.cpp).
   const int64_t nb = n / kNvfp4Group;
-  float sumf = 0.0F;
+  float acc0 = 0.0F, acc1 = 0.0F, acc2 = 0.0F, acc3 = 0.0F;
   for (int64_t ib = 0; ib < nb; ++ib) {
     const uint8_t* bw = w + ib * kNvfp4BlockBytes;
-    for (int s = 0; s < 4; ++s) {
-      const float d = Ue4m3ToF32(bw[s]);
-      const int q8_block = s / 2;
-      const int q8_off = (s % 2) * kNvfp4Sub;
-      const uint8_t* bq = qx + (2 * ib + q8_block) * kQ8_0BlockBytes;
-      uint16_t dh = 0;
-      std::memcpy(&dh, bq, sizeof(dh));
-      const float dy = F32FromF16(dh);
-      int sumi_lo = 0;
-      int sumi_hi = 0;
-      for (int j = 0; j < kNvfp4Sub / 2; ++j) {
-        const uint8_t qv = bw[4 + s * (kNvfp4Sub / 2) + j];
-        sumi_lo += static_cast<int8_t>(bq[2 + q8_off + j]) * Mxfp4NibbleValue(qv & 0xF);
-        sumi_hi += static_cast<int8_t>(bq[2 + q8_off + j + kNvfp4Sub / 2]) *
-                   Mxfp4NibbleValue(qv >> 4);
+    const uint8_t* qa = qx + (2 * ib) * kQ8_0BlockBytes;
+    const uint8_t* qb = qx + (2 * ib + 1) * kQ8_0BlockBytes;
+    const float da = F32FromF16(static_cast<uint16_t>(
+        static_cast<uint16_t>(qa[0]) | static_cast<uint16_t>(qa[1] << 8)));
+    const float db = F32FromF16(static_cast<uint16_t>(
+        static_cast<uint16_t>(qb[0]) | static_cast<uint16_t>(qb[1] << 8)));
+    const float sc[4] = {Ue4m3ToF32(bw[0]) * da, Ue4m3ToF32(bw[1]) * da,
+                         Ue4m3ToF32(bw[2]) * db, Ue4m3ToF32(bw[3]) * db};
+    int32_t p0[4], p1[4];
+    for (int t = 0; t < 4; ++t) {
+      int32_t a0 = 0, a1 = 0, b0 = 0, b1 = 0;
+      for (int j = 0; j < 4; ++j) {
+        const int k = 4 * t + j;
+        const uint8_t bl = bw[4 + k];       // nibble byte k (chain A)
+        const uint8_t bb = bw[4 + 16 + k];  // nibble byte 16+k (chain B)
+        // zip1/zip2 q8 halves: q8lo = [qs 0..7 | qs 16..23], q8hi =
+        // [qs 8..15 | qs 24..31] per q8 block.
+        a0 += Mxfp4NibbleValue(bl & 0xF) *
+              static_cast<int8_t>(qa[2 + (k < 8 ? k : k + 8)]);
+        a1 += Mxfp4NibbleValue(bl >> 4) *
+              static_cast<int8_t>(qa[2 + (k < 8 ? k + 8 : k + 16)]);
+        b0 += Mxfp4NibbleValue(bb & 0xF) *
+              static_cast<int8_t>(qb[2 + (k < 8 ? k : k + 8)]);
+        b1 += Mxfp4NibbleValue(bb >> 4) *
+              static_cast<int8_t>(qb[2 + (k < 8 ? k + 8 : k + 16)]);
       }
-      sumf += dy * d * static_cast<float>(sumi_lo + sumi_hi);
+      p0[t] = a0 + a1;
+      p1[t] = b0 + b1;
     }
+    const int32_t sumi[4] = {p0[0] + p0[1], p0[2] + p0[3],
+                             p1[0] + p1[1], p1[2] + p1[3]};
+    acc0 = std::fma(static_cast<float>(sumi[0]), sc[0], acc0);
+    acc1 = std::fma(static_cast<float>(sumi[1]), sc[1], acc1);
+    acc2 = std::fma(static_cast<float>(sumi[2]), sc[2], acc2);
+    acc3 = std::fma(static_cast<float>(sumi[3]), sc[3], acc3);
   }
-  return sumf;
+  return (acc0 + acc1) + (acc2 + acc3);
 }
+
 #if defined(__GNUC__)
 #pragma GCC pop_options
 #endif

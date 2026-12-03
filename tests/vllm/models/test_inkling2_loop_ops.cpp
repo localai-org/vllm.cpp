@@ -123,6 +123,50 @@ TEST_CASE("inkling2_loop f32 score dot bit-matches ggml_vec_dot_f32") {
   CHECK(scalar_would_lose > 0);
 }
 
+TEST_CASE("inkling2_loop nvfp4 expert dot bit-matches ggml_vec_dot_nvfp4_q8_0") {
+  // The expert weights are NVFP4, so mul_mat_id runs the executed NEON
+  // DOTPROD ggml_vec_dot_nvfp4_q8_0 (ggml-cpu/arch/arm/quants.c:815-905):
+  // two sdot chains over the zip'd q8 16-byte halves, one vpaddq into four
+  // sumi lanes, four f32 lanes each holding one fma per super-block, and a
+  // pairwise lane reduce. Pinned against the live libggml-cpu.so of the
+  // pinned tap build (abca69200); bit-pinned goldens, one seeded generator
+  // per case. Inputs are re-derived byte-for-byte from the same seed.
+  struct Case {
+    int64_t n;
+    unsigned seed;
+    int x0;
+    float want;
+  };
+  constexpr Case kCases[] = {
+      {2304, 20261207u, 206, -0x1.089308p+17F},
+      {2304, 20261208u, 201, -0x1.b975a4p+18F},
+      {512, 20261209u, 254, 0x1.b59de4p+15F},
+      {512, 20261210u, 62, 0x1.5844d8p+15F},
+      {64, 20261211u, 146, 0x1.1f802cp+5F},
+      {64, 20261212u, 123, -0x1.4f7efcp+10F},
+  };
+  for (const Case& c : kCases) {
+    std::mt19937 rng(c.seed);
+    std::uniform_int_distribution<int> byte(0, 255);
+    const int64_t nb = c.n / 64;
+    std::vector<uint8_t> x(static_cast<size_t>(36 * nb)),
+        y(static_cast<size_t>(34 * 2 * nb));
+    for (auto& b : x) b = static_cast<uint8_t>(byte(rng));
+    for (auto& b : y) b = static_cast<uint8_t>(byte(rng));
+    for (int64_t ib = 0; ib < nb; ++ib) {
+      for (int qb = 0; qb < 2; ++qb) {
+        uint8_t* d = &y[static_cast<size_t>((2 * ib + qb) * 34)];
+        d[0] = static_cast<uint8_t>(byte(rng));
+        d[1] = static_cast<uint8_t>(byte(rng) & 0x3e);
+        if (d[0] == 0 && d[1] == 0) d[0] = 0x40;
+      }
+    }
+    REQUIRE(static_cast<int>(x[0]) == c.x0);
+    CHECK(vllm::inkling2_dots::DotNvfp4Q8_0(x.data(), y.data(), c.n) ==
+          c.want);
+  }
+}
+
 TEST_CASE("inkling2_loop served logits cannot sample a padded id") {
   // The runner samples over config.vocab_size (the padded GGUF width). A
   // temperature-0 step must return the argmax of the ORACLE's unpadded vocab,
