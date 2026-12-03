@@ -72,6 +72,13 @@ void Kolibri11SiluMulGgmlF32(const float* g, const float* u, float* a,
                              int64_t n);
 float Kolibri11GgmlVExpfExportedF32(float x);
 float Kolibri11SiluMulOneF32(float g);
+// The MoE router dot in the ggml_vec_dot_f32 accumulation order (non-SVE
+// NEON arm, vec.cpp:8-129 at 5f4d22289): STEP16/EPR4/ARR4 lane-wise vector
+// accumulators, pairwise reduce, vaddvq_f32, f32 tail. The oracle router
+// mul_mat has ONE arm for every t: GGML_USE_LLAMAFILE is undefined in the
+// pinned build (ggml-cpu.c:47-48, __ARM_FEATURE_MATMUL_INT8), so tinyBLAS
+// never runs. Exported for the red-first test test_kolibri11_router_dot_ggml.
+float Kolibri11RouterDotGgmlF32(const float* x, const float* w, int64_t n);
 // The PRODUCTION UNCACHED fp8-block dequant: the exact bytes the CPU
 // forward feeds to the GEMM when the dequant cache is disabled (the
 // `DequantFp8Block` body in kolibri1_forward.cpp). Exposed for the
