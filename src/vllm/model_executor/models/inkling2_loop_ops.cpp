@@ -630,7 +630,13 @@ void Inkling2AttentionStep(float* out, const float* q,
     } else {
       vs = std::exp(ss - M);
     }
-    S = std::fma(S, ms, vs);
+    // The oracle's SINK recurrence executes UNFUSED (mul-then-add), unlike
+    // the key-loop recurrence above, which the same build contracts to fmaf
+    // (bit-proven against the executed binary, wave 10): with
+    // S_last=0x1.04c1bep+1 and ms=0x1.50a42cp-1 the two forms round
+    // differently and the oracle takes the unfused value.
+    // -ffp-contract=off keeps this site unfused.
+    S = S * ms + vs;
     float* oh = out + h * head_dim;
     const float inv = S == 0.0F ? 0.0F : 1.0F / S;
     for (int64_t d = 0; d < head_dim; ++d) oh[d] = acc[d] * inv;
@@ -638,7 +644,7 @@ void Inkling2AttentionStep(float* out, const float* q,
 }
 
 void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
-                 const Inkling2LoopParams& p) {
+                 const Inkling2LoopParams& p, int64_t tap_layer) {
   const int64_t hidden = p.hidden;
   const int64_t ne = p.experts;
   const int64_t k = p.topk;
@@ -803,14 +809,14 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
     }
   }
   if (taps) {
-    Inkling2TapWrite("moe_logits", 0, logits);
-    Inkling2TapWrite("moe_probs", 0, probs);
-    Inkling2TapWrite("moe_sel", 0, selection);
-    Inkling2TapWrite("moe_weights", 0, weights);
-    Inkling2TapWrite("moe_gate_up", 0, t_gu);
-    Inkling2TapWrite("moe_situ", 0, t_si);
-    Inkling2TapWrite("moe_down", 0, t_dn);
-    Inkling2TapWrite("moe_weighted", 0, t_wt);
+    Inkling2TapWrite("moe_logits", tap_layer, logits);
+    Inkling2TapWrite("moe_probs", tap_layer, probs);
+    Inkling2TapWrite("moe_sel", tap_layer, selection);
+    Inkling2TapWrite("moe_weights", tap_layer, weights);
+    Inkling2TapWrite("moe_gate_up", tap_layer, t_gu);
+    Inkling2TapWrite("moe_situ", tap_layer, t_si);
+    Inkling2TapWrite("moe_down", tap_layer, t_dn);
+    Inkling2TapWrite("moe_weighted", tap_layer, t_wt);
   }
 }
 

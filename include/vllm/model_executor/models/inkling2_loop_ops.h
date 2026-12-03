@@ -90,6 +90,6 @@ void Inkling2AttentionStep(float* out, const float* q,
 /// sigmoid router, exp_probs_b selection bias, top-8, sigmoid-normalized
 /// weights times expert_weights_scale, SiTU activation, sigmoid expert gate.
 void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
-                 const Inkling2LoopParams& p);
+                 const Inkling2LoopParams& p, int64_t tap_layer = -1);
 
 }  // namespace vllm
