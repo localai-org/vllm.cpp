@@ -2006,28 +2006,29 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
     return x32.t();
   }();
 
-  // Router logits: the stored F32 gate with the ggml_vec_dot_f32
-  // accumulation order (ggml/src/ggml-cpu/vec.cpp:11 at 5f4d22289): 4 NEON
-  // partial accumulators of 4 lanes with FMA, reduced (a0+a1)+(a2+a3), then
-  // the scalar leftovers — the order the hermetic router gate proves.
+  // Router logits: the stored F32 gate with the ggml_vec_dot_f32 accumulation
+  // order (ggml/src/ggml-cpu/vec.cpp:8-129 at 5f4d22289, non-SVE NEON arm:
+  // STEP16/EPR4/ARR4 four lane-wise vector accumulators with vfma, pairwise
+  // reduce sum0+=sum2/sum1+=sum3/sum0+=sum1, vaddvq_f32, then the f32 tail
+  // vec.cpp:125-127). ONE ARM for every t: the pinned build undefines
+  // GGML_USE_LLAMAFILE because __ARM_FEATURE_MATMUL_INT8 is on
+  // (ggml-cpu.c:47-48), so llamafile_sgemm/tinyBLAS is never compiled into
+  // the mul_mat dispatch and the decode vec_dot form covers prefill too
+  // (live probes: ggml_cpu_has_llamafile()==0 on both pinned builds;
+  // /tmp/kolibri11-u3-oracle-tap/router_prefill_ab.cpp: live mul_mat ==
+  // vec_dot transcription 8064/8064 at t=1..6, tinyBLAS transcription
+  // 563/8064). The previous four-scalar-accumulator form here mixed each
+  // group's four lanes into one accumulator — 185/200 mismatches vs the live
+  // symbol on adversarial inputs (router_dot_ab.cpp).
   Tensor rt = ResidentWeight(d, w.router_gate, {e, h});
   const auto* rw = static_cast<const float*>(rt.data);
   const auto* xh = static_cast<const float*>(xf.data);
   std::vector<float> logits(static_cast<size_t>(t) * e);
   for (int64_t i = 0; i < t; ++i) {
     const float* xr = xh + i * h;
-    for (int64_t n = 0; n < e; ++n) {
-      const float* wr = rw + n * h;
-      float acc[4] = {0, 0, 0, 0};
-      const int64_t np = h & ~int64_t{15};
-      for (int64_t k = 0; k < np; k += 16)
-        for (int j = 0; j < 4; ++j)
-          for (int l = 0; l < 4; ++l)
-            acc[j] = std::fma(xr[k + j * 4 + l], wr[k + j * 4 + l], acc[j]);
-      float sum = (acc[0] + acc[1]) + (acc[2] + acc[3]);
-      for (int64_t k = np; k < h; ++k) sum += xr[k] * wr[k];
-      logits[static_cast<size_t>(i) * e + n] = sum;
-    }
+    for (int64_t n = 0; n < e; ++n)
+      logits[static_cast<size_t>(i) * e + n] =
+          Kolibri11RouterDotGgmlF32(xr, rw + n * h, h);
   }
   std::vector<float> bias(static_cast<size_t>(e));
   {
@@ -2113,6 +2114,14 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
     // NOTE: read AFTER the router dot — a tap read straight after CastF32
     // races the pool thread and has already produced one false finding here
     // (PROCESS 2026-11-26). The dot's host read is the sync point.
+    // CHANNEL SEMANTICS (2026-12-03 router-wave adjudication, PROCESS):
+    // moe_ffn_inp is an ALIASED decode channel — its dump contradicts both
+    // the moe_logits channel and the bitwise-exact moe_shared result, so it
+    // is VOID for per-element mismatch claims; only exact matches through it
+    // count. On the oracle side ffn_inp is the MoE INPUT (= moe_logits.in),
+    // NOT the post-norm output, and the oracle attn_norm taps are fused
+    // RmsNorm+MUL nodes whose OUT aliases their IN. Use moe_logits and
+    // moe_shared (both validated) for any MoE-stage comparison.
     char mtag[64];
     U3Tag(mtag, sizeof(mtag), "moe_ffn_inp", layer);
     U3Dump(mtag, layer, xf, t * h);
@@ -2276,6 +2285,29 @@ void Kolibri11SiluMulGgmlF32(const float* g, const float* u, float* a,
 }
 float Kolibri11GgmlVExpfExportedF32(float x) { return Kolibri11GgmlVExpfF32(x); }
 float Kolibri11SiluMulOneF32(float g) { return g / (1.0F + Kolibri11GgmlVExpfF32(-g)); }
+// Exported for the red-first test test_kolibri11_router_dot_ggml: the MoE
+// router dot mirrors ggml_vec_dot_f32 (non-SVE NEON, vec.cpp:8-129 at
+// 5f4d22289). Every f32 op is a single op; the four vector-accumulator
+// lanes and the pairwise reduce keep ggml's exact association, the leftover
+// tail stays f32 (vec.cpp:125-127 — sumf is float in the SIMD path, not
+// ggml_float).
+float Kolibri11RouterDotGgmlF32(const float* x, const float* w, int64_t n) {
+  float s[4][4] = {{0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.f},
+                   {0.f, 0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 0.f}};
+  const int64_t np = n & ~int64_t{15};
+  for (int64_t k = 0; k < np; k += 16) {
+    for (int j = 0; j < 4; ++j) {
+      for (int l = 0; l < 4; ++l) {
+        s[j][l] = std::fma(x[k + j * 4 + l], w[k + j * 4 + l], s[j][l]);
+      }
+    }
+  }
+  float L[4];
+  for (int l = 0; l < 4; ++l) L[l] = (s[0][l] + s[2][l]) + (s[1][l] + s[3][l]);
+  float sumf = (L[0] + L[1]) + (L[2] + L[3]);
+  for (int64_t k = np; k < n; ++k) sumf += x[k] * w[k];
+  return sumf;
+}
 // THE ONE COMPUTE-CLASS RULE (spec .agents/specs/kolibri1-bf16-arm.md §2).
 // The class a site's bytes ride is the bf16-dot class iff EVERY conjunct
 // holds:
