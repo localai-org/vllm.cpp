@@ -1141,6 +1141,31 @@ TEST_CASE("inkling2_loop controller matches the per-stream reference") {
   }
 }
 
+TEST_CASE("inkling2_loop f32 MatVec dot bit-matches ggml_vec_dot_f32") {
+  // The oracle executes the control projections (F32 ctrl_down/gain/forget,
+  // exact f32 sizes in the GGUF) through ggml mul_mat's F32 traits, whose
+  // m=1 path is the NEON ggml_vec_dot_f32 (ggml-cpu.c:219-224). The retired
+  // scalar double-accumulating Dot diverges from it by ULP dust on real
+  // draws, and that dust is what tipped the raw[0] j=5 near-tie.
+  constexpr int64_t cols = 4608, rows = 8;
+  std::vector<float> x = Rnd(cols, 41);
+  auto w = Tensor({rows, cols}, Rnd(rows * cols, 42));
+  std::vector<float> got(static_cast<size_t>(rows));
+  vllm::Inkling2MatVec(got.data(), w, x.data());
+  int discriminating = 0;
+  for (int64_t r = 0; r < rows; ++r) {
+    const float* wr = w.Ptr() + r * cols;
+    const float want = vllm::Inkling2DotF32Vec(wr, x.data(), cols);
+    CHECK(got[static_cast<size_t>(r)] == want);
+    double s = 0.0;
+    for (int64_t i = 0; i < cols; ++i)
+      s += static_cast<double>(wr[i]) * x[static_cast<size_t>(i)];
+    if (static_cast<float>(s) != want) ++discriminating;
+  }
+  // The pin must be able to catch the retired scalar arm.
+  CHECK(discriminating > 0);
+}
+
 TEST_CASE("inkling2_loop ggml quantized-input kernels match the pinned reference") {
   // Golden vectors were produced by the ggml functions compiled from the
   // pinned oracle tap build (ggml-cpu.c:276 quantize_row_q8_0 and

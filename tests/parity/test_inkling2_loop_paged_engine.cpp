@@ -238,6 +238,46 @@ TEST_CASE("inkling2_loop diagnostic first-token probe") {
   }
 }
 
+TEST_CASE("inkling2_loop diagnostic decode-tap probe") {
+  // Measurement-only: env VLLM_INKLING2_DECODE_TAP_PROMPTS names a JSON array
+  // of token-id arrays; generate VLLM_INKLING2_DECODE_TAP_STEPS greedy tokens
+  // (ignore_eos) per prompt under the gate's chunk config so a tap capture
+  // holds one graph stream per prompt. Never changes a gate.
+  const char* spec = std::getenv("VLLM_INKLING2_DECODE_TAP_PROMPTS");
+  const char* steps = std::getenv("VLLM_INKLING2_DECODE_TAP_STEPS");
+  if (spec == nullptr || spec[0] == '\0' || steps == nullptr || steps[0] == '\0') {
+    MESSAGE("SKIP: no VLLM_INKLING2_DECODE_TAP_* env");
+    return;
+  }
+  const std::string model = EnvOr("VLLM_INKLING2_LOOP_Q4KM",
+      "/tmp/inkling-ref/Inkling-2-Mini-UD-Q4_K_M.mainline.gguf");
+  if (!fs::exists(model)) std::exit(77);
+  std::ifstream in(spec);
+  REQUIRE(in.good());
+  json prompts;
+  in >> prompts;
+  vllm::entrypoints::EngineParams ep;
+  ep.device = vllm::Device::kCPU;
+  ep.max_model_len = 512;
+  ep.max_num_seqs = 1;
+  ep.prefill_ubatch = 16;
+  auto loaded = vllm::entrypoints::LoadedEngine::FromModelDir(model, ep);
+  int i = 0;
+  for (const json& ids : prompts) {
+    const std::vector<int32_t> prompt = ids.get<std::vector<int32_t>>();
+    const vllm::RequestOutput out = loaded->engine().generate(
+        prompt, Greedy(std::atoi(steps), true),
+        "inkling2-decode-tap-" + std::to_string(i));
+    REQUIRE(out.outputs.size() == 1);
+    std::string line;
+    for (int32_t id : out.outputs[0].token_ids)
+      line += " " + std::to_string(id);
+    MESSAGE("DECODETAP prompt#" << i << " len=" << prompt.size() << " gen:"
+                                << line);
+    ++i;
+  }
+}
+
 TEST_CASE("inkling2_loop paged-engine greedy exact gate vs llama.cpp abca69200") {
   // Each arm dequantizes ~100 GB to host f32 and stays resident, so ctest runs
   // them as two processes: VLLM_INKLING2_LOOP_ARM selects q4km or q8kxl.
