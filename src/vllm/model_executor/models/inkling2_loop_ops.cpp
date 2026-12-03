@@ -2,6 +2,7 @@
 // NEW-CANDIDATE-PORTS W1. See inkling2_loop_ops.h for the oracle line anchors.
 #include "vllm/model_executor/models/inkling2_loop_ops.h"
 #include "vllm/model_executor/models/inkling2_ggml_dots.h"
+#include "vllm/model_executor/models/inkling2_q5k_repack_gemv.h"
 #include "vt/quant.h"
 #include "vt/device.h"
 #include "vt/tensor.h"
@@ -710,6 +711,41 @@ void Inkling2ExpertQ8Matmul(float* dst, const Inkling2LoopLayerWeights& layer,
   std::memcpy(dst, rows_out.data(), static_cast<size_t>(rows) * sizeof(float));
 }
 
+
+// Wave 15: lazily repacked Q5_K gate/up expert bytes for the transcribed
+// q5_Kx8 gemv tier. The oracle's mul_mat_id over these repack-buffer
+// weights executes repack_q5_K_to_q5_K_8_bl(8) (ggml-cpu/repack.cpp:3730,
+// make_block_q5_Kx8 :3349) plus ggml_gemv_q5_K_8x8_q8_K for the 1-row
+// decode graphs (arch/arm/repack.cpp:1198, dispatch :4659); the reference
+// vec_dot tier differs by 1-ULP dust that flipped near-ties (wave 14).
+// Our MoE computes per-token (m=1), so the gemv tier is the executed regime
+// for every graph we issue; the M>3 gemm tier is not reached.
+// Keyed by expert index, owned by the layer weights (map nodes are stable),
+// same discipline as the Q8_0 cache above.
+const uint8_t* Inkling2Q5KRepackedGateUp(const Inkling2LoopLayerWeights& w,
+                                         int64_t expert, int64_t rows,
+                                         int64_t cols) {
+  if (!w.q5k_expert_repack) {
+    w.q5k_expert_repack =
+        std::make_unique<Inkling2LoopLayerWeights::Q5KExpertRepackCache>();
+  }
+  std::lock_guard<std::mutex> lock(w.q5k_expert_repack->mu);
+  auto it = w.q5k_expert_repack->entries.find(expert);
+  if (it == w.q5k_expert_repack->entries.end()) {
+    const int64_t nblocks = cols / inkling2_dots::kQK8K;
+    const size_t row_bytes =
+        static_cast<size_t>(nblocks) * inkling2_dots::kQ5KBlockBytes;
+    std::vector<uint8_t> repacked(static_cast<size_t>(rows / 8) *
+                                  static_cast<size_t>(nblocks) * 1408);
+    inkling2_q5k::RepackQ5KExpert(
+        w.gate_up_exps.q5k_raw.data() +
+            static_cast<size_t>(expert) * rows * row_bytes,
+        rows, cols, repacked.data());
+    it = w.q5k_expert_repack->entries.emplace(expert, std::move(repacked)).first;
+  }
+  return it->second.data();
+}
+
 void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
                  const Inkling2LoopParams& p, int64_t tap_layer) {
   const int64_t hidden = p.hidden;
@@ -788,8 +824,15 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
       w.down_exps.ggml_type == 8 && !w.down_exps.q8_raw.empty() &&
       vt::cpu::QuantRepackActive() && hidden % 4 == 0 &&
       inter % inkling2_dots::kQ8_0Group == 0;
+  // Q5_K gate/up experts: the transcribed repack+gemv tier, gated on the
+  // same DotProd HWCAP probe the kernel needs and on the repack layout
+  // predicate (repack_q5_K_to_q5_K_8_bl refuses rows % 8 or cols % 8).
+  const bool gu_q5k_seam = q5k && inkling2_q5k::GemvActive() &&
+                           (2 * inter) % 8 == 0 && hidden % 256 == 0;
   std::vector<uint8_t> q8_scratch;
   std::vector<float> q8_rows;
+  // Reused gate/up gemv output (decode loop never reallocates).
+  std::vector<float> q5k_gu_out;
   const int64_t q5_row_bytes = hidden / inkling2_dots::kQK8K *
                                inkling2_dots::kQ5KBlockBytes;
   const int64_t q8_row_bytes = inter / inkling2_dots::kQ8_0Group *
@@ -813,7 +856,21 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
     const int64_t e = idx[static_cast<size_t>(j)];
     const float* gu = w.gate_up_exps.Ptr() + (e * 2 * inter) * hidden;
     const float* dw = w.down_exps.Ptr() + (e * hidden) * inter;
-    if (gu_q8) {
+    if (gu_q5k_seam) {
+      // One transcribed gemv over all 2*inter gate/up rows of expert e.
+      // The activation is the same nearest-even Q8_K quantizer the oracle
+      // dispatches (quantize_row_q8_K; bitwise-proven ours-vs-lib 339012/339012).
+      const uint8_t* repacked =
+          Inkling2Q5KRepackedGateUp(w, e, 2 * inter, hidden);
+      q5k_gu_out.resize(static_cast<size_t>(2 * inter));
+      inkling2_q5k::GemvQ5K8x8Q8K(static_cast<int>(hidden),
+                                  static_cast<int>(2 * inter),
+                                  q5k_gu_out.data(), repacked, qx_k.data());
+      std::memcpy(gate.data(), q5k_gu_out.data(),
+                  static_cast<size_t>(inter) * sizeof(float));
+      std::memcpy(up.data(), q5k_gu_out.data() + inter,
+                  static_cast<size_t>(inter) * sizeof(float));
+    } else if (gu_q8) {
       // Rows [0, inter) are gate, [inter, 2*inter) are up in one matmul.
       Inkling2ExpertQ8Matmul(gate.data(), w, w.gate_up_exps.q8_raw, e,
                              2 * inter, hidden, x, q8_scratch, q8_rows);

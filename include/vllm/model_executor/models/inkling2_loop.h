@@ -123,6 +123,15 @@ struct Inkling2LoopLayerWeights {
     std::map<std::pair<const void*, int64_t>, std::vector<uint8_t>> entries;
   };
   mutable std::unique_ptr<Q8ExpertRepackCache> q8_expert_repack;
+
+  // Wave 15: lazily repacked Q5_K gate/up expert weights for the transcribed
+  // q5_Kx8 gemv tier (inkling2_q5k_repack_gemv.h), keyed by expert index for
+  // this layer. Same ownership discipline as the Q8_0 cache above.
+  struct Q5KExpertRepackCache {
+    std::mutex mu;
+    std::map<int64_t, std::vector<uint8_t>> entries;
+  };
+  mutable std::unique_ptr<Q5KExpertRepackCache> q5k_expert_repack;
 };
 
 struct Inkling2LoopWeights {
