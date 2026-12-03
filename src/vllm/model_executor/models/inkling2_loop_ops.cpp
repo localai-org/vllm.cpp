@@ -659,6 +659,57 @@ void Inkling2AttentionStep(float* out, const float* q,
   }
 }
 
+// One repack-tier Q8_0 expert matmul (tokens == 1): mul_mat_id on a
+// repack-buffer Q8_0 tensor executes the 4x8 gemm/gemv tier with the runtime
+// nearest-even activation quantization (repack.cpp:5253 dispatch;
+// forward_mul_mat_id from_float = quantize_row_q8_0), NOT the f32-master
+// scalar dot and NOT the vec_dot_q8_0_q8_0_generic block tier.
+// vt::cpu::QuantRepackMatmul is the bit-proven transcription of both executed
+// tiers (PROCESS wave-4 bitproof: 4096/4096 gemm, 1024/1024 gemv, bitwise vs
+// the live tap-build library). The scratch buffers are caller-owned so a
+// decode loop never reallocates; the repacked experts live in the layer's\n// q8_expert_repack cache.
+void Inkling2ExpertQ8Matmul(float* dst, const Inkling2LoopLayerWeights& layer,
+                            const std::vector<uint8_t>& q8_raw,
+                            int64_t expert, int64_t rows, int64_t cols,
+                            const float* x, std::vector<uint8_t>& scratch,
+                            std::vector<float>& rows_out) {
+  const uint8_t* wbytes = nullptr;
+  const size_t row_bytes = static_cast<size_t>(
+      cols / inkling2_dots::kQ8_0Group * inkling2_dots::kQ8_0BlockBytes);
+  if (!layer.q8_expert_repack) {
+    layer.q8_expert_repack =
+        std::make_unique<Inkling2LoopLayerWeights::Q8ExpertRepackCache>();
+  }
+  {
+    std::lock_guard<std::mutex> lock(layer.q8_expert_repack->mu);
+    auto key = std::make_pair(reinterpret_cast<const void*>(q8_raw.data()),
+                              static_cast<int64_t>(expert));
+    auto it = layer.q8_expert_repack->entries.find(key);
+    if (it == layer.q8_expert_repack->entries.end()) {
+      scratch.resize(static_cast<size_t>(rows) * row_bytes);
+      std::memcpy(scratch.data(),
+                  q8_raw.data() + static_cast<size_t>(expert) * rows * row_bytes,
+                  static_cast<size_t>(rows) * row_bytes);
+      vt::cpu::QuantRepackWeight(vt::DType::kQ8_0, scratch.data(), rows, cols);
+      it = layer.q8_expert_repack->entries.emplace(key, scratch).first;
+    }
+    wbytes = it->second.data();
+  }
+  rows_out.assign(static_cast<size_t>(rows), 0.0F);
+  vt::Queue q{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  vt::Tensor at = vt::Tensor::Contiguous(const_cast<float*>(x), vt::DType::kF32,
+                                         q.device, {1, cols});
+  // The cache owns the bytes; QuantRepackMatmul only reads them.
+  vt::Tensor bt = vt::Tensor::Contiguous(
+      const_cast<uint8_t*>(wbytes), vt::DType::kF32, q.device, {rows, cols});
+  bt.dtype = vt::DType::kQ8_0;
+  bt.repacked = true;
+  vt::Tensor ot = vt::Tensor::Contiguous(rows_out.data(), vt::DType::kF32,
+                                         q.device, {1, rows});
+  vt::cpu::QuantRepackMatmul(ot, at, bt);
+  std::memcpy(dst, rows_out.data(), static_cast<size_t>(rows) * sizeof(float));
+}
+
 void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
                  const Inkling2LoopParams& p, int64_t tap_layer) {
   const int64_t hidden = p.hidden;
@@ -726,6 +777,19 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
                      !w.down_exps.nvfp4_raw.empty();
   const bool q5k = !w.gate_up_exps.q5k_raw.empty();
   const bool down_q8 = !w.down_exps.q8_raw.empty();
+  // Q8_0 expert weights (this artifact stores them on tail layers 20..23).
+  // Eligibility mirrors Inkling2BatchedProj: the runtime ISA gate plus shape
+  // divisibility; anything else keeps the proven arms, unchanged.
+  const bool gu_q8 = w.gate_up_exps.ggml_type == 8 &&
+                     !w.gate_up_exps.q8_raw.empty() &&
+                     vt::cpu::QuantRepackActive() && (2 * inter) % 4 == 0 &&
+                     hidden % inkling2_dots::kQ8_0Group == 0;
+  const bool dn_q8_seam =
+      w.down_exps.ggml_type == 8 && !w.down_exps.q8_raw.empty() &&
+      vt::cpu::QuantRepackActive() && hidden % 4 == 0 &&
+      inter % inkling2_dots::kQ8_0Group == 0;
+  std::vector<uint8_t> q8_scratch;
+  std::vector<float> q8_rows;
   const int64_t q5_row_bytes = hidden / inkling2_dots::kQK8K *
                                inkling2_dots::kQ5KBlockBytes;
   const int64_t q8_row_bytes = inter / inkling2_dots::kQ8_0Group *
@@ -749,6 +813,13 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
     const int64_t e = idx[static_cast<size_t>(j)];
     const float* gu = w.gate_up_exps.Ptr() + (e * 2 * inter) * hidden;
     const float* dw = w.down_exps.Ptr() + (e * hidden) * inter;
+    if (gu_q8) {
+      // Rows [0, inter) are gate, [inter, 2*inter) are up in one matmul.
+      Inkling2ExpertQ8Matmul(gate.data(), w, w.gate_up_exps.q8_raw, e,
+                             2 * inter, hidden, x, q8_scratch, q8_rows);
+      std::memcpy(up.data(), gate.data() + inter,
+                  static_cast<size_t>(inter) * sizeof(float));
+    } else {
     RowPool::Get().Run(inter, [&](int64_t a, int64_t b) {
       for (int64_t i = a; i < b; ++i) {
         if (nvfp4) {
@@ -772,6 +843,7 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
         }
       }
     });
+    }
     // situ(gate, up) = beta*tanh(gate/beta)*sigmoid(gate) * lb*tanh(up/lb).
     // ggml executes each beta scale as TWO rounded f32 multiplies via
     // ggml_scale(ggml_tanh(ggml_scale(v, 1/beta)), beta)
@@ -795,6 +867,10 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
       std::memcpy(t_gu.data() + (static_cast<size_t>(j) * 2 + 1) * inter, up.data(), static_cast<size_t>(inter) * sizeof(float));
       std::memcpy(t_si.data() + static_cast<size_t>(j) * inter, act.data(), static_cast<size_t>(inter) * sizeof(float));
     }
+    if (dn_q8_seam) {
+      Inkling2ExpertQ8Matmul(down.data(), w, w.down_exps.q8_raw, e, hidden,
+                             inter, act.data(), q8_scratch, q8_rows);
+    } else {
     std::vector<uint8_t> qact(static_cast<size_t>(inter / inkling2_dots::kQ8_0Group *
                                                   inkling2_dots::kQ8_0BlockBytes));
     if (nvfp4 || down_q8) inkling2_dots::QuantizeRowQ8_0(act.data(), inter, qact.data());
@@ -815,6 +891,7 @@ void Inkling2Moe(float* out, const float* x, const Inkling2LoopLayerWeights& w,
         }
       }
     });
+    }
     const float wt = weights[static_cast<size_t>(j)];
     for (int64_t r = 0; r < hidden; ++r) {
       if (taps) {
