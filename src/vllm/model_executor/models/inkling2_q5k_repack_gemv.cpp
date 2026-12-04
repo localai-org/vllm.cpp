@@ -334,6 +334,7 @@ void GemvQ5K8x8Q8K(int k, int nc, float* s, const void* vx, const void* vy) {
 
 void GemvQ5K8x8Q8K(int k, int nc, float* s, const void* vx, const void* vy) {
   (void)k;
+  (void)nc;
   (void)s;
   (void)vx;
   (void)vy;
