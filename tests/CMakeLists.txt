@@ -5037,3 +5037,9 @@ target_compile_definitions(test_kolibri11_rope_ggml PRIVATE
                            KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 vllm_cpp_add_test(test_kolibri11_headnorm_ggml vllm/models/test_kolibri11_headnorm_ggml.cpp)
 target_include_directories(test_kolibri11_headnorm_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3 FINALE: the final norm must reproduce the pinned oracle's
+# result_norm bitwise over the engine's own bitwise-proven f32 operands.
+vllm_cpp_add_test(test_kolibri11_finale vllm/models/test_kolibri11_finale.cpp)
+target_include_directories(test_kolibri11_finale PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_finale PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

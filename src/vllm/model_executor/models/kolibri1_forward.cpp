@@ -2609,10 +2609,16 @@ ForwardLogits ForwardKolibri1Forward(
     }
     StageDump("moe_n", l, moe_n, d);
 
-    if (lf32 && l + 1 == u3_f32_layers) {
+    if (lf32 && l + 1 == u3_f32_layers &&
+        !(p.indexer_top_k > 0 && u3_f32_layers >= p.num_hidden_layers)) {
       // The f32 prefix ends here: cast the residual stream and the hidden
       // state back to the model dtype so layers N.. reproduce the recorded
-      // bf16-arm numerics exactly.
+      // bf16-arm numerics exactly. KOLIBRI11-U3 FINALE: on 1.1 with the WHOLE
+      // network f32 the cast is skipped — the oracle's final stage consumes
+      // the UNROUNDED f32 residual + the f32 post-FFW-normed MoE output, and
+      // rounding either operand to bf16 before the final norm broke the
+      // bitwise parity (PROCESS 2026-12-04: bf16(res) changed the dec26
+      // result_norm bits; the f32 operands reproduce it 2560/2560).
       DBuf res_bf(d, DType::kBF16, {t, h});
       vt::CastBf16(d.q, res_bf.t(), res.t());
       res = std::move(res_bf);
@@ -2635,11 +2641,36 @@ ForwardLogits ForwardKolibri1Forward(
   }
 
   // Final norm carries the residual (Qwen3MoeModel.norm(hidden, residual)).
-  DBuf dnorm(d, DType::kBF16, {t, h});
+  // KOLIBRI11-U3 FINALE (PROCESS 2026-12-04, bitwise 2560/2560 at
+  // dec26/step25): on the 1.1 f32 arm the oracle's final stage is
+  // rms_norm_f32(inpL) * output_norm with inpL = f32(post-FFW-normed MoE)
+  // + f32 residual, result_norm F32, so dnorm stays kF32 and the norm runs
+  // through the proven model-local ggml-form primitive.
+  const bool finale_f32 =
+      p.indexer_top_k > 0 && u3_f32_layers >= p.num_hidden_layers;
+  DBuf dnorm(d, finale_f32 ? DType::kF32 : DType::kBF16, {t, h});
   Tensor w_fn = ResidentWeight(d, weights.final_norm, {h});
   Tensor dnorm_t = dnorm.t();
   Tensor res_t = res.t();
-  if (dense_attn::FusedChainAdoptEnabled()) {
+  // SYNC-HARDENED PRE-COMPUTE INPUT DUMP: the previous wave's fn_in dump sat
+  // AFTER the fused call and read a MUTATED buffer (the fused chain uses the
+  // norm input as scratch), so that channel was VOID (PROCESS 2026-12-04).
+  // fn_in and fn_res are the exact bits the norm consumes; they are dumped
+  // BEFORE the fused add-rmsnorm mutates them. fn_out stays after.
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode >= 1 &&
+      g_u3_decode <= U3DecCap(8)) {
+    U3Dump("fn_in", 49, hidden, t * h);
+    U3Dump("fn_res", 49, res_t, t * h);
+  }
+  if (finale_f32) {
+    // The model-local primitive IS the adjudicated oracle form: rv = res+x
+    // (f32 add), double sum of f32-rounded squares, scale =
+    // 1/sqrtf(f32(mean)+eps), y = (rv*scale)*gamma — the same sequence the
+    // offline adjudication reproduced bitwise against the pinned oracle's
+    // result_norm tap at dec26/step25.
+    prof::Scope prof("norms");
+    Kolibri11AddRmsNormF32(hidden, w_fn, res_t, dnorm_t, eps, true);
+  } else if (dense_attn::FusedChainAdoptEnabled()) {
     prof::Scope prof("norms");
     vt::FusedChain(d.q, dnorm_t, hidden, w_fn, &res_t,
                    vt::kFusedAddRmsNormStd, eps);
@@ -2655,8 +2686,6 @@ ForwardLogits ForwardKolibri1Forward(
   // same non-perturbing dump family as the layer tags.
   if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode >= 1 &&
       g_u3_decode <= U3DecCap(8)) {
-    U3Dump("fn_in", 49, hidden, t * h);
-    U3Dump("fn_res", 49, res_t, t * h);
     U3Dump("fn_out", 49, dnorm_t, t * h);
   }
 
@@ -2664,10 +2693,12 @@ ForwardLogits ForwardKolibri1Forward(
   const bool do_gather = !logits_indices.empty() &&
                          static_cast<int64_t>(logits_indices.size()) < t;
   const int64_t n_idx = static_cast<int64_t>(logits_indices.size());
-  DBuf dgather(d, DType::kBF16, {do_gather ? n_idx : int64_t{0}, h});
+  DBuf dgather(d, finale_f32 ? DType::kF32 : DType::kBF16,
+               {do_gather ? n_idx : int64_t{0}, h});
   Tensor src = dnorm.t();
   if (do_gather) {
-    const size_t rb = static_cast<size_t>(h) * vt::SizeOf(DType::kBF16);
+    const size_t rb = static_cast<size_t>(h) *
+                      vt::SizeOf(finale_f32 ? DType::kF32 : DType::kBF16);
     auto* dp = static_cast<char*>(dgather.ptr());
     const auto* sp = static_cast<const char*>(dnorm.t().data);
     for (size_t s = 0; s < logits_indices.size(); ++s)
@@ -2677,9 +2708,28 @@ ForwardLogits ForwardKolibri1Forward(
   }
   const int64_t n_out = do_gather ? n_idx : t;
 
+  // FINALE ADJUDICATION DUMP: the true LM-head src bits, read AFTER the
+  // final-norm compute (this buffer is what the head consumes; fn_out above
+  // proved NOT to carry these values at dec26 — PROCESS 2026-12-04).
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode >= 1 &&
+      g_u3_decode <= U3DecCap(8)) {
+    U3Dump("head_src", 49, src, std::min<int64_t>(n_out, 1) * h);
+    U3Dump("head_resdt", 49, res_t, std::min<int64_t>(n_out, 1) * h);
+  }
   Tensor lm = ResidentWeight(d, weights.lm_head, {vocab, h});
   DBuf logits(d, DType::kF32, {n_out, vocab});
-  {
+  if (weights.lm_head_q.bf16.Empty() == false) {
+    // KOLIBRI11-U3 FINALE: the head runs in the oracle's own class —
+    // mul_mat(Q6_K stored blocks (+ repacked copy), f32 result_norm) —
+    // through the existing LinearBT / vt::cpu::QuantRepackMatmul seam that
+    // is already proven bitwise against the pinned oracle's quantized dots.
+    prof::Scope prof("lm_head");
+    gemvprof::Call gc("lm_head", static_cast<uint64_t>(n_out) * vocab * h);
+    DBuf lg = LinearBT(d, src, weights.lm_head_q, n_out, DType::kF32,
+                       "lm_head");
+    size_t bytes = static_cast<size_t>(n_out) * vocab * sizeof(float);
+    std::memcpy(logits.ptr(), lg.t().data, bytes);
+  } else {
     prof::Scope prof("lm_head");
     gemvprof::Call gc("lm_head", static_cast<uint64_t>(n_out) * vocab * h);
  // BFDOT f32-out arm, same knob as the LinearBT/LinearBTRaw arms: the

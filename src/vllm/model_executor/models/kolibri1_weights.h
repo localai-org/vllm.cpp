@@ -156,6 +156,15 @@ struct Kolibri1Weights {
 
   OwnedTensor embed_tokens;  // BF16 [vocab_size, hidden_size]
   OwnedTensor lm_head;       // BF16, untied
+  // KOLIBRI11-U3 FINALE (kolibri1_gguf_weights.cpp): the stored-type Q6_K
+  // untied head (+ the VT_CPU_QUANT_REPACK_KQ repacked copy) for 1.1. The
+  // pinned oracle runs the head as mul_mat(Q6_K, f32 result_norm) — its
+  // ggml from_float quantizes the f32 normed row to Q8_K and calls
+  // ggml_vec_dot_q6_K_q8_K — and a bf16 dequantized master copy cannot
+  // mirror that class (kolibri1_gguf_weights.cpp OwnProjection). EMPTY on
+  // 1.0 and on tied heads, which keep `lm_head`.
+  Kolibri1Projection lm_head_q;
+
   OwnedTensor final_norm;    // stored dtype (F32 in GGUF, BF16 in safetensors)
 
   std::vector<Kolibri1LayerWeights> layers;
