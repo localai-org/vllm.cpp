@@ -550,6 +550,14 @@ Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf,
   // architecture, so an omitting file fails there with its own message.
   if (HasTensor(gguf, "output.weight")) {
     w.lm_head = OwnBf16(gguf, "output.weight", {v, h});
+    // KOLIBRI11-U3 FINALE: the stored-type Q6_K head + repacked copy for 1.1.
+    // The oracle's head dot is mul_mat(Q6_K, f32 result_norm) — the engine
+    // must run the same class, not a bf16 dequantized master (PROCESS
+    // 2026-12-04: the dec26/step25 adjudication reproduced the oracle's
+    // result_output exactly through mul_mat over the tapped result_norm).
+    if (g_u3_keep_quant) {
+      w.lm_head_q = OwnProjection(gguf, "output.weight", v, h);
+    }
   }
   w.final_norm = OwnNormF32(gguf, "output_norm.weight", h);
 
