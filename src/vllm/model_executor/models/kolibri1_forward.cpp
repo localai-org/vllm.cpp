@@ -2097,6 +2097,42 @@ DBuf MoeBlockF32(Dev d, const Kolibri1MoeWeights& w, const Kolibri1Params& p,
       DBuf dwn = LinearBT(d, a.t(), ex.down_proj, 1, DType::kF32,
                           "routed_down");
       const auto* dr = static_cast<const float*>(dwn.ptr());
+      // PER-SLOT ROUTED DUMP (the kolibri11-u3 L49 finale bisect): gate/up/
+      // swiglu/down per routed slot, idx = slot*inter + row, so the oracle's
+      // ffn_moe_gate/up/swiglu/down/weighted-<L> taps (storage idx =
+      // slot*ne0 + row) compare bitwise per stage. Write-time style, the
+      // dump env + dec cap gate the same audit family.
+      if (u3_audit && U3DumpLayerOn(layer) && g_u3_decode >= 1 &&
+          g_u3_decode <= U3DecCap(10)) {
+        auto slot_tensor = [&](const DBuf& b, int64_t n) {
+          return dense_attn::MakeTensor(const_cast<void*>(b.ptr()),
+                                        DType::kF32, d.q.device, {1, n});
+        };
+        char stag[64], rtag[128];
+        std::snprintf(stag, sizeof(stag), "routed_gate_s%zu", slot);
+        U3Tag(rtag, sizeof(rtag), stag, layer);
+        U3Dump(rtag, layer, slot_tensor(g, inter), inter);
+        std::snprintf(stag, sizeof(stag), "routed_up_s%zu", slot);
+        U3Tag(rtag, sizeof(rtag), stag, layer);
+        U3Dump(rtag, layer, slot_tensor(u, inter), inter);
+        std::snprintf(stag, sizeof(stag), "routed_swiglu_s%zu", slot);
+        U3Tag(rtag, sizeof(rtag), stag, layer);
+        U3Dump(rtag, layer, slot_tensor(a, inter), inter);
+        std::snprintf(stag, sizeof(stag), "routed_down_s%zu", slot);
+        U3Tag(rtag, sizeof(rtag), stag, layer);
+        U3Dump(rtag, layer, slot_tensor(dwn, inter), inter);
+        std::snprintf(stag, sizeof(stag), "routed_weight_s%zu", slot);
+        U3Tag(rtag, sizeof(rtag), stag, layer);
+        Tensor wt = dense_attn::MakeTensor(const_cast<float*>(&weight),
+                                           DType::kF32, d.q.device, {1, 1});
+        U3Dump(stag, layer, wt, 1);
+        std::snprintf(stag, sizeof(stag), "routed_id_s%zu", slot);
+        U3Tag(rtag, sizeof(rtag), stag, layer);
+        float idf = static_cast<float>(id);
+        Tensor it = dense_attn::MakeTensor(&idf, DType::kF32, d.q.device,
+                                           {1, 1});
+        U3Dump(rtag, layer, it, 1);
+      }
       auto* orow = static_cast<float*>(out32.ptr()) + i * h;
       auto* rrow = u3_audit ? static_cast<float*>(routed32.ptr()) + i * h
                             : nullptr;
@@ -2611,6 +2647,17 @@ ForwardLogits ForwardKolibri1Forward(
     prof::Scope prof("norms");
     vt::RmsNorm(d.q, dnorm_t, hidden, w_fn, vt::RmsNormArgs{eps, false},
                 &res_t);
+  }
+  // FINAL-NORM-INPUT TAG (the kolibri11-u3 L49/finale bisect; PROCESS
+  // 2026-12-03 finding 2): the engine had no dump for the final norm's
+  // input. fn_in is the norm input (= L49's post-norm-add output),
+  // fn_res the residual operand, fn_out the normed sum — write-time style,
+  // same non-perturbing dump family as the layer tags.
+  if (std::getenv("VT_KOLIBRI11_U3_DUMP") != nullptr && g_u3_decode >= 1 &&
+      g_u3_decode <= U3DecCap(8)) {
+    U3Dump("fn_in", 49, hidden, t * h);
+    U3Dump("fn_res", 49, res_t, t * h);
+    U3Dump("fn_out", 49, dnorm_t, t * h);
   }
 
   // logits_indices gather, then the UNTIED lm_head.
