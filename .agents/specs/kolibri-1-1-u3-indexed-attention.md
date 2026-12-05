@@ -76,6 +76,8 @@ Stop with `NEEDS_DECISION` if the gate diverges at an index whose cause is the r
 
 ## Owed
 
+- The 6 surviving ignore_eos legs of the chunked 24-gate (chat_ignore_eos France j=24, Write j=108, sky j=59, List j=52, Translate j=58, raw_ignore_eos List j=116): the pinned oracle fork bans every EOG token with a -inf logit bias under `ignore_eos` (`common.cpp:1366-1374`, EOG set {127901, 127906}) while the engine mirrors vLLM (skip the stop check, keep sampling EOG). BLOCKED on the escalated developer decision (the row's EOG issue, open, `NEEDS_DECISION`; record anchor in ## Outcome). All 18 non-ignore_eos legs are exact; the divergence is semantic, not arithmetic.
+- The contracted vkq V-accumulation (`std::fma(v, vs, acc)` in the ggml-flash-order arm, `src/vt/cpu/cpu_paged_attn.cpp`) is carried by this branch and is NOT yet in the landed flash-order change (`ce02fac7f` via #3605, which still accumulates V with a two-rounding `acc += v * vs`). Reconciliation with the flash-order lineage is a coordinator follow-up PR; until then the two forms differ by one rounding per accumulated element.
 - The Tenstorrent arm of U3.
 - Batched sequences with sink and recent mapping per request.
 - The 1.1 safetensors loader; U5 and U6.
@@ -86,9 +88,18 @@ Stop with `NEEDS_DECISION` if the gate diverges at an index whose cause is the r
 - [ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN](../issues/_owed/ISSUE-LOCAL-01M8A4WPJ7KV6F2PX7QCNR5TNN.md): dequantize on demand for the kolibri1 GGUF weight path (rowless; this spec is its single reference). Its reason is now BOTH parity (the oracle's quantized-dot arithmetic) and memory: stored-type loading also removes the ~149 GB bf16 master copy measured earlier, so the parity fix and the memory fix are the same change.
 - [ISSUE-LOCAL-01M8MF8KGV1MD6VJDM5YMVS6XA](../issues/_owed/ISSUE-LOCAL-01M8MF8KGV1MD6VJDM5YMVS6XA.md): shared-KV consumers (kv_source_map != l) read their own never-written KV buffer — exactly-zero attn_out at L9/14/34/39/44/49 (rowless; this spec is its single reference; fixed in-flow 2026-11-29, see the issue).
 
+## Outcome
+
+- **Record anchor for the EOG debt:** the escalated ignore_eos EOG-ban decision is [ISSUE-LOCAL-01M8YQDYH3VXBTFYP7Q2JH6D39](../issues/MODEL-TEXT-kolibri-1-1-kolibri1-1-for-causal-lm/ISSUE-LOCAL-01M8YQDYH3VXBTFYP7Q2JH6D39.md), row-owned, open, `NEEDS_DECISION`; the ## Owed ignore_eos entry above is blocked on it.
+- **Gate: 18/24 legs of the chunked 24-gate exact end-to-end** (llama.cpp PR #32891 @ `5f4d22289` goldens, `test_kolibri11_paged_engine`, `VT_PROBE_UBATCH=512` chunked config, VT_KV_CACHE_F16=1, VT_KOLIBRI11_U3_F32_LAYERS=50, VT_CPU_QUANT_REPACK_KQ=1, VT_KOLIBRI1_BATCH_GEMV=0). Every non-ignore_eos leg is exact token for token; the 6 misses are exactly the ignore_eos legs, each blocked on the escalated EOG-ban decision above, with j values identical across every gate run since the finale fix (zero churn). The France raw probe holds `9224, 46, 14147` on every run.
+- **The arithmetic campaign is bitwise-complete.** Every stage was proven elementwise against the oracle tap build, not by tolerance: the U3 f32 chain per-op (router dot, silu-mul, add-norm square product, rope theta chain, decode tie cascade), the widened flash K dot, the ggml-flash-order S recurrence (`std::fma` contraction, ops.cpp:9039 @ 5f4d22289), the routed-expert tower repack onto the `mul_mat_id` gemv class, the L49 attention at n_kv=79 (flash core output and oproj bitwise at the finale), the full L49 MoE end-to-end (gate/up/swiglu bitwise for all 6 routed slots, shared expert bitwise), and the finale stage (final norm = `rms_norm_f32` over the unrounded f32 sum; `result_norm` f32; LM head = `mul_mat(Q6_K output.weight, f32 result_norm)`), closing with engine dec26 logits reproducing the oracle `result_output` on 128000/128000 elements bitwise.
+- **Falsified premises ledger:** the cb_eval comparator mode produced wrong targets (the "543" claim; retracted 2026-12-01); the three wrong transcription targets of the early waves (plain sequential f32 dots, bf16-rounded residual, bf16 dequantized LM-head master — each replaced by the oracle's own form after a bitwise mismatch); the pf-tap channel VOID (post-compute dump read a buffer the fused chain had mutated); the joint-rms control (the fused RMS_NORM+MUL pair computes both nodes at the rms node; dst==src aliasing makes any MUL-node dump post-compute); the fn_in dump channel VOID (same mutation aliasing) until the sync-hardened pre-compute copy; the "oracle ffn_moe_out-49 carries routed+shared" pairing error (retracted — the tap is routed-only, and ffn_moe_down-49 columns carry the routing weight for slots 1..5).
+- **Recorded deviation:** the KV rounding order mirrors the executable oracle (round keys before caching, block key = round(mean(round(keys)))), not the training order.
+- **Not measured here:** speed (TPOT) is an owed end-of-row measurement; the pool path is exercised only by the synthetic unit test until a long-context golden exists.
+
 ## Now
 
-ACTIVE — spec written before implementation on `/tmp/kolibri11-u3`.
+GATING — implementation complete on `/tmp/kolibri11-u3`; gate 18/24 with the 6 misses blocked on the escalated EOG decision; records commit and PR hand-off to the coordinator.
 
 ## Git integration
 
