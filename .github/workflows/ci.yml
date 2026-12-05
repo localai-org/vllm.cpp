@@ -1679,7 +1679,7 @@ jobs:
         run: |
           cmake --build build-arm \
             --target test_cpu_isa_arm test_ops_matmul_elem \
-                     test_ops_quant_dot test_ops_quant_repack \
+                     test_ops_quant_dot test_quant_repack_kq_repack \
                      test_pretokenizer test_bpe test_bpe_equivalence \
                      test_detokenizer test_tiktoken_bpe \
                      test_tokenizer_parity test_tokenizer_parity_deepseek \
@@ -1697,13 +1697,13 @@ jobs:
           VT_CPU_Q8_DOT=portable \
             VT_CPU_QUANT_MMLA=portable \
             build-arm/tests/test_ops_quant_dot
-          VT_CPU_QUANT_REPACK=portable build-arm/tests/test_ops_quant_repack
+          VT_CPU_QUANT_REPACK=portable build-arm/tests/test_quant_repack_kq_repack
           if grep -qiw asimddp /proc/cpuinfo; then
             VT_CPU_Q8_DOT=sdot build-arm/tests/test_ops_quant_dot
           fi
           if grep -qiw asimddp /proc/cpuinfo && grep -qiw i8mm /proc/cpuinfo; then
             VT_CPU_QUANT_MMLA=i8mm build-arm/tests/test_ops_quant_dot
-            VT_CPU_QUANT_REPACK=i8mm build-arm/tests/test_ops_quant_repack
+            VT_CPU_QUANT_REPACK=i8mm build-arm/tests/test_quant_repack_kq_repack
           fi
       - name: Feature-poor Cortex-A53 executes baseline and refuses rich tiers
         run: |
