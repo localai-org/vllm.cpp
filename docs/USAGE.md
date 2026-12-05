@@ -1061,9 +1061,14 @@ GGUF loading and other device forwards, including CUDA, are refused.
 Kolibri-1.1 (`Kolibri1_1ForCausalLM`, GGUF `general.architecture` still
 `kolibri1`) adds the sparse indexed-attention plumbing in U3: the NVFP4 round,
 routing score, top-2048 selection, candidate/sink/recent mask and block pool
-are present as CPU helpers and wired behind the still-active 1.1 forward
-refusal. The token-exact gate against the pinned oracle goldens is not yet
-claimed. Loading the 45.5 GB Q4_K_M 1.1 GGUF currently materializes a ~149 GB
+are present as CPU helpers, reached by the 1.1 GGUF forward through
+`LoadedEngine::FromModelDir`. The model-loaded token-exact gate against the
+pinned oracle goldens (llama.cpp PR #32891 @ `5f4d22289`, the 45.5 GB
+`Kolibri-1.1-Q4_K_M` GGUF, sha256 `ee511452…` in the oracle report) reproduces
+18/24 legs exactly under `VT_PROBE_UBATCH=512`; the 6 misses are exactly the
+`ignore_eos` legs, blocked on the escalated EOG-ban decision
+(`ISSUE-LOCAL-01M8YQDYH3VXBTFYP7Q2JH6D39`). Loading the 45.5 GB Q4_K_M 1.1 GGUF
+currently materializes a ~149 GB
 bf16 weight master copy through the existing eager GGUF weight path;
 dequantize-on-demand is owed. Model-loaded runs are serialized with
 `flock -w 7200 /tmp/bigmodel.lock`.

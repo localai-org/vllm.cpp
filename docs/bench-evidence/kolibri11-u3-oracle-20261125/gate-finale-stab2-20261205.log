@@ -1,0 +1,2391 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/parity/test_kolibri11_paged_engine.cpp:56:
+TEST CASE:  kolibri11_u3: paged-engine greedy tokens match the oracle goldens
+
+./tests/parity/test_kolibri11_paged_engine.cpp:82: MESSAGE: KV pool: max_model_len=1024 block_size=32 kv_cache_memory_bytes=17179869184
+
+./tests/parity/test_kolibri11_paged_engine.cpp:40: MESSAGE: MemAvailable before load: MemAvailable:   213251008 kB
+
+./tests/parity/test_kolibri11_paged_engine.cpp:86: MESSAGE: loading the engine via FromModelDir(/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf)...
+
+engine: device placement: --fit resolved NO placement: the device memory budget is UNKNOWN (the platform reports no total), so there is nothing to fit against; placing nothing rather than placing everything against a budget of zero
+vllm.cpp: Asynchronous scheduling is enabled (max_concurrent_batches=2)
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 127908 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 24
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 263 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 25
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 63618 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 26
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 27
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2380 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 28
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1026 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 29
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3515 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 30
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 31
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 17001 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 32
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 33
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 34
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 35
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 63618 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 36
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 37
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 38
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 39
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 40
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 41
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 325 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 42
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3143 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 43
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 27225 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 44
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 946 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 45
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 325 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 46
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 9255 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 47
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 279 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 48
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 6619 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 49
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 120015 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 51
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 20456 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 52
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1886 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 53
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 54
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1741 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 55
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 57
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 58
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 59
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 63618 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 60
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 61
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 62
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 63
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 64
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 65
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2380 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 66
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1026 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 67
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3515 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 68
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 17001 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 70
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 71
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 72
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 73
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 63618 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 74
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 75
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 76
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 77
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 78
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 79
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 325 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 80
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 9255 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 81
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 279 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 82
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 6619 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 83
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 735 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 84
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 9224 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 85
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 86
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 20456 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 87
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 4595 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 88
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 89
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 90
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 91
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 63618 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 92
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 93
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 94
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 95
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 96
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 97
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2380 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 98
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1026 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 99
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3515 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 100
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 101
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 17001 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 102
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 103
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 104
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 105
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 63618 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 106
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 107
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 108
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 109
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 110
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 46 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 111
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 325 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 112
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 9255 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 113
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 279 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 114
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 6619 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 115
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 735 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 116
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 9224 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 117
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 20456 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 119
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 4595 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 120
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 262 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 121
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 9255 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 122
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 279 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 123
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 63618 == 6619 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 124
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 9224 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 126
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 735 )
+  logged: tag := chat_ignore_eos:The capital of France is
+          got.size() := 128
+          want.size() := 128
+          j := 127
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 127908 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 108
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 263 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 109
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 2886 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 110
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 5025 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 111
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2380 == 10 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 112
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1026 == 1363 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 113
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3515 == 11016 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 114
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 17654 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 115
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 17001 == 54313 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 116
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 58 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 117
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 14201 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 118
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 41 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 119
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2886 == 18390 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 120
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5025 == 14201 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 121
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 656 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 122
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1363 == 14141 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 123
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 11016 == 1778 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 124
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 17654 == 14794 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 125
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 54313 == 122183 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 126
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 58 == 49 )
+  logged: tag := chat_ignore_eos:Write a Python function that reverses a string.
+          got.size() := 128
+          want.size() := 128
+          j := 127
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 120004 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 59
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 36110 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 60
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 1311 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 61
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 30486 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 62
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 36110 == 46 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 63
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1311 == 7339 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 64
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 30486 == 314 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 65
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 127908 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 66
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 7339 == 263 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 67
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 49491 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 68
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 1119 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 69
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 10471 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 70
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49491 == 2213 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 71
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1119 == 20726 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 72
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10471 == 44 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 73
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2213 == 936 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 74
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 20726 == 4273 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 75
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 10152 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 76
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 936 == 14868 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 77
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 4273 == 16960 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 78
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10152 == 5657 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 79
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14868 == 71407 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 80
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 16960 == 1308 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 81
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5657 == 828 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 82
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 71407 == 15332 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 83
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1308 == 1107 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 84
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 828 == 5647 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 85
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 15332 == 8640 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 86
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1107 == 33445 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 87
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5647 == 46 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 88
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 8640 == 1336 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 89
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 33445 == 34772 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 90
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 5657 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 91
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1336 == 8263 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 92
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 34772 == 19317 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 93
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5657 == 3166 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 94
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 8263 == 10725 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 95
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 19317 == 474 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 96
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3166 == 2213 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 97
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10725 == 31149 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 98
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 474 == 44 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 99
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2213 == 1531 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 100
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 31149 == 262 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 101
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 21499 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 102
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1531 == 4211 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 103
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 262 == 5657 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 104
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 21499 == 46 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 105
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 4211 == 120004 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 106
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5657 == 6923 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 107
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 589 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 108
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 1311 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 109
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 30486 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 110
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 46 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 111
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 4595 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 112
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49491 == 314 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 113
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1119 == 127908 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 114
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10471 == 263 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 115
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2213 == 49491 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 116
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 20726 == 1119 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 117
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 10471 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 118
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 936 == 2213 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 119
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 4273 == 20726 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 120
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10152 == 44 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 121
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14868 == 936 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 122
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 16960 == 4273 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 123
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5657 == 10152 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 124
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 71407 == 14868 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 125
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1308 == 16960 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 126
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 828 == 5657 )
+  logged: tag := chat_ignore_eos:Explain why the sky is blue in two sentences.
+          got.size() := 128
+          want.size() := 128
+          j := 127
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 1580 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 52
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 568 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 53
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 14330 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 54
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 7469 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 55
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2380 == 7352 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 56
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1026 == 1107 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 57
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3515 == 32 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 58
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 59
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 11582 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 60
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14330 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 61
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 32 == 766 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 63
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14330 == 44 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 67
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 32 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 68
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 32 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 69
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 70
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48 == 51 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 71
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 51 == 44 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 72
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14330 == 32 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 73
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 74
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 32 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 75
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 55 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 76
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48 == 568 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 77
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 55 == 14330 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 78
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14330 == 120020 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 79
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 5775 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 80
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 4595 == 32 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 81
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 82
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 83
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 55 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 84
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 14330 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 85
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48 == 14792 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 86
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 46 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 87
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 14692 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 88
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 32 == 314 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 89
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 127908 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 90
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48 == 263 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 91
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 51 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 92
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 93
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 286 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 94
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 32 == 44 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 95
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 32 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 96
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 97
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 55 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 98
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 51 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 99
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 44 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 100
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 286 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 101
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 32 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 102
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 103
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 36110 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 104
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 4595 == 55 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 105
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 46 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 106
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 1580 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 107
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 568 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 108
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 14330 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 109
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48 == 7469 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 110
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 7352 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 111
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 1107 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 112
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 51 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 116
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 44 == 46 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 117
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 286 == 766 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 118
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 32 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 119
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 49 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 120
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 121
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 55 == 44 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 122
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 32 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 123
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 49 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 124
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 48 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 125
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 51 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 126
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 44 )
+  logged: tag := chat_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 127
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 766 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 58
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 274 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 59
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 5274 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 60
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 100215 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 61
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2380 == 16438 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 62
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1026 == 33 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 63
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3515 == 120199 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 64
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 46 == 14188 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 65
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 11582 == 6030 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 66
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1333 == 4867 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 67
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3285 == 735 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 68
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 5274 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 69
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 100215 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 70
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 16438 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 71
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48829 == 120292 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 72
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 58 == 20456 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 73
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5274 == 5432 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 74
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 122786 == 58 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 75
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 102015 == 4867 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 76
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 294 == 946 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 77
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14147 == 100215 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 78
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 55080 == 16438 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 79
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 58 == 120015 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 80
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5274 == 7860 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 81
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 66 == 946 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 82
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 53114 == 66 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 83
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10664 == 53114 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 84
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 91101 == 10664 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 85
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 294 == 91101 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 86
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14147 == 120015 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 87
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 39842 == 5521 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 88
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 58 == 946 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 89
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5274 == 122786 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 90
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 100215 == 102015 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 91
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 16438 == 120015 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 92
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 294 == 11582 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 93
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 1333 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 94
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 8475 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 95
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127907 == 46 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 96
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 14692 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 97
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2380 == 314 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 98
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1026 == 127908 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 99
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3515 == 263 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 100
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 314 == 48829 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 101
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127908 == 58 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 102
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 263 == 5274 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 103
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 48829 == 122786 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 104
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 58 == 102015 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 105
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5274 == 294 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 106
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 122786 == 14147 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 107
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 102015 == 55080 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 108
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 294 == 58 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 109
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14147 == 5274 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 110
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 55080 == 66 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 111
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 58 == 53114 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 112
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5274 == 10664 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 113
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 66 == 91101 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 114
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 53114 == 294 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 115
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10664 == 14147 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 116
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 91101 == 39842 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 117
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 294 == 58 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 118
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14147 == 5274 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 119
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 39842 == 100215 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 120
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 58 == 16438 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 121
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 5274 == 294 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 122
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 100215 == 766 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 123
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 16438 == 3336 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 124
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 294 == 905 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 125
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 1275 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 126
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 941 )
+  logged: tag := chat_ignore_eos:Translate 'good morning' into French, Spanish, and German.
+          got.size() := 128
+          want.size() := 128
+          j := 127
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 127906 == 14147 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 116
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 10 == 49 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 117
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 325 == 48 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 118
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 3143 == 49 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 119
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 735 == 44 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 120
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 12589 == 32 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 121
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 379 == 49 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 122
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 2467 == 48 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 123
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 14330 == 51 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 124
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 7469 == 44 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 125
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 7352 == 286 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 126
+
+./tests/parity/test_kolibri11_paged_engine.cpp:115: ERROR: CHECK( static_cast<int64_t>(got[j]) == want[j] ) is NOT correct!
+  values: CHECK( 1107 == 32 )
+  logged: tag := raw_ignore_eos:List three prime numbers greater than 100.
+          got.size() := 128
+          want.size() := 128
+          j := 127
+
+===============================================================================
+[doctest] test cases:    1 |    0 passed |   1 failed | 0 skipped
+[doctest] assertions: 2787 | 2448 passed | 339 failed |
+[doctest] Status: FAILURE!
