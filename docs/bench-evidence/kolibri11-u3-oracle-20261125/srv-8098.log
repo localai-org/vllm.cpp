@@ -1,0 +1,18 @@
+0.00.000.842 I srv  llama_server: initializing ...
+0.00.002.819 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.004.379 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.009.584 I srv    load_model: loading model '/mnt/models/Aleph-Alpha/Kolibri-1.1-GGUF/Kolibri-1.1-Q4_K_M.gguf'
+0.16.330.995 I cmn          init: llama threadpool init, n_threads = 32
+0.16.665.709 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 4096, kv_unified = 'true'
+0.16.670.048 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.16.670.072 I srv  server_run_i: model loaded
+0.16.670.076 I srv  server_on_li: listening on http://127.0.0.1:8098
+0.18.075.611 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.18.075.635 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.18.675.598 I slot print_timing: id  0 | task 0 | prompt eval time =     390.43 ms /     5 tokens (   78.09 ms per token,    12.81 tokens per second)
+0.18.675.604 I slot print_timing: id  0 | task 0 |        eval time =     209.51 ms /     5 tokens (   52.38 ms per token,    19.09 tokens per second)
+0.18.675.604 I slot print_timing: id  0 | task 0 |       total time =     599.93 ms /    10 tokens
+0.18.675.606 I slot print_timing: id  0 | task 0 |    graphs reused =          4
+0.18.675.607 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.18.675.625 I slot      release: id  0 | task 0 | stop processing: n_tokens = 9, truncated = 0
+0.18.678.107 I srv    operator(): operator(): cleaning up before exit...

@@ -1,0 +1,16 @@
+Valid quantized self-consistency table (per coordinator instruction):
+The earlier plain-f64 table was invalid for MatmulBTQuant ops: it omitted
+activation quantization and produced ~1e-2 "errors" by construction. Built a
+bit-exact reference from the tree's proven ggml-parity kernels: quant_ref.cpp
+selects the weight BY NAME from the pinned GGUF with OwnGgufQuantBlocks and
+runs vt::MatmulBT on the DUMPED LIVE INPUT. It needs no model load and no
+llama.cpp at run time (the registrar object is force-linked at build).
+Results against the one-run self.tsv dump (f32 conversion active):
+  blk.0.ffn_gate.weight -> dense_gate: max 0, mean 0
+  blk.0.ffn_up.weight   -> dense_up:   max 0, mean 0
+  blk.0.ffn_down.weight -> dense_out:  max 0, mean 0
+All three dense FFN projections are bit-exact against their own valid
+reference. The prior "first over-ULP at dense_gate" was entirely the invalid
+reference, not a defect. No arithmetic or wiring defect is localized at the
+dense prefix. The reference tool is a permanent asset for adjudicating any
+quantized-dot op in this repository without a model load.

@@ -1,0 +1,114 @@
+# Decode flash-chain comparator + the add-norm square-product fix (2026-12-01)
+
+The dispatched wave: a controlled-input comparator for the DECODE flash chain
+(stages (a)-(f)), because the 2026-11-30 residual characterization put the
+decode-time multi-key entry inside the L2 attention core (kqv rel 1.4e-4 at
+n_kv=6).
+
+## Instruments
+
+- Oracle capture: `cb_eval_dump6.cpp` (scratch, this dir) = cb_eval_dump5 with
+  (i) the dd path selecting `kqv_out-<U3_FLASH_LAYER>` by EXACT strcmp (a
+  strncmp prefix matched kqv_out-20..29 too and silently dumped layer 29 —
+  the first capture run was VOID for that reason), (ii) `sinks` (src[4])
+  added (NULL for Kolibri-1.1: kolibri1.cpp:402/:497 pass nullptr sinks),
+  (iii) U3_STEPS. Capture: U3_FLASH_LAYER=2 U3_STEPS=5
+  U3_DECODE_DUMPS=1,2,3,4 → u3dump/oracle-l2dec.tsv. The tapped binary's own
+  greedy decode is 9224, 46, 543 (j=2 differs from the 14147 golden — the tap
+  build is the pinned arithmetic reference, not a token reference).
+- Engine dumps: kolibri1_forward.cpp decode-input dump generalized from
+  (layer==0, decode<=3) to (layer==0 || U3DbgLayer, decode<=5) with the real
+  layer in the tag, and U3Dump gained VT_KOLIBRI11_U3_DUMP_CAP (default 4096,
+  byte-neutral).
+- Comparators (scratch, this dir): `decchain.cpp` (per-stage variants over the
+  oracle's and our own decode inputs), `gemm_compare.cpp` (live ggml_gemm /
+  ggml_quantize_mat_q8_K_4x8 vs production on the L1 wo rows), `variant.cpp`
+  (flash-core semantic variants + live-vec_dot emulation), `cand2.cpp`
+  (production widened twin vs the live vec_dot on the REAL decode rows).
+
+## Comparator verdicts (the decisive chain)
+
+1. The DECODE flash chain is BIT-EXACT. Emulating the pinned
+   flash_attn_ext_f16_one_chunk semantics (ops.cpp:8858-9076 @ 5f4d22289) over
+   the ORACLE's own decode inputs (q / F16 kcache view / vcache view / F16
+   mask, n_kv = 6..8) with the LIVE library's ggml_vec_dot_f16_f32 called
+   directly reproduces the oracle kqv_out-2 with 0/6144 nonzero elements at
+   every captured decode step (variant.cpp mode 5). Stages (b) expf-vs-exp2f,
+   (c) M/S update order, (d) fused vs separate V mad, (f) 1/S divide-vs-mul
+   are all numerically indistinguishable at f32 on these inputs and none
+   reproduces the gap; stage (e) the sink join does not exist (sinks NULL).
+2. The production widened twin DotF16WidenF32GgmlNeon is BIT-EXACT to the
+   live library on the REAL decode rows (cand2.cpp: 0/288 mismatches on the
+   exact 288 rows of oracle decode 1; 0/20000 random d=128 rows). The
+   first cand2-adjacent probe reporting 127/288 mismatches used the RETIRED
+   STEP-32 dot by mistake (scratch copy error, VOID).
+3. Our engine core == faithful emulation on OUR inputs to ~2e-7, and the
+   whole engine-vs-oracle decode residual (1.4e-4 at L2 dec 1) is INHERITED
+   from the cache content: the L2 K/V rows for prompt slot 3 differ (K
+   223/512 cells, 2 f16 ULP; V 249/512 cells, 1 f16 ULP) — written at
+   PREFILL, before any decode step. The decode-input hypothesis (q) is
+   FALSIFIED (q matches to tap print precision 2.9e-6).
+4. Prefill stage walk (oracle decode-0 taps vs our dumps, correct identity
+   layouts; the earlier "kqv bit-exact at pos3" line was a layout bug, VOID):
+   - L0 attn input norm: pos0 2365/2560 elements differ at print precision,
+     3 elements >1e-6, worst 1.9e-6 at |val| 10.45 (rel ~1.8e-7, 1-2 f32
+     ULP); pos1-4 BIT-EXACT.
+   - L0/L1/L2 attention cores: pos0 bit-exact, pos1/2 6e-8..1.8e-7 (f16 V
+     grid class), pos3/4 up to 1.9e-4 (inherited via the slot-3 K/V).
+   - L0 wo (o_proj): clean at ALL positions (2.2e-8).
+   - L1 wo: pos3 only, 1.9e-5 (rel 1.3e-4) — reproduced BIT-EXACTLY by the
+     live ggml_gemm_q4_K_8x8_q8_K over ggml_quantize_mat_q8_K_4x8-packed
+     rows given our (1.19e-7-different) core output row 3: a single 1-ULP
+     input change flips ~q8 activation quantization ties, and the i8mm gemm
+     amplifies it ~200x. Production == live gemm on rows 0-2 bit-exact.
+     The oracle's M=5 wo dispatch: gemm(nr = nrows - nrows%4) over
+     4-row quantize_mat planes + gemv per remainder row
+     (repack.cpp:4640-4648), confirmed: oracle row 4 == gemv row 4 ==
+     production row 4.
+   - L2 wo: pos3/pos4 diverge, fully explained by its (slot-3-corrupted)
+     core input.
+   - Net: the residual is a QUANTIZATION TIE CASCADE: the L0 norm ULP diff
+     at pos0 propagates through each prefill quantized projection, amplified
+     at every q8 activation boundary, reaching the K/V cache (f16 grid) and
+     then every decode step. NOT a discrete arithmetic defect anywhere in
+     the decode path.
+
+## The defect and the fix (model-local)
+
+The entry stage IS a real transcription defect: our fused add-RMS-norm
+accumulated the EXACT double product (double(v)*v) while the pinned ggml
+rms_norm_f32 rounds each square to f32 first
+(`sum += (ggml_float)(x[i00] * x[i00])`, ops.cpp
+ggml_compute_forward_rms_norm_f32 @ 5f4d22289) — a data-dependent 1-ULP tie
+difference in the scale. Everything else in the primitive already matched
+(double sum, f32 mean, 1/sqrtf(mean+eps), (x*scale)*w order).
+
+Fix: kolibri1_forward.cpp Kolibri11AddRmsNormF32 accumulates the f32-rounded
+square. The primitive is exported from the anonymous namespace (vllm scope)
+for the test.
+
+RED-first: tests/vllm/models/test_kolibri11_addnorm_f32.cpp drives the
+production primitive against an INDEPENDENT inline transcription on an
+adversarial row (f32-rounded vs exact double square sums provably differ —
+asserted in the test) plus a control row exact in both forms.
+- RED (retired body restored): 1 failed / 2 passed — the adversarial
+  assertion fails.
+- GREEN (fix): 3/3.
+- MUTATION 1 (double-product body = the retired form): red.
+- MUTATION 2 (multiply order x*(scale*w)): red 1/3 — the fixture weights were
+  strengthened to non-1.0 gamma so the association mutation is detected.
+- Restore byte-for-byte: green 3/3.
+
+## Gate scripts (record correction)
+
+The recorded 5/24 and 7/24 gates ran WITHOUT the f32 chain: the gate scripts
+set only VT_KV_CACHE_F16=1 while the arm needs
+VT_KOLIBRI11_U3_F32_LAYERS=50 VT_CPU_QUANT_REPACK_KQ=1
+VT_KOLIBRI1_BATCH_GEMV=0 (the fullchain run_gate_fullchain.sh had them; the
+short-name run_gate.sh / run_gate_f16.sh did not). Both scratch gate scripts
+now export the full chain.
+
+## Ladder (this change)
+
+See PROCESS.md; probe and 24-gate logs: probe-addnormfix-20261201.log,
+gate log under the run_gate_f16.sh output name.

@@ -1,0 +1,63 @@
+# Golden provenance re-validation (2026-12-01)
+
+Trigger: after the add-norm square-product fix (d44362f7d) the engine raw probe
+generates 9224, 46, 543 where the committed golden
+tests/parity/goldens/kolibri11_gguf_q4km/llamacpp-pr32891-5f4d22289.json
+records 14147 at j=2, and decode-flash-chain-comparator-20261201.txt attributed
+543 to "the tapped binary's own greedy decode".
+
+## The recorded capture recipe (found, and honored)
+
+- Source: /tmp/llamacpp-kolibri11-32891, detached 5f4d22289
+  (5f4d222898ddb12cf581edf1b7e841d80e0b2e17), CLEAN (no local diff).
+- Build: /tmp/llamacpp-kolibri11-32891-build, CMakeCache.txt dated
+  2026-11-25 15:57 (the capture-day build, never rebuilt since); flags
+  CMAKE_BUILD_TYPE=Release, GGML_LLAMAFILE=ON, GGML_NATIVE=ON
+  (GGML_CUDA/VULKAN OFF, LLAMA_CURL OFF).
+- Capture: llama-server -c 4096 --host 127.0.0.1 -t 32, /completion with
+  temperature 0, cache_prompt false, return_tokens true (capture2.py;
+  /tmp/kolibri11-u3-oracle/PROCESS.md steps 2026-11-25).
+- Tap build: /tmp/llamacpp-kolibri11-tap (5f4d22289 + 79-line dump
+  instrumentation, mtimes 2026-11-26) -> /tmp/llamacpp-kolibri11-tap-build.
+  The claim "the tap build is the same directory as the oracle build" is
+  FALSE. Its flags are IDENTICAL (Release, GGML_LLAMAFILE=ON,
+  GGML_NATIVE=ON). No flags diverged.
+
+## Probe results (server, recorded recipe, prompt "The capital of France is",
+## temperature 0, n_predict 5, -t 32, flock -w 7200 /tmp/bigmodel.lock,
+## MemAvailable 217 GB pre-checked, timeout-wrapped)
+
+| binary                    | j=2   |
+|---------------------------|-------|
+| capture build (2026-11-25)| 14147 |
+| tap build, taps OFF       | 14147 |
+| tap build, -c 1024 -b 8   | 14147 |
+| tap build, taps ON        | SIGSEGV in the server graph (known; see
+  raw-probe-head-segv-dumpguard.log) |
+| cb_eval_dump6 driver      | 543   |
+
+## VERDICT: the golden STANDS.
+
+The 543 is NOT the pinned binary's decode. cb_eval_dump6.cpp sets
+cp.cb_eval (cb_eval_dump6.cpp:47), and callback-eval splits graph execution
+per node; that perturbs the arithmetic enough to flip j=2 (context size and
+batch size do not: -c 1024 -b 8 still yields 14147). Every claim of the form
+"the pinned/tapped binary generates 9224, 46, 543" is falsified; the source
+of 543 is the comparator driver's cb_eval execution mode.
+
+Consequences:
+1. The committed goldens remain the valid denominator; no re-capture is owed.
+2. Every comparator verdict that treated the cb_eval taps as the pinned
+   token-level arithmetic keeps its op-level value only where per-node values
+   are graph-mode independent; token-level claims taken from cb_eval runs are
+   VOID.
+3. The engine (d44362f7d, add-norm fix live) now reproduces the cb_eval-mode
+   arithmetic (543), not the pinned server arithmetic (14147); the U3 exact
+   gate is FAILING against the validated golden (raw probe j=2 got=543 want
+   14147; gate logs u3gate-rawprobe-20261201.log, u3gate-paged-20261201.log).
+   The engine must be re-adjudicated against the 14147-producing (server,
+   plain-graph) arithmetic. The add-norm fix itself stands: it is proven
+   bit-exact against the pinned rms_norm_f32 source on the real row.
+4. The memory note "the oracle build and the tap build are the same
+   directory" is corrected here; they are separate trees with identical
+   flags.

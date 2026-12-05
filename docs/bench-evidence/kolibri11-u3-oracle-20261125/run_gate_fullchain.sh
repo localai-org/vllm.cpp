@@ -1,0 +1,13 @@
+#!/bin/bash
+set -u
+exec 9>/tmp/bigmodel.lock
+flock -w 7200 9 || { echo LOCK_FAIL; exit 3; }
+avail=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)
+echo "MemAvailable ${avail} GB"
+[ "$avail" -lt 70 ] && { echo ABORT_LOW_MEM; exit 4; }
+cd /tmp/kolibri11-u3
+VT_KV_CACHE_F16=1 VT_KOLIBRI11_U3_F32_LAYERS=50 VT_CPU_QUANT_REPACK_KQ=1 \
+VT_KOLIBRI1_BATCH_GEMV=0 \
+timeout 10800 /tmp/build-kolibri11-u3/tests/test_kolibri11_paged_engine > /tmp/kolibri11-u3/u3dump/gate-fullchain-20261130.log 2>&1
+echo GATE_RC=$?
+tail -4 /tmp/kolibri11-u3/u3dump/gate-fullchain-20261130.log

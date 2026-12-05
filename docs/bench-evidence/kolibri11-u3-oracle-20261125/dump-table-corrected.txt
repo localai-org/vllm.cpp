@@ -1,0 +1,24 @@
+# U3 cb_eval dump — CORRECTED alignment (2026-11-26)
+
+The earlier dump-table.txt compared oracle decode 0 (raw prompt) with vllm.cpp decode 2, which was an engine WARMUP decode (BOS token 127904) / chat-mode chunked prefill. That comparison was invalid.
+
+Correct alignment: a raw-only probe (test_kolibri11_raw_probe.cpp, 3 tokens) gives vllm.cpp decode 1 = raw prompt token 325, decode 2 = 9224, decode 3 = 46. Oracle cb_eval decode 0 = raw prompt, decode 1 = 9224, decode 2 = 46. Both reproduce the golden ids 9224, 46 at j=0,1.
+
+Corrected comparison (oracle decode 0 vs ours decode 1, first token 325, 2560/512 values):
+  attn_norm-0: max 0.05204 mean 0.00052 (first -0.024416 vs -0.024414)
+  attn_norm-4: max 0.00879 mean 0.00047 (first 0.044620 vs 0.044678)
+  pre-round K layer 4 (512 values): max 0.07648 mean 0.01567 (first 2.257213 vs 2.25)
+
+f64 hand reference from GGUF weights + oracle input x (blk.4.attn_k.weight [512,2560], RMSNorm with blk.4.attn_k_norm.weight):
+  ref(oracle x) vs oracle Kpre: max 0.0797 mean 0.0155
+  ref(ours x) vs ours Kpre:   max 0.0177 mean 0.0030
+=> our Kpre matches the f64 reference given OUR input; the tap reads the CORRECT tensor. No projection bug.
+
+CONCLUSION: the round op is bit-identical (16384 inputs), the projection/norm path matches the oracle within bf16 rounding, and the earlier "upstream divergence" finding was an alignment artifact. The remaining token divergence is accumulated bf16 vs f32 precision through the 50-layer forward (no logic defect localized).
+
+QUANTIZED-DOT TWIN PROOF (2026-11-26):
+- The tree already has ggml-parity quantized-dot kernels (src/vt/cpu/cpu_quant_dot*.cpp, cpu_quant_act.cpp) wired through vt::MatmulBT -> MatmulBTQuant for block-quant weights.
+- Diagnostic /tmp/kolibri11-u3-oracle-tap/quant_dot_probe.cpp: kept blk.4.attn_k.weight in its stored Q4_K type (dtype 11 [512,2560]) via OwnGgufQuantBlocks, fed the oracle's own attn_norm-4 first token as an f32 activation, called vt::MatmulBT with f32 output.
+- Result: `MatmulBTQuant vs oracle Kcur-4: max=1.49011612e-08 mean=2.51202437e-09` — ULP-level. A sequential f32 dot had max 9.4e-4 / mean 2.2e-4.
+- The ggml rms_norm order (scale=1/sqrt(mean+eps); y=x*scale*w) reproduces Kcur_rope-4 exactly from the oracle's own raw K (max 0, mean 0).
+- Conclusion: layer-4 K can be mirrored ULP-clean using EXISTING shared kernels; no new quantized-dot transcription is needed. The remaining change is loading kolibri1 weights in stored quant form (keep-quant) and using f32 activations in the model-local path.

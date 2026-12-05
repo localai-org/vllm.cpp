@@ -220,6 +220,14 @@ target_include_directories(test_kolibri11_gguf_guard PRIVATE ${CMAKE_SOURCE_DIR}
 # third layer kind. Parse/accounting/KV-group gates only; no token parity.
 vllm_cpp_add_test(test_kolibri11_u2 vllm/models/test_kolibri11_u2.cpp)
 target_include_directories(test_kolibri11_u2 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# Kolibri-1.1 U3: model-free NVFP4 round, routing score, top-k tie, mask and
+# block-pool gate. No GGUF load; the token gate is a later memory window.
+vllm_cpp_add_test(test_kolibri11_indexer vllm/models/test_kolibri11_indexer.cpp)
+target_include_directories(test_kolibri11_indexer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# Kolibri-1.1 U3 token-exact paged-engine gate against the pinned oracle
+# goldens. Model-loaded; wrapped by flock -w 7200 /tmp/bigmodel.lock.
+vllm_cpp_add_test(test_kolibri11_paged_engine parity/test_kolibri11_paged_engine.cpp)
+target_include_directories(test_kolibri11_paged_engine PRIVATE ${CMAKE_SOURCE_DIR}/src)
 vllm_cpp_add_test(test_kolibri1_decode_bench vllm/models/test_kolibri1_decode_bench.cpp)
 target_include_directories(test_kolibri1_decode_bench PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Kolibri-1 three-way numerics capture (row/kolibri-three-way): inert without
@@ -4114,6 +4122,15 @@ vllm_cpp_add_test(test_ops_paged_attn_dtype vt/test_ops_paged_attn_dtype.cpp)
 # ops.cpp:8858-9076 @ 5f4d22289), inert-by-default, bit-exact vs the
 # transcription reference.
 vllm_cpp_add_test(test_ops_paged_attn_ggml_flash_order vt/test_ops_paged_attn_ggml_flash_order.cpp)
+# The F16-KV reference mirrors ggml_vec_dot_f16's live NEON branch, which needs
+# the fp16 vector tier on aarch64 (guarded in the TU; scalar elsewhere).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  set_source_files_properties(vt/test_ops_paged_attn_ggml_flash_order.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-march=armv8.2-a+fp16>")
+endif()
+# KOLIBRI11-U3: the F16 KV-cache arm — the resolver stays T-inert by default,
+# VT_KV_CACHE_F16=1 selects F16 rows distinct from the bf16 default.
+vllm_cpp_add_test(test_kv_cache_f16_arm vt/test_kv_cache_f16_arm.cpp)
 vllm_cpp_add_test(test_ops_sample vt/test_ops_sample.cpp)
 if(UNIX)
   add_test(NAME test_rocm_sample_scratch
@@ -4972,3 +4989,57 @@ target_include_directories(test_inkling2_loop_gguf PRIVATE ${CMAKE_SOURCE_DIR}/s
 # against in-test f64 transcriptions of the author's modeling_olala.py formulas.
 vllm_cpp_add_test(test_olala_ops vllm/models/test_olala_ops.cpp)
 target_include_directories(test_olala_ops PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_raw_probe parity/test_kolibri11_raw_probe.cpp)
+target_include_directories(test_kolibri11_raw_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_layer0 vllm/models/test_kolibri11_layer0.cpp)
+target_include_directories(test_kolibri11_layer0 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_layer0 PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_quant_repack_q4k_gemv vt/test_quant_repack_q4k_gemv.cpp)
+target_compile_definitions(test_quant_repack_q4k_gemv PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_kolibri11_moe_tower vllm/models/test_kolibri11_moe_tower.cpp)
+target_include_directories(test_kolibri11_moe_tower PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_moe_tower PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_kolibri11_stagedump vllm/models/test_kolibri11_stagedump.cpp)
+target_include_directories(test_kolibri11_stagedump PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_dense vllm/models/test_kolibri11_dense.cpp)
+target_include_directories(test_kolibri11_dense PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_dense PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_kolibri11_kv_source vllm/models/test_kolibri11_kv_source.cpp)
+target_include_directories(test_kolibri11_kv_source PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_addnorm_f32 vllm/models/test_kolibri11_addnorm_f32.cpp)
+target_include_directories(test_kolibri11_addnorm_f32 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_sparse_layers vllm/models/test_kolibri11_sparse_layers.cpp)
+target_include_directories(test_kolibri11_sparse_layers PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3: the kolibri attention path arms the shared ggml-flash-order
+# seam (default ON; VT_KOLIBRI11_U3_FLASH_ORDER=0 is the lane's A/B hatch).
+vllm_cpp_add_test(test_kolibri11_flash_order vllm/models/test_kolibri11_flash_order.cpp)
+target_include_directories(test_kolibri11_flash_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3: the silu-mul computes exp through ggml's vectorized expf
+# (the 2026-12-03 tower-wave seed; default is the transcription itself).
+vllm_cpp_add_test(test_kolibri11_silu_ggml vllm/models/test_kolibri11_silu_ggml.cpp)
+target_include_directories(test_kolibri11_silu_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3: the routed-expert slices carry the repacked mul_mat_id arm
+# (the oracle repacks the 3D towers; its mul_mat_id is per-row gemv).
+vllm_cpp_add_test(test_kolibri11_expert_repack vllm/models/test_kolibri11_expert_repack.cpp)
+target_include_directories(test_kolibri11_expert_repack PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3: the MoE router dot mirrors ggml_vec_dot_f32 for every t
+# (GGML_USE_LLAMAFILE is undefined in the pinned build; one arm, no M
+# dispatch).
+vllm_cpp_add_test(test_kolibri11_router_dot_ggml vllm/models/test_kolibri11_router_dot_ggml.cpp)
+target_include_directories(test_kolibri11_router_dot_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+vllm_cpp_add_test(test_kolibri11_rope_ggml vllm/models/test_kolibri11_rope_ggml.cpp)
+target_include_directories(test_kolibri11_rope_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_rope_ggml PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+vllm_cpp_add_test(test_kolibri11_headnorm_ggml vllm/models/test_kolibri11_headnorm_ggml.cpp)
+target_include_directories(test_kolibri11_headnorm_ggml PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# KOLIBRI11-U3 FINALE: the final norm must reproduce the pinned oracle's
+# result_norm bitwise over the engine's own bitwise-proven f32 operands.
+vllm_cpp_add_test(test_kolibri11_finale vllm/models/test_kolibri11_finale.cpp)
+target_include_directories(test_kolibri11_finale PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_kolibri11_finale PRIVATE
+                           KOLIBRI11_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

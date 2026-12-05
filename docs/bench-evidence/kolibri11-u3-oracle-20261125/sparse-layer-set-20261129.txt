@@ -1,0 +1,82 @@
+# Stage proof, sparse-layer-set verdict, and the attention-core fp-order localization (2026-11-29)
+
+Dispatch: stage proof at the first diverging (layer, decode-position) pair of multi-token
+decode; discriminate (a) mask candidate window, (b) top_k ordering/ties, (c) lightning score
+with filled cache, (d) NVFP4 round of q_route/k_route at multi-position.
+
+## Setup
+
+- Oracle taps: cb_eval_dump2 (scratch build of /tmp/kolibri11-u3-oracle-tap/cb_eval_dump.cpp
+  against the pinned PR build /tmp/llamacpp-kolibri11-tap-build at 5f4d22289), extended with
+  `q_route` capture and an F16 dump arm for `kq_mask_sparse`; decode 0 (the 5-token raw
+  prompt {325,9255,279,6619,735} prefill) only. Tap file: u3-l24.tsv (cb-l24.tsv =
+  oracle-side copy, 29.5M lines, decode 0, all 5 positions).
+- Our dumps: synchronous U3Dump instruments (VT_KOLIBRI11_U3_LAYER=N selects the layer,
+  VT_KOLIBRI11_U3_ALL=1 dumps every layer's attention input). Files: u3-scan.tsv (all-layer
+  attn_norm), u3-l13.tsv, u3-l24d.tsv, u3-l0b/u3-l0c.tsv. Config: VT_KOLIBRI1_BATCH_GEMV=0
+  VT_KV_CACHE_F16=1 VT_KOLIBRI11_U3_F32_LAYERS=50 VT_CPU_QUANT_REPACK_KQ=1. All model loads
+  under flock -w 7200 /tmp/bigmodel.lock, MemAvailable 131-220 GB logged (mem.log).
+- Raw probe stayed 9224, 46, 14147 (5/5 green) through every dump run.
+
+## DEFECT 1 FIXED: the sparse-attention layer set (this was the dispatched L24 divergence)
+
+- The oracle dispatches build_attn_sparse on EVERY NON-SWA layer
+  (kolibri1.cpp graph ctor: `if (inp_sparse && !hparams.is_swa(il))`) = layers
+  {4,9,14,19,24,29,34,39,44,49} from kolibri1.attention.sliding_window_pattern.
+  Our tree gated the whole sparse path on kolibri1.attention.indexer.types
+  (the indexer-full subset {4,14,19,29}), so layers 9/24/34/39/44/49 ran plain
+  causal attention over UNROUNDED K/V: our kvwrite_v-24 held continuous values
+  (-0.153, 0.0252 ...) where the oracle's indexed-layer cache holds NVFP4 grid steps
+  (3.375, 1.6875 ...). This is the recorded L24 attn_out 4.9e-2 divergence, exactly.
+- RED-first: tests/vllm/models/test_kolibri11_sparse_layers.cpp asserts
+  Kolibri1Params::IsSparseLayer == the non-swa set and IsIndexerFull == indexer.types.
+  RED at compile before the member existed; GREEN 53/53 after; MUTATION
+  (IsSparseLayer := IsIndexedLayer semantics) reds 7/53, restore green.
+- FIX: `IsSparseLayer` on Kolibri1Params (kolibri1.h) + the forward loop passes it as
+  the AttentionBlock sparse gate (kolibri1_forward.cpp:2075).
+- POST-FIX stage table at (L24, decode 0, pos 0): kvwrite_v-24 NVFP4 grid-exact;
+  sparse_mask-24 kept-sets equal the oracle kq_mask_sparse-24 kept-sets at pos 0/1
+  ({0} at pos0, {0,1} at pos1); attn legs clean.
+
+## Dump-index hazard FOUR (instrument): DBuf::Download stale reads
+
+The VT_KOLIBRI1_LAYER_DUMP instrument (LayerDumpAll, Download-based) reported a phantom
+"L0 pos1 attn_out rel 3.4e-1" divergence. The synchronous U3Dump instruments (direct host
+reads) prove L0 ULP-exact at ALL 5 prefill positions (kqv core and wo: rel 0.0 at pos0,
+7e-8..1.5e-7 at pos1-4). The Download-based reads for rows beyond the first are stale.
+Do not adjudicate from LayerDumpAll rows other than pos 0.
+
+## DEFECT 2 (LOCALIZED, OPEN): attention-core fp order — SHARED SEAM
+
+All-layer synchronous scan of the attention input (attn_norm-<L>, pos 0 + pos 1):
+
+- L0-L13: ULP at pos0 AND pos1 (rel 1e-8..2e-7).
+- First divergence: (L14, pos 1) rel 5.8e-4; pos0 stays ULP until L21; both accumulate
+  to rel 2e-2..5e-2 by L49.
+- Drilling into (L13, pos 1) with ULP-exact inputs: kqv core differs by rel 2.1e-5,
+  max abs 7.7e-6, concentrated in a few heads (head1/head7), 181/1536 elements over
+  1e-6 — fp-noise magnitude, NOT a discrete defect. wo propagates it (3.9e-5).
+  The core input (attn_norm-13) is bitwise-exact, so the difference is INSIDE the
+  attention core arithmetic: the oracle computes attention through ggml's CPU
+  flash_attn_ext (GGML_PREC_F32, F16 K/V, flash path llama-graph.cpp:3173-3340) while
+  ours runs vt::PagedAttention — a different qk-dot/softmax/pv fp order. This is the
+  recorded "f64/flash-attention core class" item.
+- Classes (a)-(d) of the dispatch are FALSIFIED as the cause: the mask kept-sets equal
+  the oracle's at the probed (layer, position) pairs; the candidate mask and top-k at
+  small positions are trivial (all cells within sink+recent); the divergence starts at
+  swa layer 13, which has NO sparse stages (no lightning/indexer/round); the NVFP4 K/V
+  rounds are grid-exact post-fix.
+
+## 24-golden gate after the sparse-layer fix
+
+1092/2766 assertions, 6 of 24 runs exact (was 6/24 before, 1194/2705). Per-run first
+divergence moved in BOTH directions (chat sky-is-blue j=8 -> j=59; raw fibonacci
+j=65 -> j=12; raw List-primes j=2 -> j=0). Log: gate-sparsefix-20261129.log.
+The remaining gap is the attention-core fp order (shared seam vt::PagedAttention).
+
+## Shared-seam decision requested
+
+Mirroring the oracle's attention arithmetic needs the ggml CPU flash_attn_ext fp order
+behind the kolibri1 attention — i.e. a change in (or a model-local bypass of) the SHARED
+vt::PagedAttention seam. Per the dispatch rule, that is a NEEDS_DECISION, not a
+model-local edit.

@@ -76,21 +76,49 @@ const char* const kMarkers[] = {
 
 }  // namespace
 
-TEST_CASE("kolibri1 gguf: 1.1 marker KVs are refused by name on the production path") {
-  for (const char* key : kMarkers) {
-    gguf_test::TempFile f(TinyKolibri1Gguf(key));
-    bool refused = false;
-    try {
-      LoadedEngine::FromModelDir(f.path(), EngineParams{});
-    } catch (const std::exception& e) {
-      const std::string message = e.what();
-      refused = true;
-      CHECK(message.find("kolibri1_1") != std::string::npos);
-      CHECK(message.find("MODEL-TEXT-kolibri-1-1") != std::string::npos);
-      CHECK(message.find(key) != std::string::npos);
-    }
-    CHECK(refused);
-  }
+// U3: the 1.1 marker guard is retired for a file that carries the full,
+// self-consistent marker set. The config builder must map those KVs into the
+// 1.1 params instead of refusing the file by name.
+TEST_CASE("kolibri1 gguf: a consistent 1.1 marker set maps to the 1.1 config") {
+  gguf_test::GgufModelBuilder b;
+  b.AddKv(gguf_test::StrKv("general.architecture", "kolibri1"));
+  b.AddKv(gguf_test::U32Kv("kolibri1.block_count", 4));
+  b.AddKv(gguf_test::U32Kv("kolibri1.embedding_length", 16));
+  b.AddKv(gguf_test::U32Kv("kolibri1.attention.head_count", 4));
+  b.AddKv(gguf_test::U32Kv("kolibri1.attention.head_count_kv", 2));
+  b.AddKv(gguf_test::U32Kv("kolibri1.attention.key_length", 8));
+  b.AddKv(gguf_test::U32Kv("kolibri1.attention.sliding_window", 4));
+  b.AddKv(gguf_test::F32Kv("kolibri1.rope.freq_base", 10000.0f));
+  b.AddKv(gguf_test::F32Kv("kolibri1.attention.layer_norm_rms_epsilon", 1e-5f));
+  b.AddKv(gguf_test::U32Kv("kolibri1.expert_count", 8));
+  b.AddKv(gguf_test::U32Kv("kolibri1.expert_used_count", 2));
+  b.AddKv(gguf_test::U32Kv("kolibri1.expert_feed_forward_length", 32));
+  b.AddKv(gguf_test::U32Kv("kolibri1.expert_shared_feed_forward_length", 32));
+  b.AddKv(gguf_test::U32Kv("kolibri1.expert_weights_norm", 0));
+  b.AddKv(gguf_test::U32Kv("kolibri1.feed_forward_length", 32));
+  b.AddKv(gguf_test::U32Kv("kolibri1.leading_dense_block_count", 2));
+  b.AddKv(gguf_test::U32Kv("kolibri1.attention.indexer.top_k", 2048));
+  b.AddKv(gguf_test::U32Kv("kolibri1.attention.indexer.candidate_block_size", 16));
+  b.AddKv(gguf_test::U32Kv("kolibri1.attention.indexer.candidate_top_k_blocks", 1024));
+  b.AddKv(gguf_test::BoolArrayKv("kolibri1.attention.indexer.types",
+                                 std::vector<bool>{false, false, true, false}));
+  b.AddKv(gguf_test::I32ArrayKv("kolibri1.attention.kv_source_map",
+                                std::vector<int32_t>{0, 1, 2, 2}));
+  b.AddKv(gguf_test::BoolArrayKv("kolibri1.attention.sliding_window_pattern",
+                                 std::vector<bool>{true, true, false, false}));
+  b.AddTensor("token_embd.weight", {16, 32}, 0 /* F32 */,
+              std::string(16 * 32 * 4, '\0'));
+  b.AddTensor("output.weight", {16, 32}, 0 /* F32 */,
+              std::string(16 * 32 * 4, '\0'));
+  gguf_test::TempFile f(b.Build());
+  const vllm::GgufFile gguf = vllm::GgufFile::Open(f.path());
+  const vllm::HfConfig config = vllm::Kolibri1HfConfigFromGguf(gguf);
+  const auto p = vllm::ParseKolibri1Params(config);
+  CHECK(p.indexer_top_k == 2048);
+  CHECK(p.mlp_only_layers.size() == 2);
+  CHECK(p.IsIndexedLayer(2));
+  CHECK(p.IsDenseLayer(0));
+  CHECK(p.IsDenseLayer(1));
 }
 
 TEST_CASE("kolibri1 gguf: a file with no 1.1 marker still parses as 1.0") {

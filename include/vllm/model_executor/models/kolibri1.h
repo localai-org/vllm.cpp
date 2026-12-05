@@ -45,10 +45,29 @@ struct Kolibri1Params {
   std::vector<int64_t> mlp_only_layers;
   int64_t mlp_only_intermediate_size = 0;
 
+  // Kolibri-1.1 U3 sparse-attention fields. Zero/empty for 1.0. The values
+  // are pinned by the oracle PR #32891 converter; any other value is refused
+  // by name in ParseKolibri1Params.
+  int64_t indexer_top_k = 0;             // 2048
+  int64_t indexer_block_size = 0;        // 16
+  int64_t indexer_num_blocks = 0;        // 1024
+  int64_t leading_dense_block_count = 0; // 2
+  bool kv_cache_qat = false;             // true for 1.1
+  std::vector<int64_t> indexer_types;    // per-layer full-indexer flag
+
   bool IsSlidingLayer(int64_t i) const { return layer_types[i] == "sliding_attention"; }
   bool IsIndexedLayer(int64_t i) const {
     return i >= 0 && i < static_cast<int64_t>(layer_types.size()) &&
            layer_types[static_cast<size_t>(i)] == "indexed_attention";
+  }
+  // The oracle's sparse-attention set: every NON-SWA layer runs the sparse
+  // path (kolibri1.cpp graph ctor `inp_sparse && !is_swa(il)`), of which
+  // indexer_types marks the indexer-full subset that additionally builds the
+  // block pool. Layers 9/24/34/39/44/49 (full-attention, not indexer-full)
+  // still round K/V to NVFP4, mask to the candidate window and top-k.
+  bool IsSparseLayer(int64_t i) const {
+    return i >= 0 && i < static_cast<int64_t>(layer_types.size()) &&
+           layer_types[static_cast<size_t>(i)] != "sliding_attention";
   }
   bool IsDenseLayer(int64_t i) const {
     for (int64_t l : mlp_only_layers) {
@@ -61,6 +80,12 @@ struct Kolibri1Params {
     if (i >= 0 && i < static_cast<int64_t>(kv_source_layers.size()))
       return kv_source_layers[static_cast<size_t>(i)];
     return i;
+  }
+  // True for a full (sparse) indexer layer; false for a reindexer or a
+  // non-indexed layer. Empty array => false for 1.0.
+  bool IsIndexerFull(int64_t i) const {
+    return i >= 0 && i < static_cast<int64_t>(indexer_types.size()) &&
+           indexer_types[static_cast<size_t>(i)] != 0;
   }
 
   // RoPE: flat rope_theta (R2 — the plugin reads

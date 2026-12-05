@@ -1,0 +1,151 @@
+layer  ours_qty            oracle_tap(cb-one2.tsv dec0)     max        mean
+ 0  attn_out_pre_norm  attn_out-0             3.741e-04  1.741e-05
+ 0  ffn_inp            ffn_norm-0             2.975e-01  3.150e-03
+ 0  ffn_moe_out        ffn_moe_out-0          MISSING(True/False)
+ 1  attn_out_pre_norm  attn_out-1             1.740e-03  5.360e-05
+ 1  ffn_inp            ffn_norm-1             5.390e-01  2.923e-03
+ 1  ffn_moe_out        ffn_moe_out-1          MISSING(True/False)
+ 2  attn_out_pre_norm  attn_out-2             8.148e-04  7.623e-05
+ 2  ffn_inp            ffn_norm-2             6.049e-01  1.109e-02
+ 2  ffn_moe_out        ffn_moe_out-2          2.310e-01  5.967e-03
+ 3  attn_out_pre_norm  attn_out-3             1.214e-03  6.178e-05
+ 3  ffn_inp            ffn_norm-3             2.266e-01  1.060e-02
+ 3  ffn_moe_out        ffn_moe_out-3          1.712e-01  2.899e-03
+ 4  attn_out_pre_norm  attn_out-4             4.531e-04  3.686e-05
+ 4  ffn_inp            ffn_norm-4             2.146e-01  8.527e-03
+ 4  ffn_moe_out        ffn_moe_out-4          1.061e-01  8.315e-04
+ 5  attn_out_pre_norm  attn_out-5             2.073e-04  2.889e-05
+ 5  ffn_inp            ffn_norm-5             4.834e-01  2.211e-02
+ 5  ffn_moe_out        ffn_moe_out-5          8.286e-01  9.171e-03
+ 6  attn_out_pre_norm  attn_out-6             2.674e-04  1.631e-05
+ 6  ffn_inp            ffn_norm-6             1.605e-01  6.255e-03
+ 6  ffn_moe_out        ffn_moe_out-6          2.257e-01  2.136e-03
+ 7  attn_out_pre_norm  attn_out-7             1.936e-04  1.024e-05
+ 7  ffn_inp            ffn_norm-7             1.210e-01  4.067e-03
+ 7  ffn_moe_out        ffn_moe_out-7          7.190e-02  9.894e-04
+ 8  attn_out_pre_norm  attn_out-8             1.416e-04  1.083e-05
+ 8  ffn_inp            ffn_norm-8             6.539e-02  3.706e-03
+ 8  ffn_moe_out        ffn_moe_out-8          2.101e-01  2.302e-03
+ 9  attn_out_pre_norm  attn_out-9             1.283e-02  9.401e-04
+ 9  ffn_inp            ffn_norm-9             1.037e+00  6.003e-02
+ 9  ffn_moe_out        ffn_moe_out-9          2.828e-02  9.424e-04
+10  attn_out_pre_norm  attn_out-10            1.459e-03  6.450e-05
+10  ffn_inp            ffn_norm-10            9.313e-01  6.512e-02
+10  ffn_moe_out        ffn_moe_out-10         6.061e-02  1.400e-03
+11  attn_out_pre_norm  attn_out-11            9.165e-04  5.877e-05
+11  ffn_inp            ffn_norm-11            7.465e-01  5.846e-02
+11  ffn_moe_out        ffn_moe_out-11         5.681e-02  1.383e-03
+12  attn_out_pre_norm  attn_out-12            1.271e-03  9.867e-05
+12  ffn_inp            ffn_norm-12            8.140e-01  6.888e-02
+12  ffn_moe_out        ffn_moe_out-12         4.859e-02  1.680e-03
+13  attn_out_pre_norm  attn_out-13            8.096e-04  6.205e-05
+13  ffn_inp            ffn_norm-13            6.125e-01  5.670e-02
+13  ffn_moe_out        ffn_moe_out-13         6.105e-02  7.815e-04
+14  attn_out_pre_norm  attn_out-14            2.017e-02  1.013e-03
+14  ffn_inp            ffn_norm-14            2.042e+00  2.033e-01
+14  ffn_moe_out        ffn_moe_out-14         2.988e-02  3.613e-03
+15  attn_out_pre_norm  attn_out-15            5.900e-03  3.089e-04
+15  ffn_inp            ffn_norm-15            8.146e+00  1.062e+00
+15  ffn_moe_out        ffn_moe_out-15         2.266e+00  1.404e-02
+16  attn_out_pre_norm  attn_out-16            4.285e-03  1.387e-04
+16  ffn_inp            ffn_norm-16            1.276e+00  1.489e-01
+16  ffn_moe_out        ffn_moe_out-16         2.103e-02  5.678e-04
+17  attn_out_pre_norm  attn_out-17            5.641e-03  1.637e-04
+17  ffn_inp            ffn_norm-17            1.005e+00  1.221e-01
+17  ffn_moe_out        ffn_moe_out-17         1.220e-02  9.948e-04
+18  attn_out_pre_norm  attn_out-18            4.284e-03  2.003e-04
+18  ffn_inp            ffn_norm-18            8.911e-01  1.090e-01
+18  ffn_moe_out        ffn_moe_out-18         3.110e-02  1.875e-03
+19  attn_out_pre_norm  attn_out-19            2.699e-03  4.247e-04
+19  ffn_inp            ffn_norm-19            6.427e-01  9.345e-02
+19  ffn_moe_out        ffn_moe_out-19         1.970e-01  3.294e-03
+20  attn_out_pre_norm  attn_out-20            1.808e-03  9.197e-05
+20  ffn_inp            ffn_norm-20            5.377e-01  7.833e-02
+20  ffn_moe_out        ffn_moe_out-20         7.952e-02  7.790e-04
+21  attn_out_pre_norm  attn_out-21            1.666e-03  7.812e-05
+21  ffn_inp            ffn_norm-21            4.792e-01  7.645e-02
+21  ffn_moe_out        ffn_moe_out-21         5.751e-03  1.718e-04
+22  attn_out_pre_norm  attn_out-22            2.684e-03  8.696e-05
+22  ffn_inp            ffn_norm-22            5.534e-01  8.269e-02
+22  ffn_moe_out        ffn_moe_out-22         2.963e-03  3.130e-04
+23  attn_out_pre_norm  attn_out-23            2.188e-03  9.759e-05
+23  ffn_inp            ffn_norm-23            5.210e-01  8.575e-02
+23  ffn_moe_out        ffn_moe_out-23         5.040e-02  2.030e-03
+24  attn_out_pre_norm  attn_out-24            6.129e-03  4.685e-04
+24  ffn_inp            ffn_norm-24            5.785e-01  1.097e-01
+24  ffn_moe_out        ffn_moe_out-24         2.845e-02  4.600e-04
+25  attn_out_pre_norm  attn_out-25            1.138e-03  5.083e-05
+25  ffn_inp            ffn_norm-25            3.441e-01  6.068e-02
+25  ffn_moe_out        ffn_moe_out-25         6.749e-02  1.233e-03
+26  attn_out_pre_norm  attn_out-26            9.097e-04  3.977e-05
+26  ffn_inp            ffn_norm-26            3.359e-01  6.189e-02
+26  ffn_moe_out        ffn_moe_out-26         7.019e-02  9.129e-04
+27  attn_out_pre_norm  attn_out-27            8.854e-04  4.710e-05
+27  ffn_inp            ffn_norm-27            4.351e-01  6.591e-02
+27  ffn_moe_out        ffn_moe_out-27         3.821e-03  3.224e-04
+28  attn_out_pre_norm  attn_out-28            9.861e-04  4.694e-05
+28  ffn_inp            ffn_norm-28            4.828e-01  6.961e-02
+28  ffn_moe_out        ffn_moe_out-28         4.544e-03  3.587e-04
+29  attn_out_pre_norm  attn_out-29            2.071e-03  3.321e-04
+29  ffn_inp            ffn_norm-29            4.879e-01  1.117e-01
+29  ffn_moe_out        ffn_moe_out-29         1.239e-01  1.697e-03
+30  attn_out_pre_norm  attn_out-30            7.984e-04  3.743e-05
+30  ffn_inp            ffn_norm-30            3.597e-01  6.161e-02
+30  ffn_moe_out        ffn_moe_out-30         9.349e-02  1.521e-03
+31  attn_out_pre_norm  attn_out-31            4.509e-04  2.385e-05
+31  ffn_inp            ffn_norm-31            2.959e-01  4.940e-02
+31  ffn_moe_out        ffn_moe_out-31         2.649e-02  5.872e-04
+32  attn_out_pre_norm  attn_out-32            3.878e-04  2.133e-05
+32  ffn_inp            ffn_norm-32            3.179e-01  4.910e-02
+32  ffn_moe_out        ffn_moe_out-32         4.854e-02  4.261e-04
+33  attn_out_pre_norm  attn_out-33            5.019e-04  2.487e-05
+33  ffn_inp            ffn_norm-33            3.530e-01  5.011e-02
+33  ffn_moe_out        ffn_moe_out-33         7.361e-02  9.102e-04
+34  attn_out_pre_norm  attn_out-34            1.346e-01  7.359e-03
+34  ffn_inp            ffn_norm-34            1.430e+00  2.172e-01
+34  ffn_moe_out        ffn_moe_out-34         3.169e-02  6.432e-04
+35  attn_out_pre_norm  attn_out-35            2.965e-03  1.270e-04
+35  ffn_inp            ffn_norm-35            7.118e-01  1.342e-01
+35  ffn_moe_out        ffn_moe_out-35         1.615e-02  6.099e-04
+36  attn_out_pre_norm  attn_out-36            1.539e-03  4.601e-05
+36  ffn_inp            ffn_norm-36            6.379e-01  1.121e-01
+36  ffn_moe_out        ffn_moe_out-36         3.827e-03  3.824e-04
+37  attn_out_pre_norm  attn_out-37            6.074e-04  3.757e-05
+37  ffn_inp            ffn_norm-37            5.450e-01  9.604e-02
+37  ffn_moe_out        ffn_moe_out-37         8.825e-02  1.145e-03
+38  attn_out_pre_norm  attn_out-38            1.672e-03  6.932e-05
+38  ffn_inp            ffn_norm-38            4.997e-01  9.338e-02
+38  ffn_moe_out        ffn_moe_out-38         1.432e-01  2.069e-03
+39  attn_out_pre_norm  attn_out-39            1.054e-01  4.808e-03
+39  ffn_inp            ffn_norm-39            1.269e+00  1.817e-01
+39  ffn_moe_out        ffn_moe_out-39         9.361e-02  1.451e-03
+40  attn_out_pre_norm  attn_out-40            1.626e-03  1.052e-04
+40  ffn_inp            ffn_norm-40            1.160e+00  1.509e-01
+40  ffn_moe_out        ffn_moe_out-40         1.217e-01  2.232e-03
+41  attn_out_pre_norm  attn_out-41            3.491e-04  4.262e-05
+41  ffn_inp            ffn_norm-41            1.113e+00  1.458e-01
+41  ffn_moe_out        ffn_moe_out-41         7.883e-02  9.043e-04
+42  attn_out_pre_norm  attn_out-42            8.803e-04  6.046e-05
+42  ffn_inp            ffn_norm-42            1.238e+00  1.428e-01
+42  ffn_moe_out        ffn_moe_out-42         1.592e-03  1.999e-04
+43  attn_out_pre_norm  attn_out-43            1.104e-03  5.991e-05
+43  ffn_inp            ffn_norm-43            1.239e+00  1.277e-01
+43  ffn_moe_out        ffn_moe_out-43         2.296e-02  4.766e-04
+44  attn_out_pre_norm  attn_out-44            8.967e-02  3.329e-03
+44  ffn_inp            ffn_norm-44            2.492e+00  2.700e-01
+44  ffn_moe_out        ffn_moe_out-44         2.194e-02  5.840e-04
+45  attn_out_pre_norm  attn_out-45            2.036e-03  1.167e-04
+45  ffn_inp            ffn_norm-45            1.685e+00  2.313e-01
+45  ffn_moe_out        ffn_moe_out-45         3.002e-02  4.842e-04
+46  attn_out_pre_norm  attn_out-46            4.425e-04  7.177e-05
+46  ffn_inp            ffn_norm-46            1.683e+00  2.542e-01
+46  ffn_moe_out        ffn_moe_out-46         4.428e-03  2.556e-04
+47  attn_out_pre_norm  attn_out-47            9.691e-04  9.675e-05
+47  ffn_inp            ffn_norm-47            2.852e+00  2.899e-01
+47  ffn_moe_out        ffn_moe_out-47         6.922e-03  2.378e-04
+48  attn_out_pre_norm  attn_out-48            1.494e-03  1.531e-04
+48  ffn_inp            ffn_norm-48            4.000e+00  3.963e-01
+48  ffn_moe_out        ffn_moe_out-48         2.125e-02  2.936e-04
+49  attn_out_pre_norm  attn_out-49            2.237e-02  4.413e-04
+49  ffn_inp            ffn_norm-49            1.158e+01  9.732e-01
+49  ffn_moe_out        ffn_moe_out-49         1.294e-01  1.997e-03

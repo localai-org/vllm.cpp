@@ -130,8 +130,11 @@ merge-ready. Never merge or close a PR here.
 
 ## Now
 
-SPEC — no implementation yet. Issue ISSUE-LOCAL-01M861BE22E3VJNM13ZFW19NX1
-filed; base pinned; awaiting spec commit.
+LANDED 2026-11-24 on `main` (`c5af7acbd`, `28007b445`); issue
+ISSUE-LOCAL-01M861BE22E3VJNM13ZFW19NX1 closed. Spec landed first at
+`4baefceb6`, implementation at `940356fd0`. Record updated by the U3 lane
+because this row's `## Now` still read "no implementation yet"; no scope or
+gate change.
 
 ## Owed
 

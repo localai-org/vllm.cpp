@@ -27,6 +27,58 @@ namespace vllm {
 // `multi_kv` resolves each layer's PagedKvCache by layer name; null falls back
 // to `attn_kv[layer]` (the single-group layout). Logits gather follows
 // `logits_indices` when it is a strict subset of the step.
+// Shared-KV resolution (Kolibri-1.1): a layer whose `kv_source_layers[l]`
+// names a DIFFERENT layer owns no K/V projection and must read the SOURCE
+// layer's cache entry — the oracle's consumer layers read the donor's cells
+// (llama.cpp PR #32891 build_attn_sparse), and the engine's per-layer legacy
+// buffer layout otherwise gives a consumer its own never-written buffer (the
+// exactly-zero attn_out defect; test_kolibri11_kv_source.cpp). Returns the
+// index into `attn_kv` that layer `l` must read.
+int64_t Kolibri1KvEntryForLayer(const MultiKvCacheIndex* multi_kv,
+                                int64_t attn_kv_size,
+                                const std::vector<int64_t>& kv_source_layers,
+                                int64_t l);
+// Whether the kolibri attention path arms the shared `ggml_flash_order`
+// seam of vt::PagedAttention. The oracle computes kolibri attention through
+// ggml CPU flash_attn_ext (GGML_PREC_F32, F16 K/V,
+// ggml-cpu/ops.cpp:8858-9076 @ 5f4d22289, llama-graph.cpp:3173-3340), so the
+// arm — not the default two-pass body — is what kolibri parity requires.
+// Default ON; VT_KOLIBRI11_U3_FLASH_ORDER=0 is the lane's A/B hatch (it
+// exists to measure the arm against its own inputs, never to ship it off).
+bool Kolibri1GgmlFlashOrderArm();
+// The U3 f32-chain fused add-RMS-norm primitive (kolibri1_forward.cpp), the
+// ggml rms_norm_f32 @ 5f4d22289 transcription (ops.cpp, GGML_RMS_NORM_FUSE_OP_MUL
+// path: f32-rounded square products into a double sum, (x*scale)*w order).
+// Exported for the red-first arithmetic test test_kolibri11_addnorm_f32.
+void Kolibri11AddRmsNormF32(const vt::Tensor& x, const vt::Tensor& gamma,
+                            vt::Tensor& res, vt::Tensor& out, float eps,
+                            bool add_to_res);
+// The U3 ggml-parity NEOX RoPE primitive (kolibri1_forward.cpp): the pinned
+// oracle's rope cache arithmetic (ops.cpp ggml_rope_cache_init @ 5f4d22289 —
+// f32 theta chain `theta = pos; theta *= powf(base, -2/n_dims)` per pair,
+// cosf/sinf) with the pinned gcc rotation contraction (fmaf(-y,s,x*c),
+// fmaf(x,s,y*c)). Exported for the red-first test test_kolibri11_rope_ggml.
+void Kolibri11HeadRmsNormGgmlF32(vt::Tensor& q, const vt::Tensor& gamma,
+                                 float eps);
+void Kolibri11GgmlRopeNeoxF32(vt::Tensor& q, vt::Tensor& k,
+                              const vt::Tensor& positions, double theta,
+                              int rot);
+// The U3 ggml-parity SiLU-and-mul primitive (kolibri1_forward.cpp): silu
+// through ggml's vectorized expf (ggml_v_expf float32x4_t, ggml-cpu/
+// vec.h:1184-1222 @ 5f4d22289) transcribed lane-wise scalar, NOT libm expf
+// (1-ULP class disagreement on ~12% of inputs, the 2026-12-03 tower-wave
+// seed). Exported for the red-first test test_kolibri11_silu_ggml.
+void Kolibri11SiluMulGgmlF32(const float* g, const float* u, float* a,
+                             int64_t n);
+float Kolibri11GgmlVExpfExportedF32(float x);
+float Kolibri11SiluMulOneF32(float g);
+// The MoE router dot in the ggml_vec_dot_f32 accumulation order (non-SVE
+// NEON arm, vec.cpp:8-129 at 5f4d22289): STEP16/EPR4/ARR4 lane-wise vector
+// accumulators, pairwise reduce, vaddvq_f32, f32 tail. The oracle router
+// mul_mat has ONE arm for every t: GGML_USE_LLAMAFILE is undefined in the
+// pinned build (ggml-cpu.c:47-48, __ARM_FEATURE_MATMUL_INT8), so tinyBLAS
+// never runs. Exported for the red-first test test_kolibri11_router_dot_ggml.
+float Kolibri11RouterDotGgmlF32(const float* x, const float* w, int64_t n);
 // The PRODUCTION UNCACHED fp8-block dequant: the exact bytes the CPU
 // forward feeds to the GEMM when the dequant cache is disabled (the
 // `DequantFp8Block` body in kolibri1_forward.cpp). Exposed for the
@@ -115,5 +167,12 @@ const std::map<std::string, Kolibri1ClassRecord>& Kolibri1ComputeClassRecords();
 // The class table, one line per site: the linear calls at that site and the
 // calls that selected the bf16-dot class. The profile report prints it.
 void ReportKolibri1ComputeClasses();
+
+// The CPU-arm per-stage activation checksum, reached out of the anonymous
+// namespace so the F32-buffer regression test (ISSUE-LOCAL-01M8K5E8SE3M2BT5AR70D290Q5)
+// can call it directly. Prints to stderr under VT_KOLIBRI1_TT_STAGE_DUMP;
+// a no-op otherwise.
+void StageDump(const char* tag, int64_t layer,
+               vllm::dense_attn::DBuf& buf, vllm::dense_attn::Dev d);
 
 }  // namespace vllm

@@ -232,6 +232,21 @@ speed-pending, which [BENCHMARKS.md](BENCHMARKS.md) tracks.
 
 <!-- supported-arch-table:end -->
 
+**Kolibri-1.1 (U3, staged):** the sparse indexed-attention plumbing — NVFP4
+round, the lightning-indexer routing score, top-2048 selection, the
+sink/recent candidate mask and the long-context block pool — is implemented as
+CPU model-free helpers, reached by the 1.1 GGUF forward through
+`LoadedEngine::FromModelDir`. The model-loaded token-exact gate against the
+pinned llama.cpp PR #32891 Q4_K_M goldens reproduces 18/24 legs exactly
+end-to-end under the oracle's own chunked serving shape (`VT_PROBE_UBATCH=512`);
+the 6 misses are exactly the `ignore_eos` legs, where the oracle fork bans EOG
+tokens with a -inf logit bias and the engine mirrors vLLM (escalated developer
+decision, `ISSUE-LOCAL-01M8YQDYH3VXBTFYP7Q2JH6D39`). The engine's dec26 logits
+reproduce the oracle `result_output` bitwise (128000/128000). The 1.1
+GGUF weight path still dequantizes eagerly to a ~149 GB bf16 master copy;
+dequantize-on-demand is owed. See the
+[U3 spec](../.agents/specs/kolibri-1-1-u3-indexed-attention.md).
+
 ### Standalone and non-registered lanes
 
 These run through dedicated forwards, not the `REGISTER_VLLM_MODEL` registry, so

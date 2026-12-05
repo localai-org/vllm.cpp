@@ -79,6 +79,17 @@ Kolibri1WeightScheme ResolveKolibri1WeightScheme(const nlohmann::json& raw);
 struct Kolibri1Projection {
   Fp8BlockWeight fp8_block;
   OwnedTensor bf16;
+  // KOLIBRI11-U3 repacked k-quant copy (QUANT-GGUF-CIQ-GEMM shared seam): a
+  // SECOND copy of the eligible Q4_K/Q6_K weight, repacked by the shared
+  // vt::cpu::QuantRepackWeight at load (kolibri1_gguf_weights.cpp
+  // OwnProjection). NON-EMPTY means LinearBT routes every row count through
+  // vt::cpu::QuantRepackMatmul with the tensor `repacked` flag set. `bf16`
+  // keeps the PLAIN stored blocks for every path that does not set that flag
+  // (expert slices / mul_mat_id; a repacked weight under vec_dot would be
+  // garbage — the repack is a byte permutation, not a layout-neutral change).
+  // Attention/dense/shared projections AND the expert tower slices (the
+  // mul_mat_id arm, kolibri1_gguf_weights.cpp OwnExpertQuant) carry the copy.
+  OwnedTensor rep;
 
   bool IsFp8Block() const { return !fp8_block.Empty(); }
   bool IsBf16() const { return !bf16.Empty(); }
@@ -131,6 +142,13 @@ struct Kolibri1LayerWeights {
 
   Kolibri1AttnWeights attn;
   Kolibri1MoeWeights moe;
+  // Kolibri-1.1 dense prefix (mlp_only_layers): one FFN instead of the MoE
+  // tower. Empty for 1.0 and for routed layers.
+  bool is_dense = false;
+  bool shares_kv = false;
+  Kolibri1Projection dense_gate;
+  Kolibri1Projection dense_up;
+  Kolibri1Projection dense_down;
 };
 
 struct Kolibri1Weights {
@@ -138,7 +156,16 @@ struct Kolibri1Weights {
 
   OwnedTensor embed_tokens;  // BF16 [vocab_size, hidden_size]
   OwnedTensor lm_head;       // BF16, untied
-  OwnedTensor final_norm;    // BF16 [hidden_size]
+  // KOLIBRI11-U3 FINALE (kolibri1_gguf_weights.cpp): the stored-type Q6_K
+  // untied head (+ the VT_CPU_QUANT_REPACK_KQ repacked copy) for 1.1. The
+  // pinned oracle runs the head as mul_mat(Q6_K, f32 result_norm) — its
+  // ggml from_float quantizes the f32 normed row to Q8_K and calls
+  // ggml_vec_dot_q6_K_q8_K — and a bf16 dequantized master copy cannot
+  // mirror that class (kolibri1_gguf_weights.cpp OwnProjection). EMPTY on
+  // 1.0 and on tied heads, which keep `lm_head`.
+  Kolibri1Projection lm_head_q;
+
+  OwnedTensor final_norm;    // stored dtype (F32 in GGUF, BF16 in safetensors)
 
   std::vector<Kolibri1LayerWeights> layers;
 };

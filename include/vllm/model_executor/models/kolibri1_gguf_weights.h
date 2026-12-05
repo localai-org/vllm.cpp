@@ -44,4 +44,13 @@ std::vector<Kolibri1Tensor> EnumerateKolibri1GgufTensors(const Kolibri1Params& p
 // on a missing or unaccounted tensor and on an unsupported ggml type.
 Kolibri1Weights LoadKolibri1FromGguf(const GgufFile& gguf, const HfConfig& config);
 
+// TEST HOOK (kolibri11-u3 mul_mat_id arm): build ONE routed expert's slice
+// exactly as the loader's keep-quant path does (OwnExpertQuant), including
+// the repacked k-quant copy when VT_CPU_QUANT_REPACK_KQ selects the pinned
+// oracle's repack predicate. Asset-gated tests drive this instead of
+// re-walking the tower.
+Kolibri1ExpertWeights Kolibri11ExpertQuantForTest(const GgufFile& gguf,
+                                                  int64_t layer, int64_t expert,
+                                                  int64_t inter, int64_t hidden);
+
 }  // namespace vllm

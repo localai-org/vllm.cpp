@@ -1,0 +1,56 @@
+ROPE SEED BISECTION — 2026-12-02 (kolibri11-u3)
+
+Alignment proof (engine decode 3 == oracle decode 1), bitwise:
+  addnorm output (proj_in)   2560/2560  EXACT
+  q_proj_out                 6144/6144  EXACT
+  v_proj_out                  512/512   EXACT
+
+First diverging stage: ROPE
+  oracle Qcur_rope vs engine q_rope (pre-fix): 4318/6144 differ, 1-4 ULP
+  q dim0: engine 3bcea7b0, oracle 3bcea7b4
+  kcache after write: first bit diff @ idx 2268 (99e4 vs 99e5)
+
+Mechanism (ops.cpp @ 5f4d22289):
+  oracle theta: f32 chain, theta = pos; per pair cosf/sinf(theta); theta *= powf(freq_base, -2.0f/n_dims)
+  oracle rotation (pinned gcc contraction): fmaf(-y, s, x*c) and fmaf(x, s, y*c)
+  engine (retired vt::RopeNeox): double pow per pair, double cos/sin, mul/sub
+  dim0 arithmetic variants vs oracle (identical inputs, head0):
+    x*c - y*s (double theta)             3bcea7b0
+    fmaf(-y,s,x*c) + fmaf(x,s,y*c)       3bcea7b4  == ORACLE
+  geometry identical: both rope [128, H, T] per head, n_dims=128 (oracle ROPE op params)
+
+Fix: Kolibri11GgmlRopeNeoxF32 (kolibri1_forward.cpp), 1.1 f32-attention path only.
+Test: test_kolibri11_rope_ggml 260/260 GREEN; mutations red (double-theta 188/260,
+no-fma 245/260); restore byte-for-byte GREEN.
+
+Second seed (found iterating): the per-head qk-norm. The shared vt::RmsNormKernel
+  accumulates the variance sum in f32; ggml rms_norm_f32 accumulates the
+  f32-rounded square into a double (ops.cpp @ 5f4d22289). Fix: model-local
+  Kolibri11HeadRmsNormGgmlF32 on the 1.1 f32 qk-norm path; red-first
+  test_kolibri11_headnorm_ggml GREEN 257/257, f32-sum mutation RED 129/257.
+  After BOTH fixes the ENTIRE L0 dec2-input chain is bitwise-exact:
+  q_rope 6144/6144, k_rope 512/512 vs the oracle write-time taps.
+
+Ladder:
+  raw probe PRE-fix: 9224, 46, 543 (j=2 wrong since the add-norm fix landed)
+  raw probe POST-fix: 9224, 46, 14147 — EXACT, rc=0 (capital prompt)
+  24-gate after rope only: 1278/2768, 5/24 exact (stale-binary 1126/2705 run VOID)
+  24-gate after rope + head norm: 1236/2705 assertions, 7/24 exact
+    (gate-ropefix4-20261202.log); misses moved BOTH directions: raw Write
+    17 -> 74, fibonacci 41 -> j=27-class, but raw sky/Translate regressed to
+    j=0. Reproduced OUTSIDE the battery: a single-sequence probe on the sky
+    prompt fails at j=0 with the head-norm change and held to j=47 without
+    it, so the regression is in the multi-token prefill arithmetic, not the
+    battery scheduling.
+
+NEW PRECISE LEVER (next wave): the oracle golden was captured with CHUNKED
+prefill — the oracle write-time taps show Qcur_rope prefill graphs of 2, 2
+and 1 tokens (steps 001-002 + tail), while the engine prefills a whole
+prompt in one chunk (5 tokens). MatmulBTQuant dispatches GEMM vs GEMV by M,
+so the projection outputs differ bitwise per row between the two chunkings,
+and every prompt longer than the probe's 5 tokens carries prefill ULP noise
+into its logits. The engine's prefill ubatch must be reconciled with the
+capture recipe (llama-server defaults) before the exact gate can converge.
+
+Non-perturbation (oracle bitwise taps ON): server tokens [9224, 46, 14147, 456] = golden.
+Engine dumps on/off: probe tokens identical.
