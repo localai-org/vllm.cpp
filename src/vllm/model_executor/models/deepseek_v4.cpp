@@ -602,6 +602,14 @@ std::vector<float> Gemm(const V4Backend& be, const OwnedTensor* wq,
     vt::Tensor o =
         vt::Tensor::Contiguous(out.data(), vt::DType::kF32, gq.device, {T, N});
     vt::Tensor w = wq->View();
+    // CIQ G7: `OwnedTensor::ViewOn` deliberately drops the LAYOUT markers
+    // (see its comment in qwen3_5_weights.cpp) — but the CPU quant GEMM keys on
+    // `repacked` to dispatch the i8mm interleave to QuantRepackMatmul. A
+    // repacked-at-load weight viewed without the marker is decoded as plain
+    // q8_0 and yields NaN (the #2031 failure mode). Carry the markers, exactly
+    // as qwen3_5.cpp does for its keep-quant tower.
+    w.repacked = wq->repacked;
+    w.q8_0_aligned = wq->q8_0_aligned;
     // The keep-quant blocks are loaded with the CPU device tag; on a device queue
     // they are unified-memory views the GPU reads in place — retag to the chosen
     // queue's device so MatmulBTQuant's device-consistency check (ops.cpp:198)
@@ -628,11 +636,30 @@ std::vector<float> GemmRowSlice(const V4Backend& be, const OwnedTensor& w,
                                 const std::vector<float>& x, int64_t T, int64_t N,
                                 int64_t K, int64_t row_off, bool defer_sync = false) {
   VT_CHECK(be.q != nullptr, "deepseek-v4 keep-quant expert GEMM needs a queue");
-  VT_CHECK(!w.repacked,
-           "deepseek-v4 keep-quant expert/group slice requires non-repacked blocks "
-           "(disable VT_CPU_QUANT_REPACK for the stacked-expert weights)");
   VT_CHECK(w.rank == 2 && row_off >= 0 && row_off + N <= w.shape[0] && w.shape[1] == K,
            "deepseek-v4 keep-quant expert GEMM: slice out of range");
+  // CIQ G7 repack-at-load: the i8mm auto lever may have interleaved the stacked
+  // weight into q8_0_4x8 4-row groups at load (QuantRepackWeight,
+  // cpu_quant_repack.cpp:80-96). The interleave is SIZE-NEUTRAL —
+  // block_q8_0x4 == 4 * block_q8_0 — so a slice whose boundaries land on a
+  // GROUP edge (row_off and N both multiples of the 4-row interleave) maps to
+  // the SAME byte offset and stays a valid repacked operand: the CPU
+  // kMatmulBTQuant provider dispatches b.repacked to QuantRepackMatmul
+  // (cpu_quant_gemm.cpp:156, cpu_quant_repack_arm.cpp:1101), which consumes the
+  // groups directly. A group-crossing slice would cut an interleaved group and
+  // has no kernel — refuse it loudly instead of silently mis-reading.
+  constexpr int64_t kRepackRowsPerGroup = 4;  // vt::cpu::kQ8_0xNrowsInterleaved
+  VT_CHECK(!w.repacked || (row_off % kRepackRowsPerGroup == 0 &&
+                           N % kRepackRowsPerGroup == 0),
+           "deepseek-v4 keep-quant expert/group slice does not align with the "
+           "q8_0_4x8 4-row interleave (row_off and N must be multiples of 4; "
+           "disable VT_CPU_QUANT_REPACK for the stacked-expert weights)");
+  // The repacked bytes are an ARM-CPU i8mm layout (QuantRepackForDevice,
+  // gguf_keep_quant.cpp:97, only ever arms the CPU device), so a repacked
+  // weight can never be shipped to a device queue.
+  VT_CHECK(!(w.repacked && be.q->device.type != vt::DeviceType::kCPU),
+           "deepseek-v4 keep-quant expert/group slice cannot read repacked "
+           "blocks on a device queue");
   const size_t row_bytes = vt::RowSizeBytes(w.dtype, K);
   std::vector<float> out(static_cast<size_t>(T) * N);
   // Stacked expert/group slices are always block-quant → the device provider; the
@@ -651,6 +678,7 @@ std::vector<float> GemmRowSlice(const V4Backend& be, const OwnedTensor& w,
             static_cast<size_t>(row_off) * row_bytes;
   wt.dtype = w.dtype;
   wt.device = gq.device;
+  wt.repacked = w.repacked;  // carry the i8mm interleave marker (see above)
   wt.rank = 2;
   wt.shape[0] = N;
   wt.shape[1] = K;
@@ -708,8 +736,18 @@ std::vector<float> GemmGroupedExpertsKq(const V4Backend& be, const OwnedTensor& 
                                         const std::vector<int32_t>& expert_ids,
                                         int64_t P, int64_t N, int64_t K) {
   VT_CHECK(be.q != nullptr, "deepseek-v4 grouped expert GEMM needs a queue");
-  VT_CHECK(!weight.repacked,
-           "deepseek-v4 grouped expert GEMM requires non-repacked stacked blocks");
+  // CIQ G7: a repacked stacked weight is consumable per-expert as long as the
+  // per-expert row count is a whole 4-row interleave group — the CPU grouped
+  // provider slices [e*N,+N) rows and carries `repacked` onto the slice
+  // (cpu_quant_gemm.cpp:260-263), whose kMatmulBTQuant then dispatches to
+  // QuantRepackMatmul. Same refusal rule as GemmRowSlice above.
+  constexpr int64_t kRepackRowsPerGroup = 4;  // vt::cpu::kQ8_0xNrowsInterleaved
+  VT_CHECK(!weight.repacked || N % kRepackRowsPerGroup == 0,
+           "deepseek-v4 grouped expert GEMM: expert width N must be a multiple "
+           "of the q8_0_4x8 4-row interleave when the blocks are repacked");
+  VT_CHECK(!(weight.repacked && be.q->device.type != vt::DeviceType::kCPU),
+           "deepseek-v4 grouped expert GEMM cannot read repacked blocks on a "
+           "device queue");
   VT_CHECK(vt::IsBlockQuant(weight.dtype),
            "deepseek-v4 grouped expert GEMM requires a block-quant stacked weight");
   VT_CHECK(static_cast<int64_t>(act.size()) == P * K, "grouped expert GEMM: act size mismatch");
@@ -725,6 +763,11 @@ std::vector<float> GemmGroupedExpertsKq(const V4Backend& be, const OwnedTensor& 
   vt::Tensor eid =
       vt::Tensor::Contiguous(eids.data(), vt::DType::kI32, gq.device, {P});
   vt::Tensor w = weight.View();
+  // CIQ G7: carry the LAYOUT markers `OwnedTensor::ViewOn` drops — without
+  // `repacked` the CPU grouped provider reads i8mm-interleaved bytes as plain
+  // q8_0 (the #2031 failure mode). Same carry as Gemm above.
+  w.repacked = weight.repacked;
+  w.q8_0_aligned = weight.q8_0_aligned;
   w.device = gq.device;
   vt::MatmulBTQuantGrouped(gq, o, a, w, eid);
   if (on_dev) SyncDeviceGemm(be);  // drain before eids/out leave scope
@@ -2554,6 +2597,14 @@ void GemmIntoKq(const V4Backend& be, const OwnedTensor& wq, const float* x, floa
   vt::Tensor a = vt::Tensor::Contiguous(const_cast<float*>(x), vt::DType::kF32, gq.device, {T, K});
   vt::Tensor o = vt::Tensor::Contiguous(out, vt::DType::kF32, gq.device, {T, N});
   vt::Tensor w = wq.View();
+  // CIQ G7: carry the LAYOUT markers `OwnedTensor::ViewOn` drops — without
+  // `repacked` the CPU quant GEMM decodes i8mm-interleaved bytes as plain q8_0
+  // and yields NaN (the #2031 failure mode). Same carry as Gemm above. The
+  // device arm re-derives its operand through V4ResidentW, whose ViewOn leaves
+  // the markers off by the same rule — a repacked weight never exists on a
+  // device (QuantRepackForDevice, gguf_keep_quant.cpp:97).
+  w.repacked = wq.repacked;
+  w.q8_0_aligned = wq.q8_0_aligned;
   w.device = gq.device;
   if (on_dev) w = V4ResidentW(gq, wq);  // VT_V4_RESIDENT_W: device copy vs ATS retag
   vt::MatmulBT(gq, o, a, w);  // NO SyncDeviceGemm — resident

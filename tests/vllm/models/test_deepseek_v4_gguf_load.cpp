@@ -42,6 +42,7 @@
 #include "vt/dtype.h"
 #include "vt/merged_gemm.h"
 #include "vt/ops.h"
+#include "vt/quant.h"  // QuantRepackActive (the i8mm auto repack lever)
 #include "vt/tensor.h"
 
 using gguf_test::F32ArrayKv;
@@ -1246,6 +1247,83 @@ TEST_CASE("DeepseekV4ForwardGguf: real-ish geometry (comp_width=2*head_dim) runs
   for (float v : lk) CHECK(std::isfinite(v));
   const std::vector<float> lk2 = vllm::DeepseekV4ForwardGguf(w, q, tokens, positions);
   for (size_t i = 0; i < lk.size(); ++i) CHECK(lk2[i] == lk[i]);
+}
+
+// ── CIQ G7 repack-at-load × the stacked-expert slice path (arm64-full CI gap) ──
+// The i8mm auto repack lever (`QuantRepackActive()` default auto) interleaves
+// every eligible Q8_0 weight into `block_q8_0x4` 4-row groups AT LOAD. The
+// deepseek-v4 GGUF forward used to refuse the repacked stacked-expert weights
+// outright (`GemmRowSlice`'s `!w.repacked` check), so every scheduled
+// arm64-full run red. That check also masked a second, silent defect: the
+// forward's full-tensor GEMMs read their weights through `OwnedTensor::View()`,
+// which deliberately drops the LAYOUT markers — so a repacked weight decoded as
+// plain q8_0 yields NaN logits with no refusal (the #2031 failure mode; the
+// markers must be carried back, as qwen3_5.cpp does for its tower).
+//
+// The interleave is SIZE-NEUTRAL (block_q8_0x4 == 4 * block_q8_0), so an expert
+// slice whose row offset and width are multiples of the 4-row group maps to the
+// same byte offset and stays a valid repacked operand, consumed through the
+// SAME `QuantRepackMatmul` kernels as the full-tensor path. The tiny shape here
+// has mi = olr = 32, so every slice the forward takes is group-aligned.
+//
+// RED-BY-DESIGN on the defect: under either mutant — the marker carry deleted,
+// or the slice path's repacked acceptance removed — this case reds with NaN
+// logits or the historical refusal message.
+TEST_CASE("CIQ G7: the repacked stacked-expert weights serve the forward (arm64 i8mm)") {
+  if (!vt::cpu::QuantRepackActive()) {
+    MESSAGE("i8mm repack tier not active on this host; the case is vacuous here");
+    return;
+  }
+  Dims d;
+  // The registry arm scopes the 512-wide MLA geometry (the same literals the
+  // packed-page case below uses).
+  d.head_dim = 512;
+  d.rope = 64;
+  d.compress_ratios = {0, 0, 0, 0};
+  d.sliding_window = 0;
+  TempFile f(BuildGguf(d));
+  // THE PRODUCTION LOAD PATH: ModelRegistry::Load is what arms the repack
+  // (the resolved engine device feeds QuantRepackForDevice, so a direct
+  // LoadDeepseekV4FromGguf with a default policy keeps the blocks plain).
+  const vllm::GgufFile g = vllm::GgufFile::Open(f.path());
+  const vllm::HfConfig cfg = vllm::DeepseekV4HfConfigFromGguf(g);
+  const vllm::ModelSource source =
+      vllm::ModelSource::FromGguf(g, vt::DeviceType::kCPU);
+  std::unique_ptr<vllm::LoadedModel> model = vllm::ModelRegistry::Load(cfg, source);
+  REQUIRE(model != nullptr);
+  vt::Queue queue{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+
+  vllm::v1::CommonAttentionMetadata meta{};
+  const vllm::v1::GDNAttentionMetadata gdn_meta{};
+  std::vector<vllm::GdnStateCache> gdn_state;
+  std::vector<vllm::PagedKvCache> attn_kv(static_cast<size_t>(d.n_layer));
+  meta.num_reqs = 1;
+  meta.num_computed_tokens_cpu = {0};
+  const std::vector<int32_t> tokens = {1, 5, 9};
+  const std::vector<int32_t> positions = {0, 1, 2};
+  const std::vector<int32_t> li{static_cast<int32_t>(tokens.size() - 1)};
+  vllm::ModelForwardInput in{.token_ids = tokens,
+                             .positions = positions,
+                             .attn_meta = meta,
+                             .gdn_meta = gdn_meta,
+                             .attn_kv = attn_kv,
+                             .gdn_state = gdn_state,
+                             .config = cfg,
+                             .queue = queue,
+                             .logits_indices = li,
+                             .num_reqs = 1,
+                             .gather_logits = false};
+  // THE LEVER IS LIVE: the packed-page case below loads through the same
+  // registry, and on this host its stacked-expert weights arrive repacked —
+  // pinned there. This case pins the BEHAVIOR: the full forward — expert
+  // slices (per-expert and grouped), the grouped output-LoRA wo_a slices, and
+  // every full-tensor GEMM — over REPACKED bytes is finite and deterministic.
+  const vllm::ForwardLogits out = vllm::ModelRegistry::Forward(*model, in);
+  REQUIRE(out.host.size() == static_cast<size_t>(d.vocab));
+  for (float v : out.host) CHECK(std::isfinite(v));
+  const vllm::ForwardLogits out2 = vllm::ModelRegistry::Forward(*model, in);
+  REQUIRE(out2.host.size() == out.host.size());
+  for (size_t i = 0; i < out.host.size(); ++i) CHECK(out2.host[i] == out.host[i]);
 }
 
 // ── MLA per-head query RMS-norm (coherence-debug #188) ────────────────────────
