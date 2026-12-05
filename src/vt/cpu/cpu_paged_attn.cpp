@@ -468,10 +468,14 @@ using vt::cpu::PagedAttnKDotBfDot;
                 vs = std::exp(s - M);
               }
               for (int64_t e = 0; e < d_v; ++e)
-                acc[static_cast<size_t>(e)] +=
-                    KvElem<decltype(kv_tag)::value>(v_base, vbase + e,
-                                                    v_scale) *
-                    vs;
+                // ggml_vec_mad_f16_f32 on NEON is a WIDENED FUSED mad
+                // (vec.h:467-474, vfmaq_f32 lanes) — one rounding; the
+                // tree's -ffp-contract=off would otherwise split the
+                // multiply and the add. std::fma mirrors the fused lane.
+                acc[static_cast<size_t>(e)] =
+                    std::fma(KvElem<decltype(kv_tag)::value>(v_base, vbase + e,
+                                                             v_scale),
+                             vs, acc[static_cast<size_t>(e)]);
               // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc
               // build (default -ffp-contract=fast) contracts it to one fmaf.
               // The tree builds -ffp-contract=off, so the form must be

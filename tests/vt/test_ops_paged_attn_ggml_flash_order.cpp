@@ -280,7 +280,12 @@ void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,
           const float vv = fx.f16_kv
                                ? vt::F16ToF32(fx.v_f16[static_cast<size_t>(vbase + e)])
                                : fx.v_f32[static_cast<size_t>(vbase + e)];
-          vkq[static_cast<size_t>(e)] += vv * vs;
+          // ggml_vec_mad_f16_f32 on NEON is a WIDENED FUSED mad
+          // (vec.h:467-474, vfmaq_f32 lanes) — one rounding; the tree's
+          // -ffp-contract=off would otherwise split the multiply and the
+          // add. std::fma mirrors the fused lane: a mul-add here would
+          // blind the pin to the kernel's rounding.
+          vkq[static_cast<size_t>(e)] = std::fma(vv, vs, vkq[static_cast<size_t>(e)]);
         }
         // ops.cpp:9039 @ 5f4d22289 is S = S*ms + vs; the PINNED gcc build
         // (default -ffp-contract=fast) contracts it to one fmaf. The tree
@@ -412,6 +417,29 @@ TEST_CASE("ggml flash order S recurrence: the contracted bit witness") {
   CHECK(cb == 0x3f8bf95bu);
   CHECK(tb == 0x3f8bf95cu);  // the retired form, pinned so the case stays red
                              // against any re-widening of the recurrence
+}
+
+TEST_CASE("ggml flash order vkq V accumulation: the contracted bit witness") {
+  // ggml's per-key V update (:9024-9032) calls ggml_vec_mad_f16_f32, which on
+  // NEON is a WIDENED FUSED mad (vec.h:467-474, vfmaq_f32 lanes): the product
+  // joins the accumulator with ONE rounding. A mul-add form (acc + v*vs under
+  // -ffp-contract=off) two-rounds and lands 1 ULP off. Witness inputs where
+  // the two forms split (kolibri11-u3 tree-proven form, contracted first):
+  //   fma(0xbfe82651, 0x3f5bc584, 0xbf5770aa) = 0xc019821d (one rounding)
+  //   0xbf5770aa + 0xbfe82651*0x3f5bc584      = 0xc019821c (two roundings)
+  const uint32_t vb = 0xbfe82651u, vsb = 0x3f5bc584u, accb = 0xbf5770aau;
+  float v, vs, acc;
+  std::memcpy(&v, &vb, 4);
+  std::memcpy(&vs, &vsb, 4);
+  std::memcpy(&acc, &accb, 4);
+  const float contracted = std::fma(v, vs, acc);
+  const float two_round = acc + v * vs;
+  uint32_t cb, tb;
+  std::memcpy(&cb, &contracted, 4);
+  std::memcpy(&tb, &two_round, 4);
+  CHECK(cb == 0xc019821du);
+  CHECK(tb == 0xc019821cu);  // the retired mul-add form, pinned so the case
+                             // stays red against any re-widening of the mad
 }
 
 TEST_CASE("paged attention ggml-flash-order arm: F16 KV, causal, multi-block") {
