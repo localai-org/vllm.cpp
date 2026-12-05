@@ -1,0 +1,72 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+engine: device placement: --fit resolved NO placement: the device memory budget is UNKNOWN (the platform reports no total), so there is nothing to fit against; placing nothing rather than placing everything against a budget of zero
+vllm.cpp: Asynchronous scheduling is enabled (max_concurrent_batches=2)
+===============================================================================
+./tests/parity/test_kolibri11_raw_probe.cpp:16:
+TEST CASE:  kolibri11_u3 raw probe
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=0 got=9224 want=9224
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=1 got=46 want=46
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=2 got=14147 want=14147
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=3 got=456 want=456
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=4 got=58 want=58
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=5 got=611 want=611
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=6 got=735 want=735
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=7 got=262 want=262
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=8 got=9255 want=9255
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=9 got=279 want=279
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=10 got=6619 want=6619
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=11 got=63 want=63
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=12 got=14147 want=14147
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=13 got=449 want=449
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=14 got=58 want=58
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=15 got=9224 want=9224
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=16 got=46 want=46
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=17 got=14161 want=14161
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=18 got=325 want=325
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=19 got=9255 want=9255
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=20 got=279 want=279
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=21 got=6619 want=6619
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=22 got=735 want=735
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=23 got=9224 want=9224
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=24 got=46 want=46
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=25 got=14147 want=14147
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=26 got=456 want=456
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=27 got=58 want=58
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=28 got=611 want=611
+
+./tests/parity/test_kolibri11_raw_probe.cpp:50: MESSAGE: j=29 got=735 want=735
+
+===============================================================================
+[doctest] test cases:  1 |  1 passed | 0 failed | 0 skipped
+[doctest] assertions: 32 | 32 passed | 0 failed |
+[doctest] Status: SUCCESS!
