@@ -126,3 +126,59 @@ every run; build `/tmp/flint-keepquant-bld` (ninja), tests run from
 > The raw logs named above are unrecoverable: the pre-2026-10-30 global `*.log` rule
 > dropped them at `git add` and the worktree removal took the untracked files; the reviews
 > verified them at review time. Recorded 2026-10-30 by FIX-EVIDENCE-LOG-GATE.
+
+## Independent re-verification (2026-12-06, session flint-kq-dispatch)
+
+A fresh helper session (row/FLINT-KEEPQUANT-dispatch, base ac79c2ee)
+re-ran the whole gate on the P150, because the row's review memory said the
+device dispatch "was NEVER REACHED" and the raw logs above were lost. The
+memory was STALE: the dispatch landed in commit 3284412c0 (2026-10-27) and
+its wiring is present at flint.cpp:1509-1519 (registry routing),
+flint_tt.cpp StageWeight (block staging) and flint_tt.cpp:678-686
+(MatmulWeight -> vt::MatmulBT -> kMatmulBTQuant). No code changed this
+session; the mutation left the tree byte-identical (git diff empty).
+
+Raw logs COMMITTED this time (FIX-EVIDENCE-LOG-GATE rule):
+w0-kq-green.log, w0-mutation-red.log, w0-kq-green-restored.log,
+w0-bf16-green.log.
+
+### Legs (same-binary A/B, one run each, flock -x gpu.lock, nice/taskset)
+
+- keep-quant (`VT_FLINT_KEEP_QUANT=1`): census resident 1.557 GiB +
+  expert tier 21.311 GiB raw block bytes, streamed/layer = 0;
+  `quant_dispatch_calls = 5138`; max_abs = 2.230e+1, rms = 1.465e+0,
+  rel_rms = 6.374e-2 (n = 750720); chain 0/8 (recorded,
+  adjudicated-divergent class); doctest 19/19, exit 0.
+- bf16 regression (env unset): census 3.606 GiB + 70.5 GiB streamed,
+  37.7 MB/layer — byte-identical to the committed bf16 arm; dispatch 0;
+  rel_rms = 4.194e-2; chain 4/8; doctest 18/18, exit 0. The two configs
+  measure DIFFERENT arms (census, dispatch count, distances and chains all
+  differ) — the false-GATE failure shape (one arm measured twice) is
+  excluded by construction.
+- Reachability mutation (throw on the FIRST block-carrying tensor in
+  MatmulWeight): keep-quant leg RED — exit 1, CHECK_NOTHROW threw "REACHABILITY
+  MUTATION: block-carrying weight reached the dispatch path",
+  `FlintTTQuantDispatchCalls() > 0` RED, dispatch counter 0. Restored
+  byte-for-byte and re-gated: GREEN, bit-identical to the pre-mutation run
+  (rel_rms 6.374e-2, 5138 dispatches, 19/19).
+- Near-tie band: both legs sit inside the committed drift-tolerant fence
+  (max_abs < 64, rel_rms < 0.5); the keep-quant rel_rms moved from the
+  recorded 2.198e-1 (2026-10-27 epoch) to 6.374e-2 (this epoch) — the
+  recorded ~20% cross-epoch drift is why the fence is chain-relative, not
+  absolute. No tolerance was tuned.
+
+### Environment delta (build/runtime only, no pin advance)
+
+- Build: `-DVLLM_CPP_TENSTORRENT=ON`,
+  CMAKE_PREFIX_PATH=/home/lu_zero/Sources/tt/tt-metal-pin-durable/{lib64,
+  share}/cmake (the recorded /tmp/umdtrial-install tree no longer exists on
+  this host; tt-metal-pin-durable is the same pinned revision in install
+  layout). Tests built from the source root.
+- Runtime: TT_METAL_RUNTIME_ROOT=TT_METAL_HOME=
+  /home/lu_zero/Sources/tt/tt-metal-pin-durable/libexec/tt-metalium;
+  LD_LIBRARY_PATH that root's lib64 + libexec/tt-metalium (+ tt_metal,
+  ttnn, umd lib); `tt-smi -r 0` + 15 s and stale /dev/shm/TT_UMD_LOCK.* /
+  tt_device_*_memory removal before the first leg. NO tt-metal pin was
+  advanced (NEEDS_DECISION reserved to the coordinator).
+- Host: local P150, aarch64, TT-KMD 2.11.1, firmware bundle 19.15.0,
+  tt_smi 6.2.1 / pyluwen 0.9.0 / tt_umd 0.9.5.
