@@ -1,0 +1,35 @@
+MemAvailable=221GB
+[flint-v11 gate] leg 1 (127 golden tokens): The capital of France is
+[flint-v11 gate] leg 2 (127 golden tokens): Write a haiku about autumn leaves.
+[flint-v11 gate] leg 3 (42 golden tokens): Q: 17 * 23 = ?
+[flint-v11 gate] leg 4 (127 golden tokens): Briefly explain what a sliding window attention layer does.
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_flint_v11_goldens.cpp:103:
+TEST CASE:  flint v1.1: the published BF16 split replays the oracle golden run
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:112: MESSAGE: resolving the registry entry...
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:115: MESSAGE: loading the v1.1 BF16 split through the registry...
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:121: MESSAGE: weights loaded
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>The capital of France is<|assistant|>': DIVERGED at step 0 (got 295 want 150006, gap 13.396649 — adjudicated HARD MISMATCH)
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>Write a haiku about autumn leaves.<|assistant|>': DIVERGED at step 0 (got 2051 want 150006, gap 19.774270 — adjudicated HARD MISMATCH)
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>Q: 17 * 23 = ?<|assistant|>': DIVERGED at step 0 (got 482 want 150006, gap 57.743840 — adjudicated HARD MISMATCH)
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>Briefly explain what a sliding window attention layer does.<|assistant|>': DIVERGED at step 0 (got 13 want 150006, gap 14.199480 — adjudicated HARD MISMATCH)
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:227: MESSAGE: token gate: 0/4 legs exact, 0 greedy tokens matching the oracle goldens, 0 near-ties (band 2.5), 4 hard flips, worst gap 57.7438
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:233: ERROR: CHECK( hard_flips == 0 ) is NOT correct!
+  values: CHECK( 4 == 0 )
+
+===============================================================================
+[doctest] test cases:  1 |  0 passed | 1 failed | 1 skipped
+[doctest] assertions: 12 | 11 passed | 1 failed |
+[doctest] Status: FAILURE!
+EXIT=1

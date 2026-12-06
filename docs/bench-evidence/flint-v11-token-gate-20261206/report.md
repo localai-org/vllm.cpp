@@ -40,6 +40,40 @@ those two flips (`gate-run2-strict-red.log`) — the gate detects the flips it
 adjudicates. The band adjudication mirrors the row's committed v1.0 gate, not
 a weakened checker.
 
+## Mutation review (reachability discipline, 2026-12-06)
+
+Fresh-reviewer mutation proof that the gate exercises the paths it claims.
+Each mutation was a temporary product-source edit, restored byte-for-byte
+(`git diff` empty) and the binary relinked after every change; the gate was
+confirmed back at its exact prior result (2/4, near-ties 0.005052/0.015109,
+0 hard flips) between mutations and after the final restore. Runs wrapped in
+`flock -w 7200 /tmp/bigmodel.lock` with a MemAvailable >= 100 GB pre-check
+(218–223 GB observed) per run.
+
+- **Mutation 1 — sink deletion** (`flint.cpp` reference forward, the
+  per-head sink removed from the softmax denominator):
+  `mut1-sink-deletion.log` — ALL 4 LEGS RED at step 0, HARD MISMATCHes with
+  gaps 12.065 / 9.593 / 8.592 / 7.829 nats, `CHECK(hard_flips == 0)` failed
+  (0/4 legs exact). The gate is sensitive to the attention-sink path.
+- **Mutation 2 — router break** (top-k inverted to select the 6 LOWEST
+  expert scores): `mut2-router-break-v2.log` — ALL 4 LEGS RED at j=0,
+  HARD MISMATCHes with gaps 13.397 / 19.774 / 57.744 / 14.199 nats,
+  `CHECK(hard_flips == 0)` failed. The gate is sensitive to the MoE router.
+  An intermediate attempt (`mut2-router-break.log`) used a comparator that
+  still selected the top scores (a mutation-authoring error, not gate
+  insensitivity) and reproduced the baseline byte-for-byte; it is retained
+  here as evidence of the correction.
+- Baseline and both restores: `baseline2.log`, `restore-confirm-1.log`,
+  `restore-confirm-2.log` — all three identical to `gate-run3-summary.log`,
+  divergence points and gaps reproduced exactly (deterministic replay).
+
+Deviation recorded: the task's `timeout 3600` per run is not achievable on
+this host at a cold page cache (measured ~37 s/token, leg 1 step 96/127 at
+the 3600 s mark — see the killed first attempt, retained in the reviewer's
+scratch `/tmp/flint-v11-mutation/baseline.log`); runs here used
+`timeout 21600` with the same flock and memory pre-check. Warm-cache runs
+complete in well under the budget.
+
 ## Owed (next wave)
 
 A bitwise-exact chase of the two near-tie flips (GGML-form
