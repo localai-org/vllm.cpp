@@ -1,0 +1,59 @@
+MemAvailable=223GB
+[flint-v11 gate] leg 1 (127 golden tokens): The capital of France is
+[flint-v11 gate] leg 2 (127 golden tokens): Write a haiku about autumn leaves.
+[flint-v11 gate] leg 1 step 8/127 exact so far
+[flint-v11 gate] leg 1 step 16/127 exact so far
+[flint-v11 gate] leg 1 step 24/127 exact so far
+[flint-v11 gate] leg 1 step 32/127 exact so far
+[flint-v11 gate] leg 1 step 40/127 exact so far
+[flint-v11 gate] leg 1 step 48/127 exact so far
+[flint-v11 gate] leg 1 step 56/127 exact so far
+[flint-v11 gate] leg 1 step 64/127 exact so far
+[flint-v11 gate] leg 1 step 72/127 exact so far
+[flint-v11 gate] leg 1 step 80/127 exact so far
+[flint-v11 gate] leg 1 step 88/127 exact so far
+[flint-v11 gate] leg 1 step 96/127 exact so far
+[flint-v11 gate] leg 1 step 104/127 exact so far
+[flint-v11 gate] leg 1 step 112/127 exact so far
+[flint-v11 gate] leg 1 step 120/127 exact so far
+[flint-v11 gate] leg 1 step 127/127 exact so far
+[flint-v11 gate] leg 3 (42 golden tokens): Q: 17 * 23 = ?
+[flint-v11 gate] leg 2 step 8/42 exact so far
+[flint-v11 gate] leg 2 step 16/42 exact so far
+[flint-v11 gate] leg 2 step 24/42 exact so far
+[flint-v11 gate] leg 2 step 32/42 exact so far
+[flint-v11 gate] leg 2 step 40/42 exact so far
+[flint-v11 gate] leg 2 step 42/42 exact so far
+[flint-v11 gate] leg 4 (127 golden tokens): Briefly explain what a sliding window attention layer does.
+[flint-v11 gate] leg 3 step 8/127 exact so far
+[flint-v11 gate] leg 3 step 16/127 exact so far
+[flint-v11 gate] leg 3 step 24/127 exact so far
+[flint-v11 gate] leg 3 step 32/127 exact so far
+[flint-v11 gate] leg 3 step 40/127 exact so far
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_flint_v11_goldens.cpp:103:
+TEST CASE:  flint v1.1: the published BF16 split replays the oracle golden run
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:112: MESSAGE: resolving the registry entry...
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:115: MESSAGE: loading the v1.1 BF16 split through the registry...
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:121: MESSAGE: weights loaded
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>The capital of France is<|assistant|>': DIVERGED at step 7 (got 101439 want 10117, gap 0.005052 — adjudicated NEAR-TIE)
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>Write a haiku about autumn leaves.<|assistant|>': EXACT 127 tokens
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>Q: 17 * 23 = ?<|assistant|>': EXACT 42 tokens
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:211: MESSAGE: leg '<|user|>Briefly explain what a sliding window attention layer does.<|assistant|>': DIVERGED at step 46 (got 3016 want 4592, gap 0.015109 — adjudicated NEAR-TIE)
+
+./tests/vllm/models/test_flint_v11_goldens.cpp:227: MESSAGE: token gate: 2/4 legs exact, 222 greedy tokens matching the oracle goldens, 2 near-ties (band 2.5), 0 hard flips, worst gap 0.0151091
+
+===============================================================================
+[doctest] test cases:   1 |   1 passed | 0 failed | 1 skipped
+[doctest] assertions: 232 | 232 passed | 0 failed |
+[doctest] Status: SUCCESS!
+EXIT=0
