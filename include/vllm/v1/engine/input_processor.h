@@ -184,6 +184,9 @@ class InputProcessor {
   std::optional<int32_t> eos_token_id_;
   // generation_config["eos_token_id"] as a list (int is a 1-element list).
   std::vector<int32_t> generation_config_eos_ids_;
+  // The opt-in llama.cpp EOG-ban parity knob (VT_SAMPLING_LLAMACPP_EOG_BAN=1),
+  // read once at construction; see UpdateFromGenerationConfig.
+  bool llama_cpp_eog_ban_ = false;
   // See num_prompt_encodes().
   mutable std::atomic<uint64_t> num_prompt_encodes_{0};
 };
