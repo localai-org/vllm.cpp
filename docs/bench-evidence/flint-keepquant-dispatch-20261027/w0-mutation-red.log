@@ -1,0 +1,47 @@
+2026-12-06 13:21:27.251 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:223)
+2026-12-06 13:21:27.251 | info     |             UMD | Cluster constructor started. (cluster.cpp:405)
+2026-12-06 13:21:27.251 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:131)
+2026-12-06 13:21:27.251 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:150)
+2026-12-06 13:21:27.255 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:654)
+2026-12-06 13:21:27.256 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:154)
+2026-12-06 13:21:27.294 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:105)
+2026-12-06 13:21:27.295 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:172)
+2026-12-06 13:21:27.295 | info     |             UMD | IOMMU: enabled (cluster.cpp:146)
+2026-12-06 13:21:27.295 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:149)
+2026-12-06 13:21:27.295 | info     |             UMD | Cluster constructor completed. (cluster.cpp:719)
+2026-12-06 13:21:27.296 | info     |             UMD | Starting devices in cluster (cluster.cpp:1305)
+2026-12-06 13:21:27.353 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1314)
+[flint-tt-w0] resident=1671624704 B (1.557 GiB) expert_tier=22882025472 B (21.311 GiB) streamed/layer=0 B dense=2 moe=47 sliding=35 tensors=485
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-06 13:21:41.608 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:439)
+2026-12-06 13:21:41.608 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:501)
+2026-12-06 13:21:41.608 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:119)
+2026-12-06 13:21:41.608 | info     |          Fabric | Logical multi-mesh adjacency: intermesh degree histogram {0:1}; intra-mesh degree histograms mesh0 {0:1} (topology_mapper_utils.cpp:3190)
+2026-12-06 13:21:41.608 | info     |          Fabric | Physical multi-mesh adjacency: intermesh degree histogram {0:1}; intra-mesh degree histograms mesh0 {0:1} (topology_mapper_utils.cpp:3198)
+2026-12-06 13:21:42.380 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1193)
+[flint-tt-w0] dispatch: the kTENSTORRENT case was EXERCISED (counter 0 -> 1)
+[flint-tt-w0] mode=keep-quant quant_dispatch_calls=0
+===============================================================================
+./tests/vllm/models/test_flint_tt_w0.cpp:182:
+TEST CASE:  flint TT W0: the registry dispatch reaches the device forward and the device-vs-CPU baseline is recorded
+
+./tests/vllm/models/test_flint_tt_w0.cpp:217: ERROR: CHECK_NOTHROW( dev_first = vllm::ModelRegistry::Forward(*model, dev_step.input) ) THREW exception: "REACHABILITY MUTATION: block-carrying weight reached the dispatch path"
+
+./tests/vllm/models/test_flint_tt_w0.cpp:263: ERROR: CHECK( vllm::FlintTTQuantDispatchCalls() > 0 ) is NOT correct!
+  values: CHECK( 0 >  0 )
+
+./tests/vllm/models/test_flint_tt_w0.cpp:268: FATAL ERROR: REQUIRE( dev_first.host.size() == cpu_first.size() ) is NOT correct!
+  values: REQUIRE( 0 == 750720 )
+
+===============================================================================
+[doctest] test cases:  2 |  1 passed | 1 failed | 0 skipped
+[doctest] assertions: 17 | 14 passed | 3 failed |
+[doctest] Status: FAILURE!
+2026-12-06 13:29:06.646 | info     |    BuildKernels | JIT cache stats: 73/73 hits (100.0%) [73 cached, 1 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:268)
+2026-12-06 13:29:06.646 | info     |    BuildKernels | JIT telemetry: 33 registered TelemetryTokens (build_cache_telemetry.cpp:325)
+2026-12-06 13:29:06.684 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:519)
+2026-12-06 13:29:06.684 | info     |             UMD | Closing devices in cluster (cluster.cpp:1319)
+2026-12-06 13:29:06.761 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1329)
+2026-12-06 13:29:06.761 | info     |             UMD | Cluster destructor started. (cluster.cpp:1050)
+2026-12-06 13:29:06.761 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1063)
