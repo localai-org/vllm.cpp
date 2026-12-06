@@ -457,7 +457,9 @@ using vt::cpu::PagedAttnKDotBfDot;
           // is the identity and the dot widens K to F32 against raw Q (the
           // 2026-11-30 correction; an F16-grid Q rounding is the retired
           // defect).
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
           const bool k_is_f16 = kv_kind == KvKind::kF16;
+#endif
           float M = -std::numeric_limits<float>::infinity();
           float S = 0.0f;
           for (int64_t e = 0; e < d_v; ++e) acc[static_cast<size_t>(e)] = 0.0f;

@@ -316,9 +316,14 @@ BENCH_EVIDENCE = re.compile(r"(?:benchmarks/(?:demo|media)|docs/bench-evidence)/
 # claim the paragraph above corrects. Outside a per-run evidence directory both
 # still fail closed, which is what keeps this a named surface rather than a
 # suffix licence.
+# `tsv` joined 2026-12-05 (ninth instance of the fail-closed class after
+# #856, #668, #989, #1448, #2316, #2629, #2497 and the `err` entry above):
+# docs/bench-evidence/kolibri11-u3-oracle-20261125/flash-order-scan-20261130
+# .tsv - the kolibri1.1 flash-order campaign's write-time tap scan table, a
+# tab-separated scan table exactly as a csv export is.
 BENCH_EVIDENCE_RUN = re.compile(
     r"docs/bench-evidence/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
-    r"\.(?:txt|log|err|gz|sh|cu|cpp|py|jsonl|rc)\Z"
+    r"\.(?:txt|log|err|gz|sh|cu|cpp|py|jsonl|rc|tsv|sha256)\Z"
 )
 # `err` joined 2026-11-24 (eighth instance of the fail-closed class after
 # #856, #668, #989, #1448, #2316, #2629 and #2497): the olala bf16 A/B leg's
