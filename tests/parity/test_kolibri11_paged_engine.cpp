@@ -54,6 +54,14 @@ std::string ModelPath() {
 }  // namespace
 
 TEST_CASE("kolibri11_u3: paged-engine greedy tokens match the oracle goldens") {
+  // ISSUE-LOCAL-01M969Q1M1GK8RHDVKC6KFTMJY: the oracle (llama.cpp PR #32891
+  // build = stock semantics, common/common.cpp:1364-1376) bans every EOG token
+  // from sampling under ignore_eos (logit_bias_eog). The six ignore_eos legs
+  // of this battery diverge on exactly that. Enable the opt-in llama.cpp
+  // parity knob for the WHOLE battery: the ban applies only when a leg sets
+  // ignore_eos, so the 18 non-ignore_eos legs are untouched. Without the knob
+  // this gate sits at 18/24.
+  setenv("VT_SAMPLING_LLAMACPP_EOG_BAN", "1", 1);
   const std::string model = ModelPath();
   if (!fs::exists(model)) {
     MESSAGE("SKIP: " << model << " not mounted (set KOLIBRI11_GGUF)");
