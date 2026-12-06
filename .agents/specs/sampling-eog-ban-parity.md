@@ -101,3 +101,40 @@ this is an explicitly opt-in secondary-oracle parity mode.
 ## Git integration
 
 One pull request (repository default).
+
+## Outcome
+
+- **Knob and default.** `VT_SAMPLING_LLAMACPP_EOG_BAN=1` (read once per
+  InputProcessor at construction; the tree's parity-knob pattern after
+  `VT_FLINT_KEEP_QUANT`). Default OFF = vLLM semantics, byte-neutral: the
+  byte-neutrality cases pass unchanged before and after, and the injection is
+  reachable only when a request itself sets `ignore_eos`.
+- **Seam placement, and why.** The `-inf` entries land in the request's
+  `logit_bias` map at `InputProcessor::UpdateFromGenerationConfig` — the same
+  mechanism and the same stage llama.cpp uses (its `logit_bias_eog` inserts
+  into the ACTIVE biases, applied after logits, before sampling), and the same
+  map the tree's sampler already feeds to `apply_logit_bias`. The engine's EOG
+  set is `generation_config_eos_ids_` (primary + secondary generation-config
+  eos ids): the HF-side counterpart of llama.cpp's `vocab.is_eog`.
+- **Measured.** RED-first hermetic: with the knob ON the parity case
+  `REQUIRE(logit_bias.has_value())` FATAL'd before the change (24/25) and
+  greens after (25/25 + sampler 22/22). Mutation-verified: reverting the
+  injection reds the parity case; restoring greens it. Kolibri: the six
+  `ignore_eos` legs of the chunked 24-gate flip exact — 24/24 legs,
+  2787/2787 assertions, exit 0, on `row/KOLIBRI11-U3-EOG-PARITY-GATE`
+  (kolibri branch + cherry-picked knob) under the gate's binding chunked
+  config, `flock -w 7200 /tmp/bigmodel.lock`, MemAvailable 230.8 GB
+  pre-check, `timeout 7200`. The binding pre-knob run on the identical config
+  was 18/24 with the misses exactly those six legs.
+- **Rejected.** A new SamplingParams field / engine field: rejected — it adds
+  a public surface vLLM has no analogue for and duplicates what `logit_bias`
+  already expresses; llama.cpp's own mechanism is a bias insertion. A
+  dedicated sampler-stage EOG processor: rejected — a second application path
+  parallel to `apply_logit_bias`, violating the shared-seam rule for no
+  behavioral gain. A GGUF-flag-derived EOG set: rejected for this slice — the
+  tree's tokenizer does not carry GGUF eog flags; the generation-config set is
+  the engine's existing end-of-generation authority and is what the kolibri
+  divergence needed ({127901, 127906} are its generation-config eos ids).
+- **Known interaction (mirrors upstream).** Under the knob, an injected
+  `-inf` overwrites a user `logit_bias` on the same EOG id; llama.cpp's eog
+  insert has the same precedence.
