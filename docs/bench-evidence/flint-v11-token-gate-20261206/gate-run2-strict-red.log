@@ -1,0 +1,6 @@
+./tests/vllm/models/test_flint_v11_goldens.cpp:199: MESSAGE: leg '<|user|>The capital of France is<|assistant|>': DIVERGED at step 7 (got 101439 want 10117, gap 0.005052)
+./tests/vllm/models/test_flint_v11_goldens.cpp:199: MESSAGE: leg '<|user|>Write a haiku about autumn leaves.<|assistant|>': EXACT 127 tokens
+./tests/vllm/models/test_flint_v11_goldens.cpp:199: MESSAGE: leg '<|user|>Q: 17 * 23 = ?<|assistant|>': EXACT 42 tokens
+./tests/vllm/models/test_flint_v11_goldens.cpp:199: MESSAGE: leg '<|user|>Briefly explain what a sliding window attention layer does.<|assistant|>': DIVERGED at step 46 (got 3016 want 4592, gap 0.015109)
+./tests/vllm/models/test_flint_v11_goldens.cpp:213: MESSAGE: token gate: 2/4 legs exact, 222 greedy tokens matching the oracle goldens
+[doctest] Status: FAILURE!
