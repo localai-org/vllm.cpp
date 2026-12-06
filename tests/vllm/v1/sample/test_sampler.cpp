@@ -717,3 +717,40 @@ TEST_CASE("Sampler: logprob_token_ids reads the PROCESSED snapshot under a proce
                                         std::exp(-1.0f) + std::exp(-3.0f));
   CHECK(lt.logprobs[2] != doctest::Approx(1.0f - raw_lse));
 }
+
+// ---------------------------------------------------------------------------
+// The ignore_eos EOG-ban seam, observable end-to-end at the sampler
+// (ISSUE-LOCAL-01M969Q1M1GK8RHDVKC6KFTMJY). The InputProcessor injects -inf
+// for every EOG id into logit_bias when ignore_eos AND
+// VT_SAMPLING_LLAMACPP_EOG_BAN=1; the sampler applies that map after
+// min_tokens, before penalties. Greedy top-1 IS the EOG id (token 1):
+//   - no bias -> the EOG id is sampled (vLLM default semantics, today);
+//   - -inf at the EOG id -> the next-ranked token (token 3) is sampled
+//     (llama.cpp logit_bias_eog semantics).
+TEST_CASE("Sampler: ignore_eos EOG ban flips the greedy pick from the EOG id to the runner-up") {
+  std::vector<float> logits = {0.1f, 5.0f, 0.2f, 0.3f};  // greedy top-1 = 1 (the EOG id)
+  constexpr int32_t kEog = 1;
+
+  SUBCASE("no ban: the EOG id is sampled (vLLM default)") {
+    Tensor tl = Logits(logits, 1, 4);
+    SamplingMetadata sm;
+    sm.all_greedy = true;
+    sm.max_num_logprobs = std::nullopt;
+    Sampler sampler;
+    Queue q = Q();
+    auto out = sampler.forward(q, tl, sm);
+    CHECK(out.sampled_token_ids[0][0] == kEog);
+  }
+
+  SUBCASE("-inf ban: the next-ranked token is sampled (llama.cpp parity)") {
+    Tensor tl = Logits(logits, 1, 4);
+    SamplingMetadata sm;
+    sm.all_greedy = true;
+    sm.max_num_logprobs = std::nullopt;
+    sm.logit_bias[0][kEog] = -std::numeric_limits<float>::infinity();
+    Sampler sampler;
+    Queue q = Q();
+    auto out = sampler.forward(q, tl, sm);
+    CHECK(out.sampled_token_ids[0][0] == 3);  // next-ranked under the ban
+  }
+}
