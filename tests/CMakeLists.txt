@@ -1118,6 +1118,12 @@ target_compile_definitions(test_flint_gguf PRIVATE
 # BF16 3-shard container (metadata-only shard 1; weights in shards 2/3).
 vllm_cpp_add_test(test_flint_v11_split_gguf vllm/models/test_flint_v11_split_gguf.cpp)
 target_include_directories(test_flint_v11_split_gguf PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# FLINT v1.1 lane: the CPU token gate — the published BF16 3-shard split
+# replays the pinned llama-cpp-flint v1.1 oracle's greedy goldens exactly.
+vllm_cpp_add_test(test_flint_v11_goldens vllm/models/test_flint_v11_goldens.cpp)
+target_include_directories(test_flint_v11_goldens PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_flint_v11_goldens PRIVATE
+  FLINT_V11_GOLDENS="/tmp/flint-v11-lane/goldens/goldens-v11.json")
 vllm_cpp_add_test(test_deepseek_v2_load vllm/models/test_deepseek_v2_load.cpp)
 vllm_cpp_add_test(test_deepseek_v2_forward vllm/models/test_deepseek_v2_forward.cpp)
 target_include_directories(test_deepseek_v2_forward PRIVATE ${CMAKE_SOURCE_DIR}/src)
