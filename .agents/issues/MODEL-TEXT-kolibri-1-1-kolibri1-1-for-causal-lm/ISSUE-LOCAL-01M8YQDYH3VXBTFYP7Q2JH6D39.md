@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01M8YQDYH3VXBTFYP7Q2JH6D39
 Title: kolibri11-u3: the oracle's ignore_eos capture bans EOG tokens with -inf logit bias; the engine samples them
 Row: MODEL-TEXT-kolibri-1-1-kolibri1-1-for-causal-lm
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-03
-Updated: 2026-12-03
-Closed: -
+Updated: 2026-12-06
+Closed: 2026-12-06
 
 ## Problem
 
@@ -16,4 +16,6 @@ The 24-gate ignore_eos legs diverge at deep j because the pinned llama.cpp golde
 
 ## Resolution
 
+- 2026-12-06 CLOSED. Resolved tree-wide, not model-local: the developer-approved design shipped as the opt-in `VT_SAMPLING_LLAMACPP_EOG_BAN=1` knob (SAMPLE-CORE, spec sampling-eog-ban-parity on the main lineage, ISSUE-LOCAL-01M969Q1M1GK8RHDVKC6KFTMJY). The injection lands in the request's logit_bias at InputProcessor::UpdateFromGenerationConfig for every EOG id when ignore_eos is set, mirroring llama.cpp's logit_bias_eog mechanism. Upstream attribution CORRECTED: the -inf EOG ban is llama.cpp STOCK master (common/common.cpp:1364-1376), not fork-specific — the PR #32891 oracle build behaves identically to stock.
+- Evidence 2026-12-06: test_kolibri11_paged_engine on row/KOLIBRI11-U3-EOG-PARITY-GATE with the knob enabled for the battery: 24/24 legs, 2787/2787 assertions, exit 0 (flock /tmp/bigmodel.lock, MemAvailable 230.8 GB pre-check, timeout-wrapped). The knob is causal: unit-level mutation (reverting the injection) reds the parity case; the binding pre-knob run on the identical chunked config was 18/24 with the misses exactly these six legs (EOG set {127901, 127906}).
 -
