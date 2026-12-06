@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -97,6 +98,12 @@ InputProcessor::InputProcessor(const tok::Tokenizer& tokenizer,
       generation_config_eos_ids_.push_back(id);
     }
   }
+  // VT_SAMPLING_LLAMACPP_EOG_BAN: the opt-in llama.cpp parity knob
+  // (ISSUE-LOCAL-01M969Q1M1GK8RHDVKC6KFTMJY). Read once here, like the tree's
+  // other parity knobs (VT_FLINT_KEEP_QUANT). Default OFF = vLLM semantics,
+  // byte-neutral.
+  llama_cpp_eog_ban_ = std::getenv("VT_SAMPLING_LLAMACPP_EOG_BAN") != nullptr &&
+                       std::string(std::getenv("VT_SAMPLING_LLAMACPP_EOG_BAN")) == "1";
 }
 
 void InputProcessor::ValidatePromptLen(std::size_t prompt_len) const {
@@ -204,6 +211,27 @@ void InputProcessor::UpdateFromGenerationConfig(SamplingParams& params) const {
         eos_ids.insert(id);
       }
       params.stop_token_ids.assign(eos_ids.begin(), eos_ids.end());
+    }
+  }
+
+  // Opt-in llama.cpp EOG-ban parity (ISSUE-LOCAL-01M969Q1M1GK8RHDVKC6KFTMJY).
+  // vLLM (sampling_params.py:670-692) guards ONLY the stop-check; llama.cpp
+  // stock master (common/common.cpp:1364-1376) inserts a -inf logit bias for
+  // every EOG token under ignore_eos (logit_bias_eog) — after logits, before
+  // sampling. Mirror the MECHANISM at the same seam: inject -inf into the
+  // request's logit_bias map for every EOG id, which the sampler already
+  // applies via apply_logit_bias (sampler.cpp, after min_tokens, before
+  // penalties). The engine's EOG set is generation_config_eos_ids_ (primary +
+  // secondary generation-config eos ids), the HF-side counterpart of llama.cpp
+  // vocab is_eog. `params` is this request's BY-VALUE copy, so the caller's
+  // SamplingParams is never perturbed. Default (knob OFF) reaches nothing and
+  // stays byte-neutral.
+  if (params.ignore_eos && llama_cpp_eog_ban_) {
+    if (!params.logit_bias.has_value()) {
+      params.logit_bias.emplace();
+    }
+    for (const int32_t id : generation_config_eos_ids_) {
+      (*params.logit_bias)[id] = -std::numeric_limits<float>::infinity();
     }
   }
 }

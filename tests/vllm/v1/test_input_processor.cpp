@@ -17,6 +17,7 @@
 //                        is merged into stop_token_ids unless ignore_eos.
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -663,4 +664,70 @@ TEST_CASE("eos fallback: an eos_token that is not one token is not guessed") {
   const EngineCoreRequest req = ProcessWith(model.config_path());
   CHECK_FALSE(req.sampling_params.eos_token_id.has_value());
   CHECK(req.sampling_params.stop_token_ids == std::vector<int32_t>{248045});
+}
+
+// ---------------------------------------------------------------------------
+// Opt-in llama.cpp EOG-ban parity for ignore_eos (VT_SAMPLING_LLAMACPP_EOG_BAN,
+// ISSUE-LOCAL-01M969Q1M1GK8RHDVKC6KFTMJY). vLLM guards the stop-check only;
+// llama.cpp stock master (common/common.cpp:1364-1376) inserts a -inf bias for
+// every EOG token under ignore_eos (logit_bias_eog). The knob must reproduce
+// llama.cpp's MECHANISM at the same seam: the -inf entries land in the
+// request's logit_bias map, which the sampler already applies after min_tokens
+// / before penalties. Default (knob OFF) is byte-neutral: vLLM semantics, the
+// EOG ids stay fully samplable.
+namespace {
+
+struct ScopedEnv {
+  explicit ScopedEnv(const char* name) : name_(name), had_(std::getenv(name) != nullptr) {}
+  ~ScopedEnv() {
+    if (had_) setenv(name_.c_str(), "0", 1);
+    else unsetenv(name_.c_str());
+  }
+  std::string name_;
+  bool had_;
+};
+
+}  // namespace
+
+TEST_CASE("ignore_eos EOG ban: knob OFF (default) injects nothing — vLLM semantics") {
+  ScopedEnv guard("VT_SAMPLING_LLAMACPP_EOG_BAN");
+  unsetenv("VT_SAMPLING_LLAMACPP_EOG_BAN");
+  // Primary eos 248044 + secondary 248045: both are the engine's EOG set.
+  EosModelDir model(NestedConfig(R"("eos_token_id": 248044,)"),
+                    R"({"eos_token_id": [248044, 248045]})",
+                    R"({"eos_token": "<|im_end|>"})");
+  SamplingParams p;
+  p.ignore_eos = true;
+  const EngineCoreRequest r = ProcessWith(model.config_path(), p);
+  CHECK_FALSE(r.sampling_params.logit_bias.has_value());
+}
+
+TEST_CASE("ignore_eos EOG ban: knob ON bans every EOG id with -inf") {
+  ScopedEnv guard("VT_SAMPLING_LLAMACPP_EOG_BAN");
+  setenv("VT_SAMPLING_LLAMACPP_EOG_BAN", "1", 1);
+  EosModelDir model(NestedConfig(R"("eos_token_id": 248044,)"),
+                    R"({"eos_token_id": [248044, 248045]})",
+                    R"({"eos_token": "<|im_end|>"})");
+
+  SUBCASE("ignore_eos set: -inf for every EOG id (llama.cpp logit_bias_eog)") {
+    SamplingParams p;
+    p.ignore_eos = true;
+    const EngineCoreRequest r = ProcessWith(model.config_path(), p);
+    REQUIRE(r.sampling_params.logit_bias.has_value());
+    const auto& bias = *r.sampling_params.logit_bias;
+    REQUIRE(bias.count(248044) == 1);
+    REQUIRE(bias.count(248045) == 1);
+    const float b44 = bias.at(248044);
+    const float b45 = bias.at(248045);
+    CHECK(std::isinf(b44));
+    CHECK(std::isinf(b45));
+    CHECK(b44 < 0.0f);
+    CHECK(b45 < 0.0f);
+  }
+
+  SUBCASE("ignore_eos unset: EOG stays samplable even under the knob") {
+    SamplingParams p;
+    const EngineCoreRequest r = ProcessWith(model.config_path(), p);
+    CHECK_FALSE(r.sampling_params.logit_bias.has_value());
+  }
 }
