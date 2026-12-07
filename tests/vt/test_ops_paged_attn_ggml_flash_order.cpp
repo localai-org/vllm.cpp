@@ -298,13 +298,6 @@ float RefDotF16GgmlNeon(const uint16_t* x, const float* y, int64_t n) {
   }
   return static_cast<float>(sumf);
 }
-#else
-float RefDotF16GgmlNeon(const uint16_t* x, const float* y, int64_t n) {
-  double sumf = 0.0;
-  for (int64_t i = 0; i < n; ++i)
-    sumf += static_cast<double>(vt::F16ToF32(x[i]) * y[i]);
-  return static_cast<float>(sumf);
-}
 #endif
 
 void GgmlFlashOrderRef(const Fixture& fx, std::vector<float>& out, float scale,

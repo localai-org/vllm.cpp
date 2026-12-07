@@ -267,6 +267,33 @@ class PathClassification(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(checker.classify_path(path), "evidence")
 
+    def test_tsv_and_sha256_streams_are_evidence(self) -> None:
+        """The kolibri11-u3 flash-order campaign archived its write-time tap
+        scan as a `.tsv` table and its artifact receipts as `.sha256` digests
+        inside the per-run directory
+        `docs/bench-evidence/kolibri11-u3-oracle-20261125/`. A `.tsv` is a
+        tab-separated scan table exactly as a `.csv` export is, and a
+        `.sha256` receipt is a checksum stream exactly as a `.log` is, so both
+        take the BENCH_EVIDENCE_RUN class. RED before `tsv|sha256` join the
+        extension list: classify_path fails closed on the live CI path -- run
+        47730860856 job 146339660223 rejected
+        flash-order-scan-20261130.tsv as unclassified."""
+        for path in (
+            "docs/bench-evidence/kolibri11-u3-oracle-20261125/flash-order-scan-20261130.tsv",
+            "docs/bench-evidence/kolibri11-u3-oracle-20261125/weights.tar.sha256",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(checker.classify_path(path), "evidence")
+
+    def test_an_unknown_extension_in_a_per_run_evidence_dir_fails_closed(self) -> None:
+        """The fail-closed default stays: `tsv|sha256` name recorded surfaces,
+        they are not a general licence for a per-run directory. An extension
+        no one recorded still raises."""
+        with self.assertRaises(ValueError):
+            checker.classify_path(
+                "docs/bench-evidence/kolibri11-u3-oracle-20261125/scan.parquet"
+            )
+
     def test_a_cpp_recipe_in_a_per_run_evidence_dir_is_evidence(self) -> None:
         """The olala A/B leg's fork timing harness is a `.cpp` recipe inside a
         per-run directory, the same class as the TT `repro_*.cpp` instruments
