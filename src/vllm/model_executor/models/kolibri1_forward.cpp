@@ -896,12 +896,23 @@ void Kolibri11HeadRmsNormGgmlF32(Tensor& q, const Tensor& gamma, float eps) {
 }
 
 namespace {
-// Round a f32 K/V tensor to NVFP4-representable values in place on CPU.
-// Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
-// Mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4.
-void RoundKvNvfp4F32(const Tensor& t, int64_t n) {
-  auto* p = t.Ptr<float>();
-  vllm::kolibri11::RoundNvfp4(p, p, n);
+// Round a K/V tensor to NVFP4-representable values in place on CPU. The 1.1
+// f32 arm mirrors the llama.cpp PR #32891 f32 graph feeding round_nvfp4; the
+// 1.0 arm's K/V is bf16, so it widens to f32, rounds, and narrows back (every
+// rounded value is E2M1 * an E4M3 scale, exact in bf16).
+void RoundKvNvfp4(const Tensor& t, int64_t n) {
+  if (t.dtype == DType::kF32) {
+    auto* p = t.Ptr<float>();
+    vllm::kolibri11::RoundNvfp4(p, p, n);
+    return;
+  }
+  VT_CHECK(t.dtype == DType::kBF16,
+           "kolibri1: KV rounding needs an f32 or bf16 tensor");
+  auto* p = t.Ptr<uint16_t>();
+  std::vector<float> f(static_cast<size_t>(n));
+  for (int64_t i = 0; i < n; ++i) f[static_cast<size_t>(i)] = vt::BF16ToF32(p[i]);
+  vllm::kolibri11::RoundNvfp4(f.data(), f.data(), n);
+  for (int64_t i = 0; i < n; ++i) p[i] = vt::F32ToBF16(f[static_cast<size_t>(i)]);
 }
 
 // Kolibri-1.1 U3: build the kept-token mask for one indexed layer from the
@@ -1255,8 +1266,8 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
         if (layer == 4) U3Dump("pre_Kcur_nvfp4-4", layer, k3, t * hkv * dh);
         // The cache holds NVFP4-rounded K/V on sparse layers (oracle
         // build_attn_sparse: round before cpy_k/cpy_v).
-        RoundKvNvfp4F32(k3, t * hkv * dh);
-        RoundKvNvfp4F32(v3, t * hkv * dh);
+        RoundKvNvfp4(k3, t * hkv * dh);
+        RoundKvNvfp4(v3, t * hkv * dh);
         char pk_tag[64];
         U3Tag(pk_tag, sizeof(pk_tag), "post_Kcur_nvfp4", layer);
         U3Dump(pk_tag, layer, k3, t * hkv * dh);
@@ -1272,12 +1283,19 @@ DBuf AttentionBlock(Dev d, const Kolibri1AttnWeights& w, const Kolibri1Params& p
                "kolibri1: unsupported KV-cache dtype for the write path");
       DBuf k3c(d, cache_dt, {t, hkv, dh});
       DBuf v3c(d, cache_dt, {t, hkv, dh});
+      // vt::CastBf16 narrows an f32 source only; the 1.0 arm's qk-norm
+      // already yields bf16, so widen explicitly before the narrowing cast.
+      DBuf k3f(d, DType::kF32, {t, hkv, dh});
+      DBuf v3f(d, DType::kF32, {t, hkv, dh});
+      Tensor k3s = k3, v3s = v3;
+      if (k3.dtype != DType::kF32) { vt::CastF32(d.q, k3f.t(), k3); k3s = k3f.t(); }
+      if (v3.dtype != DType::kF32) { vt::CastF32(d.q, v3f.t(), v3); v3s = v3f.t(); }
       if (cache_dt == DType::kF16) {
-        vt::CastF16(d.q, k3c.t(), k3);
-        vt::CastF16(d.q, v3c.t(), v3);
+        vt::CastF16(d.q, k3c.t(), k3s);
+        vt::CastF16(d.q, v3c.t(), v3s);
       } else {
-        vt::CastBf16(d.q, k3c.t(), k3);
-        vt::CastBf16(d.q, v3c.t(), v3);
+        vt::CastBf16(d.q, k3c.t(), k3s);
+        vt::CastBf16(d.q, v3c.t(), v3s);
       }
       dense_attn::WriteKvCache(d.q, kv, k3c.t(), v3c.t(), k_cache, v_cache,
                                si.slot_mapping.t());
