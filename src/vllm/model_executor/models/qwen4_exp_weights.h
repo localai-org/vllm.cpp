@@ -276,6 +276,16 @@ struct Qwen4ExpWeights {
   // SAME names, so the two can never disagree.
   int64_t enumerated_tensors = 0;
   int64_t accounted_tensors = 0;
+
+  // THE MTP TAIL THIS LOAD DELIBERATELY DID NOT BUILD, counted rather than
+  // assumed. `num_hidden_layers` is `block_count - nextn_predict_layers`, so
+  // the MTP block(s) at `blk.<num_hidden_layers>..` are outside the served
+  // stack. The MTP head is not implemented in this tree (vLLM builds it as a
+  // separate draft model), so their tensors are dropped -- but COUNTED, so a
+  // test can tell "the MTP block was seen and declined" from "the file never
+  // had one". It counts TENSORS, not blocks, so that
+  // `enumerated_tensors + mtp_block_tensors_dropped` is the file's whole table.
+  int64_t mtp_block_tensors_dropped = 0;
 };
 
 // Every GGUF tensor name this architecture expects at `params`, in a stable

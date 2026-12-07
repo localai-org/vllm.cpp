@@ -228,8 +228,15 @@ qwen4_exp::NGramTableLayout Qwen4ExpPleLayout(const Qwen4ExpParams& p,
     VT_CHECK(divisor > 0,
              "qwen4_exp ple layout: make_ngram_vocab_size_divisible_by must be "
              "positive to pad a stated vocabulary");
-    layout.padded_vocab_size =
-        ((layout.total_vocab_size + divisor - 1) / divisor) * divisor;
+    if (p.ple.padded_vocab_size_stated > 0) {
+      // The container states the table's own height, and it is the authority:
+      // the GGUF carries no divisor, so re-deriving from HF's default lands
+      // short. Validated against the head total by ParseQwen4ExpParams.
+      layout.padded_vocab_size = p.ple.padded_vocab_size_stated;
+    } else {
+      layout.padded_vocab_size =
+          ((layout.total_vocab_size + divisor - 1) / divisor) * divisor;
+    }
     // THE CONTAINER'S OWN OFFSETS, where it states them. `ParseQwen4ExpParams`
     // has already checked them against the stated sizes; this asserts the
     // array that actually reaches the gather is that one, so the two reads

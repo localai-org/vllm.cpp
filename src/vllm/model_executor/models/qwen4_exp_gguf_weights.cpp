@@ -79,6 +79,15 @@ std::vector<int64_t> OptIntArray(const GgufFile& g, const std::string& key) {
   return out;
 }
 
+// The tensor's info, or null when the file omits it. `GgufFile::Get` throws on
+// a miss, and a config builder must stay usable on a metadata-only file.
+const GgufTensorInfo* FindTensor(const GgufFile& g, const std::string& name) {
+  for (const GgufTensorInfo& t : g.Tensors()) {
+    if (t.name == name) return &t;
+  }
+  return nullptr;
+}
+
 }  // namespace
 
 bool IsQwen4ExpGguf(const GgufFile& gguf) {
@@ -102,7 +111,17 @@ HfConfig Qwen4ExpHfConfigFromGguf(const GgufFile& gguf) {
   c.architectures = {"Qwen4ExpForConditionalGeneration"};
 
   c.hidden_size = ReqInt(gguf, p + "embedding_length");
-  c.num_hidden_layers = ReqInt(gguf, p + "block_count");
+  // `block_count` counts EVERY block in the file, the MTP head included. HF's
+  // `num_hidden_layers` counts the served stack, and vLLM places the MTP layers
+  // AFTER it (`mtp_start_layer_idx = config.num_hidden_layers`,
+  // vllm/models/qwen4_exp/nvidia/mtp.py:171). So the served count is the file's
+  // block count minus the MTP tail, and `nextn_predict_layers` is the tail
+  // length. Keeping the file count here made the MTP block an ordinary layer.
+  const int64_t block_count = ReqInt(gguf, p + "block_count");
+  const int64_t nextn_layers = OptInt(gguf, p + "nextn_predict_layers", 0);
+  VT_CHECK(nextn_layers >= 0 && nextn_layers < block_count,
+           "qwen4_exp gguf: nextn_predict_layers must be in [0, block_count)");
+  c.num_hidden_layers = block_count - nextn_layers;
   c.num_attention_heads = ReqInt(gguf, p + "attention.head_count");
   c.num_key_value_heads =
       OptInt(gguf, p + "attention.head_count_kv", c.num_attention_heads);
@@ -153,25 +172,56 @@ HfConfig Qwen4ExpHfConfigFromGguf(const GgufFile& gguf) {
   // 3 x linear_attention -> 1 x qwen_sparse_attention pattern, and the file
   // corroborates it twice over: `attention.compress_ratios` is non-zero on
   // exactly those layers, and `blk.N.indexer.*` exists on exactly those layers.
+  //
+  // THE FILE'S OWN `attention.recurrent_layers` IS THE AUTHORITY WHEN PRESENT,
+  // and the interval is only the fallback. The interval is a property of the
+  // SERVED stack; the MTP tail is a separate layer whose kind is not implied by
+  // it (on the APEX artifact layer 40 is full-attention with compress ratio 4
+  // while `(40 + 1) % 4 != 0`). `recurrent_layers` is a per-BLOCK bool array
+  // (`true` = linear/recurrent) of `block_count` entries, in the same vocabulary
+  // as HF's `layer_types`; vLLM resolves the served kinds from `layer_types` and
+  // treats the MTP layers after them as their own stack.
   const int64_t interval = ReqInt(gguf, p + "full_attention_interval");
   VT_CHECK(interval > 0, "qwen4_exp gguf: full_attention_interval must be > 0");
+  const std::vector<int64_t> recurrent =
+      OptIntArray(gguf, p + "attention.recurrent_layers");
+  if (!recurrent.empty()) {
+    VT_CHECK(static_cast<int64_t>(recurrent.size()) == block_count,
+             "qwen4_exp gguf: attention.recurrent_layers length must equal "
+             "block_count");
+  }
   c.layer_types.reserve(static_cast<size_t>(c.num_hidden_layers));
   for (int64_t il = 0; il < c.num_hidden_layers; ++il) {
-    const bool full = ((il + 1) % interval) == 0;
+    const bool full = recurrent.empty()
+                          ? ((il + 1) % interval) == 0
+                          : recurrent[static_cast<size_t>(il)] == 0;
     c.layer_types.emplace_back(full ? "full_attention" : "linear_attention");
   }
   const std::vector<int64_t> ratios =
       OptIntArray(gguf, p + "attention.compress_ratios");
   if (!ratios.empty()) {
-    VT_CHECK(static_cast<int64_t>(ratios.size()) == c.num_hidden_layers,
+    // The ratio table is PER BLOCK, MTP included (41 entries on the APEX
+    // artifact for 40 served layers), so its length is checked against the
+    // file's block count rather than the served layer count.
+    VT_CHECK(static_cast<int64_t>(ratios.size()) == block_count,
              "qwen4_exp gguf: attention.compress_ratios length must equal "
              "block_count");
-    for (int64_t il = 0; il < c.num_hidden_layers; ++il) {
-      const bool full = c.layer_types[static_cast<size_t>(il)] ==
-                        "full_attention";
+    for (int64_t il = 0; il < block_count; ++il) {
+      bool full;
+      if (!recurrent.empty()) {
+        full = recurrent[static_cast<size_t>(il)] == 0;
+      } else {
+        // Without `recurrent_layers` the interval rule covers only the served
+        // stack; an MTP layer's kind would be a guess.
+        VT_CHECK(il < c.num_hidden_layers,
+                 "qwen4_exp gguf: attention.compress_ratios covers the MTP "
+                 "block but attention.recurrent_layers is absent, so the MTP "
+                 "layer's kind cannot be read");
+        full = ((il + 1) % interval) == 0;
+      }
       VT_CHECK((ratios[static_cast<size_t>(il)] != 0) == full,
                "qwen4_exp gguf: attention.compress_ratios disagrees with the "
-               "full_attention_interval schedule");
+               "layer-kind schedule");
     }
   }
 
@@ -232,6 +282,11 @@ HfConfig Qwen4ExpHfConfigFromGguf(const GgufFile& gguf) {
   // and W1's gate parses a config.json and never builds one from a file.
   text["indexer_kv_heads"] = 1;
   text["full_attention_interval"] = interval;
+  // The MTP tail length, under HF's own key. `ParseQwen4ExpParams` reads it as
+  // `mtp_num_hidden_layers`, and vLLM's MTP module defaults it to 1
+  // (`getattr(config, "mtp_num_hidden_layers", 1)`), so an unmapped GGUF value
+  // is not "no MTP" but "one MTP layer by default" -- wrong in both directions.
+  text["mtp_num_hidden_layers"] = nextn_layers;
   text["ngram_size"] = ReqInt(gguf, p + "ple.ngram_size");
   text["heads_per_ngram"] = ReqInt(gguf, p + "ple.heads_per_ngram");
   text["ple_conv_kernel_size"] = ReqInt(gguf, p + "ple.conv_kernel");
@@ -275,6 +330,16 @@ HfConfig Qwen4ExpHfConfigFromGguf(const GgufFile& gguf) {
   text["ple_head_offsets"] = OptIntArray(gguf, p + "ple.head_offsets");
   text["ple_head_vocab_sizes"] = OptIntArray(gguf, p + "ple.head_vocab_sizes");
   text["ple_layer_multipliers"] = OptIntArray(gguf, p + "ple.layer_multipliers");
+  // The n-gram table's OWN row count. `padded_vocab_size` is
+  // `round_up(sum(head_vocab_sizes), make_ngram_vocab_size_divisible_by)`, and
+  // this converter writes the head arrays but NOT the divisor, so a reader
+  // falls back to HF's 128 and lands short when the checkpoint used another
+  // value. The stored tensor is what exists, so its leading dimension is the
+  // authority; the padding rows past the head offsets are unaddressable.
+  if (const GgufTensorInfo* table =
+          FindTensor(gguf, "per_layer_token_embd.weight")) {
+    text["ple_padded_vocab_size"] = table->shape[0];
+  }
   // `ple.layers` is recorded under its GGUF name AND mapped onto HF's
   // `ple_layer_ids`. W6a left the mapping open on the ground that "nothing in
   // either file says which end the offset is on"; W5 (#2031, issue #2064) read

@@ -127,10 +127,26 @@ struct Qwen4ExpPleParams {
   // inside layer 1's PLE block.
   bool ngram_vocab_size_base_stated = false;
 
-  // The n-gram table's row count: `sum(head_vocab_sizes)` rounded UP to
+  // The n-gram table's row count as the SOURCE states it, when it states one
+  // directly (a GGUF's `per_layer_token_embd.weight` leading dimension). Zero
+  // means "not stated", exactly as for `head_vocab_sizes`.
+  //
+  // WHY IT IS NEEDED BESIDE THE SIZES. `padded_vocab_size` is
+  // `round_up(sum(head_vocab_sizes), make_ngram_vocab_size_divisible_by)`, and
+  // the APEX container does not carry that divisor: the GGUF converter writes
+  // the resolved head arrays and no divisor, so a reader falls back to HF's
+  // 128 and computes 160003200 for a table that is 160003584 rows. The padding
+  // rows are unaddressable, but the tensor is what exists, and a strict shape
+  // check against a re-derived number refuses a valid file. The tensor's own
+  // row count is the authority when the divisor is absent.
+  int64_t padded_vocab_size_stated = 0;
+
+  // The n-gram table's row count: the source's stated padded size when it has
+  // one, else `sum(head_vocab_sizes)` rounded UP to
   // `make_ngram_vocab_size_divisible_by`. Zero when the source stated no sizes,
   // which is the caller's signal to derive the chain instead.
   int64_t stated_padded_vocab_size() const {
+    if (padded_vocab_size_stated > 0) return padded_vocab_size_stated;
     if (head_vocab_sizes.empty() || make_ngram_vocab_size_divisible_by <= 0) {
       return 0;
     }

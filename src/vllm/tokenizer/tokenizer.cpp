@@ -981,6 +981,15 @@ Tokenizer Tokenizer::FromGguf(const GgufFile& f) {
   const std::string& pre = KvString(f, "tokenizer.ggml.pre");
   if (pre == "qwen35") {
     tok.pattern_ = SplitPattern::kQwen2;
+  } else if (pre == "qwen4") {
+    // The Qwen4 family, including the APEX container. llama.cpp's `qwen4` arm
+    // selects LLAMA_VOCAB_PRE_TYPE_QWEN35 -- the same \p{M}-aware regex as
+    // "qwen35" above -- and sets `ignore_merges = true`
+    // (src/llama-vocab.cpp:2586-2589 @ the qwen4exp PR head). Both halves are
+    // mirrored here; the whole-pretoken vocab hit is what ignore_merges means
+    // (`EncodePlain`).
+    tok.pattern_ = SplitPattern::kQwen2;
+    tok.ignore_merges_ = true;
   } else if (pre == "qwen2") {
     tok.pattern_ = SplitPattern::kQwen2Classic;
   } else if (pre == "kolibri1") {
@@ -1094,8 +1103,9 @@ Tokenizer Tokenizer::FromGguf(const GgufFile& f) {
     // (:2157-2159) sets `ignore_merges = true` and `add_bos = true` beside its
     // pre-type; the `glm4` arm sets NEITHER. Aliasing the two pre names onto one
     // SplitPattern must therefore carry the split rule and none of those flags,
-    // and it does: `ignore_merges_` stays false on every GGUF path (see the note
-    // below), and no GGUF path prepends a BOS -- `template_bos_` is left -1 by
+    // and it does: `ignore_merges_` stays false on every GGUF path except
+    // "qwen4", which mirrors llama.cpp's own `ignore_merges = true` arm (see
+    // above; the note below), and no GGUF path prepends a BOS -- `template_bos_` is left -1 by
     // this function, which is what mirrors llama.cpp's `add_bos = false`
     // default (:1815) surviving for this arm, and `add_bos` is what :3382-3384
     // actually tests before pushing `special_bos_id`.
