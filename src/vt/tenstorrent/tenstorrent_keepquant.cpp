@@ -2458,7 +2458,7 @@ std::optional<ttnn::Tensor> DecodeKeepQuantWordsFusedQK(
              "tenstorrent keep-quant fused decode: shape not warmed before "
              "trace capture — run the shape eagerly once first (tt-metal "
              "refuses new binaries mid-capture, mesh_workload.cpp:153)");
-    tt::tt_metal::Program program = tt::tt_metal::CreateProgram();
+    tt::tt_metal::Program program = tt::tt_metal::CreateProgram(device);
     {
       tt::tt_metal::CircularBufferConfig cfg(
           cb_w_page, {{tt::CBIndex::c_0, tt::DataFormat::Float32}});
@@ -2822,7 +2822,7 @@ void MatmulBTQuantInt8DotKernel(Queue& q, Tensor& out, const Tensor& a,
              "tenstorrent kMatmulBTQuant int8-dot: shape not warmed before "
              "trace capture — run the shape eagerly once first (tt-metal "
              "refuses new binaries mid-capture, mesh_workload.cpp:153)");
-    tt::tt_metal::Program program = tt::tt_metal::CreateProgram();
+    tt::tt_metal::Program program = tt::tt_metal::CreateProgram(device);
 
     const auto align16 = [](uint32_t x) { return (x + 15u) & ~15u; };
     // Widened f32 row (K*4 B) plus, for the bf16 arm, the raw u16 tail (K*2 B)

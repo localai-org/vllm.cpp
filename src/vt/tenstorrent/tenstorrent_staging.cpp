@@ -119,7 +119,7 @@ TtStagingReport StageResidentOperands(Queue& q,
   report.chips = static_cast<int64_t>(device.num_devices());
   if (report.chips > 0) {
     report.first_chip_id =
-        static_cast<int64_t>(device.get_devices().front()->id());
+        static_cast<int64_t>(device.get_device_ids().front());
   }
   report.dram_total_bytes = DeviceDramTotalBytes();
   const bool progress = std::getenv("VT_KOLIBRI1_TT_B2I_PROGRESS") != nullptr;
