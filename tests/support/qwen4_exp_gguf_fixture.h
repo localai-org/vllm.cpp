@@ -231,6 +231,14 @@ inline std::string Q8_0Bytes(int64_t rows, int64_t cols) {
   return s;
 }
 
+// The dequantized value `Q8_0Bytes` stores at [row, col]: scale 0.5 times the
+// stored int8. A test uses this to say WHICH ROWS of a fused tensor it got
+// without decoding the blocks itself.
+inline float Q8_0Value(int64_t cols, int64_t row, int64_t col) {
+  const int64_t b = row * (cols / 32) + col / 32;
+  return 0.5F * static_cast<float>((b + col % 32) % 100 - 50);
+}
+
 // ── the synthetic file ───────────────────────────────────────────────────────
 
 // `drop` names a tensor to OMIT and `bad_shape` one to write at a wrong shape,
@@ -294,6 +302,31 @@ struct FixtureOpts {
   // `tests/vllm/models/test_qwen4_exp_hc_device.cpp`'s Q8_0 case, which picks
   // its own block-aligned shapes.
   bool hc_mix_q8_0 = false;
+
+  // Store the Gated DeltaNet projections in the converter's FUSED layout:
+  // `attn_qkv_gate.weight` = [qkv; gate] and `ssm_beta_alpha.weight` =
+  // [beta; alpha], as the APEX container does, instead of the four split
+  // tensors. Both are written Q8_0 so the row slice runs through the
+  // keep-quant arm (`OwnGgufQuantBlocks`' row offset) and not only through the
+  // expand-then-slice arm. DEFAULT OFF: existing callers' file bytes are
+  // unchanged.
+  bool fused_gdn = false;
+
+  // Append N MTP blocks after the served stack, as `nextn_predict_layers`
+  // declares. `block_count` becomes `kLayers + mtp_layers`, the MTP layers are
+  // full-attention with a non-zero compress ratio (the APEX layer-40 case), and
+  // `attention.recurrent_layers` is written because only it can say so. The
+  // tensors written for each MTP block are the six `nextn.*` names.
+  int64_t mtp_layers = 0;
+
+  // Store each hyper-connection `down` and `inject` as the converter's fused
+  // `*_down_inject` tensor (down rows first, then the inject rows), Q8_0.
+  bool fused_hc = false;
+
+  // Extra padding rows appended to the n-gram table, as the APEX container has
+  // (its padding divisor is not in the file). The config builder states the
+  // tensor's own height, so the layout must follow it.
+  int64_t extra_table_rows = 0;
 };
 
 inline void Add(GgufModelBuilder& b, const FixtureOpts& o, const std::string& name,
@@ -314,8 +347,16 @@ inline std::string BuildFixture(const FixtureOpts& o = {}) {
   GgufModelBuilder b;
   b.AddKv(StrKv("general.architecture", "qwen4exp"));
   b.AddKv(U32Kv("qwen4exp.embedding_length", kH));
-  const int64_t layers_kv = o.mixed_compress_ratios ? kLayers * 2 : kLayers;
-  b.AddKv(U32Kv("qwen4exp.block_count", layers_kv));
+  const int64_t base_layers = o.mixed_compress_ratios ? kLayers * 2 : kLayers;
+  const int64_t block_count = base_layers + o.mtp_layers;
+  b.AddKv(U32Kv("qwen4exp.block_count", block_count));
+  if (o.mtp_layers > 0) {
+    b.AddKv(U32Kv("qwen4exp.nextn_predict_layers", o.mtp_layers));
+    std::vector<int32_t> recurrent;
+    for (int64_t i = 0; i < block_count; ++i)
+      recurrent.push_back(i < base_layers && IsLinear(i) ? 1 : 0);
+    b.AddKv(I32ArrayKv("qwen4exp.attention.recurrent_layers", recurrent));
+  }
   b.AddKv(U32Kv("qwen4exp.attention.head_count", kQHeads));
   b.AddKv(U32Kv("qwen4exp.attention.head_count_kv", kKvHeads));
   b.AddKv(U32Kv("qwen4exp.attention.key_length", kHeadDim));
@@ -370,13 +411,16 @@ inline std::string BuildFixture(const FixtureOpts& o = {}) {
                      {0, static_cast<int32_t>(kNgramHead0Vocab)}));
   b.AddKv(I32ArrayKv("qwen4exp.ple.layers", {static_cast<int32_t>(kPleLayer)}));
   std::vector<int32_t> ratios;
-  for (int64_t i = 0; i < layers_kv; ++i)
-    ratios.push_back(IsLinear(i) ? 0 : static_cast<int32_t>(kCompressRatio));
+  for (int64_t i = 0; i < block_count; ++i) {
+    const bool linear = i < base_layers && IsLinear(i);
+    ratios.push_back(linear ? 0 : static_cast<int32_t>(kCompressRatio));
+  }
   if (o.mixed_compress_ratios) {
     // The LAST sparse layer compresses at a different ratio from the first, so
     // the array still agrees with the schedule and no longer agrees with
     // itself.
-    ratios.back() = static_cast<int32_t>(kCompressRatio) * 2;
+    ratios[static_cast<size_t>(base_layers - 1)] =
+        static_cast<int32_t>(kCompressRatio) * 2;
   }
   b.AddKv(I32ArrayKv("qwen4exp.attention.compress_ratios", ratios));
 
@@ -384,8 +428,9 @@ inline std::string BuildFixture(const FixtureOpts& o = {}) {
   // REVERSE of the torch [out, in] order the reader hands back.
   Add(b, o, "token_embd.weight", {kH, kVocab}, 0, RampF32(kH * kVocab, 1.0F));
   Add(b, o, "output.weight", {kH, kVocab}, 0, RampF32(kH * kVocab, 2.0F));
-  Add(b, o, "per_layer_token_embd.weight", {kPleRow, kNgramRows}, 8,
-      Q8_0Bytes(kNgramRows, kPleRow));
+  Add(b, o, "per_layer_token_embd.weight",
+      {kPleRow, static_cast<uint64_t>(kNgramRows + o.extra_table_rows)}, 8,
+      Q8_0Bytes(kNgramRows + o.extra_table_rows, kPleRow));
   Add(b, o, "output_hc_norm.weight", {kStream}, 0,
       NormF32(kStream, kMixerNormTag));
   Add(b, o, "output_hc_down.weight", {kStream, kHcLowrank},
@@ -401,16 +446,25 @@ inline std::string BuildFixture(const FixtureOpts& o = {}) {
       const std::string p = std::string("hc_") + side + "_";
       Add(b, o, Blk(l, (p + "norm.weight").c_str()), {kStream}, 0,
           NormF32(kStream, HcNormTag(l, side)));
-      Add(b, o, Blk(l, (p + "down.weight").c_str()), {kStream, kHcLowrank},
-          o.hc_mix_q8_0 ? 8U : 0U,
-          o.hc_mix_q8_0 ? Q8_0Bytes(kHcLowrank, kStream)
-                        : RampF32(kStream * kHcLowrank, base));
+      if (o.fused_hc) {
+        // [down; inject] along the output dimension, Q8_0.
+        Add(b, o, Blk(l, (p + "down_inject.weight").c_str()),
+            {kStream, kHcLowrank + kHcCount}, 8,
+            Q8_0Bytes(kHcLowrank + kHcCount, kStream));
+      } else {
+        Add(b, o, Blk(l, (p + "down.weight").c_str()), {kStream, kHcLowrank},
+            o.hc_mix_q8_0 ? 8U : 0U,
+            o.hc_mix_q8_0 ? Q8_0Bytes(kHcLowrank, kStream)
+                          : RampF32(kStream * kHcLowrank, base));
+      }
       Add(b, o, Blk(l, (p + "up.weight").c_str()), {kHcLowrank, kStream}, 0,
           RampF32(kStream * kHcLowrank, base));
-      Add(b, o, Blk(l, (p + "inject.weight").c_str()), {kStream, kHcCount},
-          o.hc_mix_q8_0 ? 8U : 0U,
-          o.hc_mix_q8_0 ? Q8_0Bytes(kHcCount, kStream)
-                        : RampF32(kStream * kHcCount, base));
+      if (!o.fused_hc) {
+        Add(b, o, Blk(l, (p + "inject.weight").c_str()), {kStream, kHcCount},
+            o.hc_mix_q8_0 ? 8U : 0U,
+            o.hc_mix_q8_0 ? Q8_0Bytes(kHcCount, kStream)
+                          : RampF32(kStream * kHcCount, base));
+      }
     }
     Add(b, o, Blk(l, "ffn_gate_inp.weight"), {kH, kExperts}, 0,
         RampF32(kH * kExperts, base));
@@ -429,14 +483,23 @@ inline std::string BuildFixture(const FixtureOpts& o = {}) {
         RampF32(kH * kSharedI, base));
 
     if (IsLinear(l)) {
-      Add(b, o, Blk(l, "attn_qkv.weight"), {kH, kConvDim}, 0,
-          RampF32(kH * kConvDim, base));
-      Add(b, o, Blk(l, "attn_gate.weight"), {kH, kValueDim}, 0,
-          RampF32(kH * kValueDim, base));
-      Add(b, o, Blk(l, "ssm_alpha.weight"), {kH, kNumVHeads}, 0,
-          RampF32(kH * kNumVHeads, base));
-      Add(b, o, Blk(l, "ssm_beta.weight"), {kH, kNumVHeads}, 0,
-          RampF32(kH * kNumVHeads, base));
+      if (o.fused_gdn) {
+        // The converter's fused layout, Q8_0 so the split exercises the
+        // keep-quant row offset. Rows are [qkv; gate] and [beta; alpha].
+        Add(b, o, Blk(l, "attn_qkv_gate.weight"), {kH, kConvDim + kValueDim}, 8,
+            Q8_0Bytes(kConvDim + kValueDim, kH));
+        Add(b, o, Blk(l, "ssm_beta_alpha.weight"), {kH, 2 * kNumVHeads}, 8,
+            Q8_0Bytes(2 * kNumVHeads, kH));
+      } else {
+        Add(b, o, Blk(l, "attn_qkv.weight"), {kH, kConvDim}, 0,
+            RampF32(kH * kConvDim, base));
+        Add(b, o, Blk(l, "attn_gate.weight"), {kH, kValueDim}, 0,
+            RampF32(kH * kValueDim, base));
+        Add(b, o, Blk(l, "ssm_alpha.weight"), {kH, kNumVHeads}, 0,
+            RampF32(kH * kNumVHeads, base));
+        Add(b, o, Blk(l, "ssm_beta.weight"), {kH, kNumVHeads}, 0,
+            RampF32(kH * kNumVHeads, base));
+      }
       Add(b, o, Blk(l, "ssm_conv1d.weight"), {kConvKernel, kConvDim}, 0,
           RampF32(kConvDim * kConvKernel, base));
       Add(b, o, Blk(l, "ssm_norm.weight"), {kLinHeadDim}, 0,
@@ -492,6 +555,22 @@ inline std::string BuildFixture(const FixtureOpts& o = {}) {
       Add(b, o, Blk(l, "ple_conv1d.weight"), {kConvKernel, kStream}, 0,
           RampF32(kStream * kConvKernel, base));
     }
+  }
+  // The MTP tail: the six `nextn.*` tensors the APEX block carries. Never
+  // loaded (the MTP head is not implemented), only counted.
+  for (int64_t m = 0; m < o.mtp_layers; ++m) {
+    const int64_t l = kLayers + m;
+    Add(b, o, Blk(l, "nextn.eh_proj.weight"), {kH, kStream}, 0,
+        RampF32(kH * kStream, 900.0F));
+    Add(b, o, Blk(l, "nextn.enorm.weight"), {kH}, 0, RampF32(kH, 900.0F));
+    Add(b, o, Blk(l, "nextn.hc_head_down.weight"), {kHcLowrank, kStream}, 0,
+        RampF32(kHcLowrank * kStream, 900.0F));
+    Add(b, o, Blk(l, "nextn.hc_head_norm.weight"), {kStream}, 0,
+        RampF32(kStream, 900.0F));
+    Add(b, o, Blk(l, "nextn.hc_head_up.weight"), {kStream, kHcLowrank}, 0,
+        RampF32(kStream * kHcLowrank, 900.0F));
+    Add(b, o, Blk(l, "nextn.hnorm.weight"), {kStream}, 0,
+        RampF32(kStream, 900.0F));
   }
   return b.Build();
 }

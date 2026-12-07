@@ -55,6 +55,7 @@
 #include "vllm/model_executor/models/qwen4_exp.h"
 #include "vllm/model_executor/models/qwen4_exp_gguf_weights.h"
 #include "vllm/model_executor/models/qwen4_exp_ple.h"
+#include "vllm/model_executor/models/qwen4_exp_ple_block.h"
 #include "vllm/transformers_utils/hf_config.h"
 #include "vt/op_provider.h"  // vt::OpRegistered — the gather capability is a registry fact
 #include "vt/ops.h"
@@ -1207,4 +1208,168 @@ TEST_CASE("qwen4_exp GGUF: FromModelDir carries the RESOLVED device to the load"
   } else {
     CHECK(cuda_gather_refusal);
   }
+}
+
+// --- (5) the MTP tail and the converter's fused projections ------------------
+
+TEST_CASE(
+    "qwen4_exp GGUF: the MTP block is read by its declared kind, not the "
+    "interval") {
+  // The APEX container's shape in miniature: `block_count` counts the MTP
+  // block, `nextn_predict_layers` says how long the tail is, and the tail is
+  // FULL attention at a block where `(il + 1) % full_attention_interval != 0`.
+  // The interval rule alone refuses it on `attention.compress_ratios`, which
+  // is the verbatim refusal this case reproduces.
+  FixtureOpts o;
+  o.mtp_layers = 1;
+  TempFile f(BuildFixture(o));
+  const vllm::GgufFile g = vllm::GgufFile::Open(f.path());
+
+  const vllm::HfConfig cfg = vllm::Qwen4ExpHfConfigFromGguf(g);
+  // The MTP block is NOT an ordinary layer.
+  CHECK(cfg.num_hidden_layers == kLayers);
+  REQUIRE(cfg.layer_types.size() == static_cast<size_t>(kLayers));
+  for (int64_t l = 0; l < kLayers; ++l) {
+    CAPTURE(l);
+    CHECK((cfg.layer_types[static_cast<size_t>(l)] == "full_attention") ==
+          !IsLinear(l));
+  }
+  const vllm::Qwen4ExpParams p = vllm::ParseQwen4ExpParams(cfg);
+  CHECK(p.num_hidden_layers == kLayers);
+  CHECK(p.mtp_num_hidden_layers == 1);
+  REQUIRE(p.layer_types.size() == static_cast<size_t>(kLayers));
+  CHECK(p.layer_types.back() == vllm::Qwen4ExpLayerKind::kQwenSparseAttention);
+}
+
+TEST_CASE(
+    "qwen4_exp GGUF: the MTP block is counted from the file and not built") {
+  FixtureOpts o;
+  o.mtp_layers = 1;
+  TempFile f(BuildFixture(o));
+  const vllm::GgufFile g = vllm::GgufFile::Open(f.path());
+  const vllm::HfConfig cfg = vllm::Qwen4ExpHfConfigFromGguf(g);
+  const vllm::Qwen4ExpWeights w =
+      vllm::LoadQwen4ExpFromGguf(g, cfg, vt::DeviceType::kCPU);
+
+  REQUIRE(w.layers.size() == static_cast<size_t>(kLayers));
+  // Counted from the FILE, not trusted from the subtraction: the fixture writes
+  // six `nextn.*` tensors on the MTP block, and a loader that merely looped
+  // `kLayers` times would report the same `layers.size()` without ever
+  // noticing them.
+  CHECK(w.mtp_block_tensors_dropped == 6);
+  CHECK(w.enumerated_tensors + w.mtp_block_tensors_dropped ==
+        static_cast<int64_t>(FileNames(g).size()));
+}
+
+TEST_CASE(
+    "qwen4_exp GGUF: FUSED attn_qkv_gate and ssm_beta_alpha split by row") {
+  FixtureOpts o;
+  o.fused_gdn = true;
+  TempFile f(BuildFixture(o));
+  const vllm::GgufFile g = vllm::GgufFile::Open(f.path());
+  const vllm::HfConfig cfg = vllm::Qwen4ExpHfConfigFromGguf(g);
+
+  SUBCASE("expanded: each projection gets its own half of the fused rows") {
+    vllm::GgufLoadPolicy pol;  // all-expand
+    const vllm::Qwen4ExpWeights w =
+        vllm::LoadQwen4ExpFromGguf(g, cfg, vt::DeviceType::kCPU, &pol);
+    const auto& gdn = w.layers[0].gdn;
+    CHECK(ShapeOf(gdn.in_proj_qkv) == std::vector<int64_t>{kConvDim, kH});
+    CHECK(ShapeOf(gdn.in_proj_z) == std::vector<int64_t>{kValueDim, kH});
+    CHECK(ShapeOf(gdn.in_proj_b) == std::vector<int64_t>{kNumVHeads, kH});
+    CHECK(ShapeOf(gdn.in_proj_a) == std::vector<int64_t>{kNumVHeads, kH});
+    // A shape check cannot tell [qkv; gate] from [gate; qkv], nor beta from
+    // alpha. The first row of each split names the half it came from.
+    CHECK(Bf16At(gdn.in_proj_qkv, 0) ==
+          doctest::Approx(Rounded(Q8_0Value(kH, 0, 0))));
+    CHECK(Bf16At(gdn.in_proj_z, 0) ==
+          doctest::Approx(Rounded(Q8_0Value(kH, kConvDim, 0))));
+    CHECK(Bf16At(gdn.in_proj_b, 0) ==
+          doctest::Approx(Rounded(Q8_0Value(kH, 0, 0))));
+    CHECK(Bf16At(gdn.in_proj_a, 0) ==
+          doctest::Approx(Rounded(Q8_0Value(kH, kNumVHeads, 0))));
+  }
+
+  SUBCASE("keep-quant: the split is a byte range, not a re-encoding") {
+    vllm::GgufLoadPolicy pol = vllm::GgufLoadPolicy::FromEnv(
+        vllm::platforms::CurrentPlatform().device_type());
+    pol.keep_quant = true;
+    pol.quant_repack = false;
+    const vllm::Qwen4ExpWeights w =
+        vllm::LoadQwen4ExpFromGguf(g, cfg, vt::DeviceType::kCPU, &pol);
+    const auto& gdn = w.layers[0].gdn;
+    CHECK(gdn.in_proj_qkv.dtype == vt::DType::kQ8_0);
+    CHECK(gdn.in_proj_z.dtype == vt::DType::kQ8_0);
+    CHECK(gdn.in_proj_b.dtype == vt::DType::kQ8_0);
+    CHECK(gdn.in_proj_a.dtype == vt::DType::kQ8_0);
+    const size_t row_bytes = static_cast<size_t>(kH / 32) * 34;  // Q8_0
+    const auto& qkvz = g.Get("blk.0.attn_qkv_gate.weight");
+    CHECK(std::memcmp(gdn.in_proj_qkv.bytes.data(), qkvz.data,
+                      static_cast<size_t>(kConvDim) * row_bytes) == 0);
+    CHECK(std::memcmp(gdn.in_proj_z.bytes.data(),
+                      qkvz.data + static_cast<size_t>(kConvDim) * row_bytes,
+                      static_cast<size_t>(kValueDim) * row_bytes) == 0);
+    const auto& ba = g.Get("blk.0.ssm_beta_alpha.weight");
+    CHECK(std::memcmp(gdn.in_proj_b.bytes.data(), ba.data,
+                      static_cast<size_t>(kNumVHeads) * row_bytes) == 0);
+    CHECK(std::memcmp(gdn.in_proj_a.bytes.data(),
+                      ba.data + static_cast<size_t>(kNumVHeads) * row_bytes,
+                      static_cast<size_t>(kNumVHeads) * row_bytes) == 0);
+  }
+}
+
+TEST_CASE("qwen4_exp GGUF: FUSED hc_*_down_inject splits into down and inject") {
+  FixtureOpts o;
+  o.fused_hc = true;
+  TempFile f(BuildFixture(o));
+  const vllm::GgufFile g = vllm::GgufFile::Open(f.path());
+  const vllm::HfConfig cfg = vllm::Qwen4ExpHfConfigFromGguf(g);
+
+  vllm::GgufLoadPolicy pol = vllm::GgufLoadPolicy::FromEnv(
+      vllm::platforms::CurrentPlatform().device_type());
+  pol.keep_quant = true;
+  pol.quant_repack = false;
+  const vllm::Qwen4ExpWeights w =
+      vllm::LoadQwen4ExpFromGguf(g, cfg, vt::DeviceType::kCPU, &pol);
+
+  const size_t row_bytes = static_cast<size_t>(kStream / 32) * 34;  // Q8_0
+  for (int64_t l = 0; l < kLayers; ++l) {
+    CAPTURE(l);
+    for (const char* side : {"attn", "ffn"}) {
+      const std::string nm =
+          "blk." + std::to_string(l) + ".hc_" + side + "_down_inject.weight";
+      const auto& src = g.Get(nm);
+      const auto& hc = std::string(side) == "attn" ? w.layers[l].attn_hc
+                                                  : w.layers[l].mlp_hc;
+      CHECK(hc.down.dtype == vt::DType::kQ8_0);
+      CHECK(hc.inject.dtype == vt::DType::kQ8_0);
+      CHECK(std::memcmp(hc.down.bytes.data(), src.data,
+                        static_cast<size_t>(kHcLowrank) * row_bytes) == 0);
+      CHECK(std::memcmp(hc.inject.bytes.data(),
+                        src.data + static_cast<size_t>(kHcLowrank) * row_bytes,
+                        static_cast<size_t>(kHcCount) * row_bytes) == 0);
+    }
+  }
+}
+
+TEST_CASE("qwen4_exp GGUF: the n-gram table's own height is the layout height") {
+  FixtureOpts o;
+  o.extra_table_rows = 128;
+  TempFile f(BuildFixture(o));
+  const vllm::GgufFile g = vllm::GgufFile::Open(f.path());
+  const vllm::HfConfig cfg = vllm::Qwen4ExpHfConfigFromGguf(g);
+  const vllm::Qwen4ExpWeights w =
+      vllm::LoadQwen4ExpFromGguf(g, cfg, vt::DeviceType::kCPU);
+
+  // The file's leading dimension wins over the rounded head total: the GGUF
+  // carries no `make_ngram_vocab_size_divisible_by`, so re-deriving it from
+  // HF's default would land short of the shipped tensor.
+  CHECK(w.params.ple.padded_vocab_size_stated == kNgramRows + 128);
+  CHECK(ShapeOf(w.ngram_table) ==
+        std::vector<int64_t>{kNgramRows + 128, kPleRow});
+  // And the layout the forward builds must agree with the table it gathers
+  // from; a mismatch is exactly the refusal the APEX container hit.
+  const vllm::qwen4_exp::NGramTableLayout layout =
+      vllm::Qwen4ExpPleLayout(w.params, 0);
+  CHECK(layout.padded_vocab_size == kNgramRows + 128);
 }

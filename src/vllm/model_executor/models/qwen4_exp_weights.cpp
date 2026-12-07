@@ -31,6 +31,12 @@ std::string Blk(int64_t layer, const char* suffix) {
   return "blk." + std::to_string(layer) + "." + suffix;
 }
 
+bool HasTensor(const GgufFile& g, const std::string& name) {
+  for (const GgufTensorInfo& t : g.Tensors())
+    if (t.name == name) return true;
+  return false;
+}
+
 // `GgufTensorInfo::shape` is already REVERSED into torch row-major order by the
 // reader, so a 2-D matmul weight reads [N = out, K = in] — the file's own
 // orientation and our `vt::MatmulBT` one.
@@ -124,22 +130,88 @@ const GgufFile* MmapSrc(const GgufFile& g, const GgufLoadPolicy& pol) {
   return pol.mmap_residency ? &g : nullptr;
 }
 
-// One standalone [N, K] matmul operand taken VERBATIM: kept as raw ggml blocks
-// when the policy routes it there, kept as F16 when it routes it there, expanded
-// to bf16 in the file's own [N, K] order otherwise.
-OwnedTensor LoadMatmul(const GgufFile& g, const GgufLoadPolicy& pol,
-                       const std::string& name, int64_t n, int64_t k) {
-  const GgufTensorInfo& t = g.Get(name);
-  RequireShape(t, {n, k});
+// ── the converter's FUSED projections ──────────────────────────────────────
+//
+// llama.cpp's `qwen4exp` converter may store two projections CONCATENATED along
+// the OUTPUT (row) dimension instead of separately:
+//
+//   attn_qkv_gate.weight  = [attn_qkv ; attn_gate]   (qkv rows first)
+//   ssm_beta_alpha.weight = [ssm_beta ; ssm_alpha]   (beta rows first)
+//
+// The order is the builder's, read from llama.cpp `src/models/qwen4exp.cpp`:
+// `build_qkvz` views qkv at row 0 and z at row `n_qkv`, and the beta/alpha views
+// put beta at row 0 and alpha at row `num_v_heads`.
+//
+// The split is a ROW RANGE of the stored bytes, never a re-quantization: every
+// row is a whole number of blocks and `OwnGgufQuantBlocks` takes a row offset.
+struct RowTensor {
+  std::string name;
+  int64_t row_offset = 0;
+  // True when `name` is a fused tensor and [row_offset, row_offset + n) is a
+  // slice of it. `sliced` cannot be inferred from `row_offset != 0`, because the
+  // FIRST projection of a fused pair starts at row 0.
+  bool sliced = false;
+};
+
+RowTensor ResolveRowTensor(const GgufFile& g, const std::string& split,
+                           const std::string& fused, int64_t fused_rows,
+                           int64_t k, int64_t row_offset, int64_t rows) {
+  if (HasTensor(g, split)) return {split, 0, false};
+  VT_CHECK(HasTensor(g, fused),
+           "qwen4_exp gguf: neither " + split + " nor the fused " + fused +
+               " is present");
+  const GgufTensorInfo& t = g.Get(fused);
+  VT_CHECK(t.shape.size() == 2 && t.shape[0] == fused_rows && t.shape[1] == k,
+           "qwen4_exp gguf: fused tensor " + fused +
+               " does not have the expected [out, in] shape");
+  VT_CHECK(row_offset >= 0 && row_offset + rows <= fused_rows,
+           "qwen4_exp gguf: fused row slice out of range for " + fused);
+  return {fused, row_offset, true};
+}
+
+// One [N, K] matmul operand taken VERBATIM: kept as raw ggml blocks when the
+// policy routes it there, kept as F16 when it routes it there, expanded to bf16
+// in the file's own [N, K] order otherwise. `src` may be a row slice of a fused
+// tensor; a row of a quantized tensor is a whole number of blocks, so the slice
+// is a byte range and no block is cut or re-encoded.
+OwnedTensor LoadMatmulRows(const GgufFile& g, const GgufLoadPolicy& pol,
+                           const RowTensor& src, int64_t n, int64_t k) {
+  const GgufTensorInfo& t = g.Get(src.name);
+  if (!src.sliced) {
+    RequireShape(t, {n, k});
+  } else {
+    VT_CHECK(t.shape.size() == 2 && t.shape[1] == k &&
+                 src.row_offset + n <= t.shape[0],
+             "qwen4_exp gguf: row slice [" +
+                 std::to_string(src.row_offset) + ", " +
+                 std::to_string(src.row_offset + n) + ") of " + src.name +
+                 " does not fit its shape");
+  }
   const GgufResidency r = pol.Route(t, GgufTensorRole::kMatmulWeight);
   if (r == GgufResidency::kKeepQuant)
-    return OwnGgufQuantBlocks(t, n, k, /*row_offset=*/0, MmapSrc(g, pol),
+    return OwnGgufQuantBlocks(t, n, k, src.row_offset, MmapSrc(g, pol),
                               pol.quant_repack, /*cuda_align=*/false,
                               pol.prefault);
   if (r == GgufResidency::kKeepF16)
-    return OwnGgufF16(t, n, k, /*row_offset=*/0, MmapSrc(g, pol), /*nk=*/true,
+    return OwnGgufF16(t, n, k, src.row_offset, MmapSrc(g, pol), /*nk=*/true,
                       pol.elem_kn_repack, pol.prefault);
-  return ExpandBf16(g, name, {n, k}, /*nk=*/true);
+  if (src.sliced) {
+    const std::vector<float> all = DequantAll(g, src.name, {t.shape[0], k});
+    const std::vector<float> rows(
+        all.begin() +
+            static_cast<size_t>(src.row_offset) * static_cast<size_t>(k),
+        all.begin() + static_cast<size_t>(src.row_offset + n) *
+                         static_cast<size_t>(k));
+    return Bf16From(rows, {n, k}, /*nk=*/true);
+  }
+  return ExpandBf16(g, src.name, {n, k}, /*nk=*/true);
+}
+
+// The direct-name form every call site outside the Gated DeltaNet projections
+// uses.
+OwnedTensor LoadMatmul(const GgufFile& g, const GgufLoadPolicy& pol,
+                       const std::string& name, int64_t n, int64_t k) {
+  return LoadMatmulRows(g, pol, RowTensor{name, 0, false}, n, k);
 }
 
 // A 3-D [E, N, K] stacked expert tensor. Each expert slab is a whole number of
@@ -242,13 +314,25 @@ Qwen4ExpGatedResidualWeights LoadGatedResidual(const GgufFile& g,
   // `out * weight` grouped norm wants. Corroborated elementwise on three
   // published artifacts during the fresh review of #1988.
   w.hc_norm = LoadNormBf16(g, prefix + "norm.weight", stream, /*unshift=*/true);
-  w.down = LoadMatmul(g, pol, prefix + "down.weight", p.hc_lowrank, stream);
-  w.up = LoadMatmul(g, pol, prefix + "up.weight", stream, p.hc_lowrank);
+  // `down` and `inject` may share one stored tensor, `*_down_inject`, with the
+  // down rows first and the inject rows after them: llama.cpp's `build_hc_mix`
+  // says so in one line ("one matmul for both: the hc_down rows, then the
+  // hc_inject rows") and takes `n_lo = w_down_inject->ne[1] - hc`. Same split
+  // rule as the Gated DeltaNet projections: a row range of the stored bytes.
   w.has_inject = has_inject;
   if (has_inject) {
-    w.inject =
-        LoadMatmul(g, pol, prefix + "inject.weight", p.hc_count, stream);
+    const RowTensor down = ResolveRowTensor(
+        g, prefix + "down.weight", prefix + "down_inject.weight",
+        p.hc_lowrank + p.hc_count, stream, /*row_offset=*/0, p.hc_lowrank);
+    w.down = LoadMatmulRows(g, pol, down, p.hc_lowrank, stream);
+    const RowTensor inject = ResolveRowTensor(
+        g, prefix + "inject.weight", prefix + "down_inject.weight",
+        p.hc_lowrank + p.hc_count, stream, p.hc_lowrank, p.hc_count);
+    w.inject = LoadMatmulRows(g, pol, inject, p.hc_count, stream);
+  } else {
+    w.down = LoadMatmul(g, pol, prefix + "down.weight", p.hc_lowrank, stream);
   }
+  w.up = LoadMatmul(g, pol, prefix + "up.weight", stream, p.hc_lowrank);
   return w;
 }
 
@@ -326,11 +410,17 @@ Qwen4ExpGdnWeights LoadGdn(const GgufFile& g, const GgufLoadPolicy& pol,
   // in_proj_qkv <- attn_qkv [conv_dim, H]. Only the TRAILING V rows reorder;
   // the leading `2 * key_dim` q and k rows are untouched.
   {
-    w.in_proj_qkv = LoadMatmul(g, pol, Blk(il, "attn_qkv.weight"), conv_dim, h);
+    const RowTensor src = ResolveRowTensor(
+        g, Blk(il, "attn_qkv.weight"), Blk(il, "attn_qkv_gate.weight"),
+        conv_dim + value_dim, h, /*row_offset=*/0, conv_dim);
+    w.in_proj_qkv = LoadMatmulRows(g, pol, src, conv_dim, h);
   }
   // in_proj_z <- attn_gate [value_dim, H]; ALL rows reorder.
   {
-    w.in_proj_z = LoadMatmul(g, pol, Blk(il, "attn_gate.weight"), value_dim, h);
+    const RowTensor src = ResolveRowTensor(
+        g, Blk(il, "attn_gate.weight"), Blk(il, "attn_qkv_gate.weight"),
+        conv_dim + value_dim, h, conv_dim, value_dim);
+    w.in_proj_z = LoadMatmulRows(g, pol, src, value_dim, h);
   }
   // in_proj_b <- ssm_beta, in_proj_a <- ssm_alpha, both [num_v, H]. One ROW per
   // V head, so the head "row count" is 1.
@@ -339,10 +429,15 @@ Qwen4ExpGdnWeights LoadGdn(const GgufFile& g, const GgufLoadPolicy& pol,
   // which is the mapping `qwen3_5_gguf_weights.cpp` already uses for the same
   // converter; swapping them exchanges the delta-rule's gate and step and no
   // shape check can see it.
-  for (const auto& [dst, nm] :
-       {std::pair<OwnedTensor*, const char*>{&w.in_proj_b, "ssm_beta.weight"},
-        std::pair<OwnedTensor*, const char*>{&w.in_proj_a, "ssm_alpha.weight"}}) {
-    *dst = LoadMatmul(g, pol, Blk(il, nm), num_v, h);
+  {
+    const RowTensor beta = ResolveRowTensor(
+        g, Blk(il, "ssm_beta.weight"), Blk(il, "ssm_beta_alpha.weight"),
+        2 * num_v, h, /*row_offset=*/0, num_v);
+    w.in_proj_b = LoadMatmulRows(g, pol, beta, num_v, h);
+    const RowTensor alpha = ResolveRowTensor(
+        g, Blk(il, "ssm_alpha.weight"), Blk(il, "ssm_beta_alpha.weight"),
+        2 * num_v, h, num_v, num_v);
+    w.in_proj_a = LoadMatmulRows(g, pol, alpha, num_v, h);
   }
   // conv1d <- ssm_conv1d [conv_dim, K]. Only the V CHANNELS reorder, and this is
   // NOT a matmul operand: it is a depthwise filter, so it is never transposed
@@ -481,12 +576,6 @@ Qwen4ExpPleWeights LoadPle(const GgufFile& g, const GgufLoadPolicy& pol,
   w.conv1d = ExpandBf16(g, Blk(il, "ple_conv1d.weight"),
                         {stream, p.ple.conv_kernel_size}, /*nk=*/false);
   return w;
-}
-
-bool HasTensor(const GgufFile& g, const std::string& name) {
-  for (const GgufTensorInfo& t : g.Tensors())
-    if (t.name == name) return true;
-  return false;
 }
 
 // The n-gram table's row count.
@@ -682,6 +771,26 @@ Qwen4ExpWeights LoadQwen4ExpFromGguf(const GgufFile& gguf,
   for (const GgufTensorInfo& info : gguf.Tensors()) present.insert(info.name);
   for (const std::string& n : expected) {
     if (present.count(n) != 0) ++w.accounted_tensors;
+  }
+
+  // THE MTP TAIL, COUNTED AND THEN NOT BUILT. `num_hidden_layers` excludes
+  // `nextn_predict_layers`, so every `blk.N.*` tensor at N >= that depth
+  // belongs to the MTP head, which this tree does not implement (vLLM builds it
+  // as a separate draft model starting at `mtp_start_layer_idx =
+  // num_hidden_layers`). Counted from the FILE rather than trusted from the
+  // subtraction, so a test can assert the loader SAW the tail: a stack of
+  // `layers.size()` alone cannot tell a file with an MTP block from one
+  // without.
+  for (const GgufTensorInfo& info : gguf.Tensors()) {
+    if (info.name.rfind("blk.", 0) != 0) continue;
+    const size_t dot = info.name.find('.', 4);
+    if (dot == std::string::npos) continue;
+    const std::string digits = info.name.substr(4, dot - 4);
+    if (digits.empty() ||
+        digits.find_first_not_of("0123456789") != std::string::npos) {
+      continue;
+    }
+    if (std::stoll(digits) >= p.num_hidden_layers) ++w.mtp_block_tensors_dropped;
   }
 
   const int64_t h = p.hidden_size;

@@ -377,6 +377,10 @@ Qwen4ExpParams ParseQwen4ExpParams(const HfConfig& config) {
   // has written this key since W6a and nothing consumed it, so the container's
   // own offsets were dead data. W5g (#2031).
   p.ple.head_offsets = OptIntArray(text, "ple_head_offsets");
+  // The table's own row count, stated only by a GGUF-derived config. See the
+  // field comment: without it the padded size is re-derived from a divisor the
+  // container does not carry.
+  p.ple.padded_vocab_size_stated = OptInt(text, "ple_padded_vocab_size", 0);
 
   const std::vector<int64_t> raw_ple = OptIntArray(text, "ple_layer_ids");
   const std::set<int64_t> sorted_unique(raw_ple.begin(), raw_ple.end());
@@ -471,6 +475,20 @@ Qwen4ExpParams ParseQwen4ExpParams(const HfConfig& config) {
                  "checkpoint and they disagree.");
         }
         running += p.ple.head_vocab_sizes[h];
+      }
+    }
+    // A STATED padded size must at least ADDRESS every head. It may exceed
+    // `round_up(sum, divisor)` -- the APEX container does, because its divisor
+    // is not in the file -- so equality is not checked; a table SHORTER than
+    // the offsets is a gather past its end and is refused here.
+    if (p.ple.padded_vocab_size_stated > 0 && !p.ple.head_vocab_sizes.empty()) {
+      int64_t total = 0;
+      for (int64_t sz : p.ple.head_vocab_sizes) total += sz;
+      if (p.ple.padded_vocab_size_stated < total) {
+        Refuse("`ple_padded_vocab_size` is " +
+               std::to_string(p.ple.padded_vocab_size_stated) +
+               " but the n-gram heads address " + std::to_string(total) +
+               " rows; the table cannot be shorter than it is indexed.");
       }
     }
     for (int64_t one_based : sorted_unique) {
