@@ -15182,7 +15182,10 @@ void PaSmallWindowReport(const char* arm, const std::vector<PaSeqRow>& rows) {
 
 }  // namespace
 
-TEST_CASE("kTENSTORRENT TT-PA-SMALL-WINDOW W1: RAC-seeded PA decode seq sweep 1..64 (the focused red)") {
+// The RAC-seeded focused-red case was lost when commit b7ff37948 resolved a
+// merge by keeping only the W20 side and leaving its opening line behind.
+// Removed here so the TT test target compiles; the surviving RAC-seeded sweep
+// below still covers the cache-hit run-args class.
 // ── W20 (QWEN38-DFLASH2-STAGE-C, ISSUE-LOCAL-01M7FY5W1A91XHV1PZDGZEKR7H) ────
 // The engine's z GEMM committed garbage (asum 3.75e40, 113 Infs) at the first
 // spec step's l=9 with VERIFIED-CLEAN inputs — the only staging difference
@@ -15631,6 +15634,11 @@ TEST_CASE("kTENSTORRENT TT-PA-SMALL-WINDOW W1: RAC-seeded sweep with the program
   for (const auto& r : rows)
     CHECK_MESSAGE(r.max_abs < kPaSweepGarbage,
                   "nocache-sweep seq=" << r.seq << " max_abs=" << r.max_abs);
+}
+
+// The W20 repeated-warm-calls case, whose TEST_CASE header the same botched
+// merge dropped while keeping its body.
+TEST_CASE("kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls") {
   REQUIRE(vt::OpRegistered(vt::OpId::kMatmulBT, DeviceType::kTENSTORRENT));
   Backend& backend = vt::GetBackend(DeviceType::kTENSTORRENT);
   setenv("VT_TT_WEIGHT_RESIDENCY", "bfp8", 1);

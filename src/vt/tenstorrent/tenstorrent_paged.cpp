@@ -1782,7 +1782,12 @@ bool TryPagedAttentionDevicePrefill(Tensor& out, const Tensor& query, const Tens
         /*q_chunk_size=*/static_cast<uint32_t>(kChunk),
         /*k_chunk_size=*/static_cast<uint32_t>(kChunk),
         /*exp_approx_mode=*/false,
-        /*max_cores_per_head_batch=*/16};
+        /*max_cores_per_head_batch=*/16,
+        // Added at the bfd2468bf19 pin; these are the upstream defaults.
+        /*k_splits=*/1,
+        /*matmul_math_fidelity=*/std::nullopt,
+        /*segmented_accumulation=*/false,
+        /*min_blocked_pack_tiles=*/std::nullopt};
 
     const uint32_t hu = static_cast<uint32_t>(hq);
     const uint32_t du = static_cast<uint32_t>(d);

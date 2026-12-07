@@ -38,6 +38,7 @@
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(__aarch64__)
@@ -49,13 +50,13 @@
 // W4 lever 1 (#2107): the bulk bf16 upload hands the master's own bytes to
 // ttnn::Tensor::from_span<bfloat16> — these two headers provide the element
 // type and the span view it takes.
-#include <tt-metalium/bfloat16.hpp>
+#include <tt-metalium/data_formats/bfloat16.hpp>
 #include <tt_stl/span.hpp>
 // W5 (#2244): the persistent staging route re-uploads through tt-metal's
 // in-place H2D (ttnn::copy_to_device) instead of a fresh from_span creation.
-#include <tt-metalium/memory_reporter.hpp>
-#include <tt-metalium/mesh_buffer.hpp>
-#include <tt-metalium/mesh_command_queue.hpp>
+#include <tt-metalium/observability/memory_reporter.hpp>
+#include <tt-metalium/memory/buffer/mesh_buffer.hpp>
+#include <tt-metalium/execution/mesh_command_queue.hpp>
 #include <ttnn/tensor/tensor_ops.hpp>
 #include <ttnn/tensor/shape/shape.hpp>
 #include <ttnn/operations/matmul/matmul.hpp>
@@ -98,6 +99,33 @@ namespace ttnn { Tensor clone(const Tensor&, const std::optional<DataType>&, con
 // by TTNN::TTNN's _ttnncpp.so. Forward-declare, link via TTNN (same doctrine
 // as clone above).
 namespace ttnn::transformer {
+// chunk_gated_delta_rule's program-config types (chunk_gated_delta_rule_config.hpp)
+// are not installed either, so mirror them here exactly: the parameter type is
+// part of the symbol's mangled name, and std::variant is transparent in it. These
+// definitions are token-identical to the upstream header to stay ODR-clean.
+struct ChunkGdnMonoProgramConfig {};
+struct ChunkGdnPhasedProgramConfig {
+    bool use_mcast = true;
+    bool scan_serial = false;
+    bool prep_serial = false;
+};
+struct ChunkGdnFusedProgramConfig {
+    std::optional<uint32_t> num_producers;
+    std::optional<uint32_t> num_receivers;
+    std::optional<bool> row_local;
+    std::optional<uint32_t> handoff_depth;
+    bool unicast = true;
+    bool posted = false;
+    std::optional<bool> producer_pool;
+    std::optional<float> pool_extra_share;
+    bool handoff_checks = false;
+    uint32_t handoff_fault = 0;
+    std::optional<uint32_t> wave_heads;
+};
+using ChunkGdnProgramConfig =
+    std::variant<ChunkGdnMonoProgramConfig, ChunkGdnPhasedProgramConfig, ChunkGdnFusedProgramConfig>;
+enum class ChunkGdnWyInverse : uint32_t { AUTO = 0, HORNER = 1, FORWARD_SUBSTITUTION = 2 };
+
 ttnn::Tensor chunked_scaled_dot_product_attention(
     const ttnn::Tensor& input_tensor_q, const ttnn::Tensor& input_tensor_k,
     const ttnn::Tensor& input_tensor_v, const ttnn::Tensor& page_table_tensor,
@@ -106,16 +134,15 @@ ttnn::Tensor chunked_scaled_dot_product_attention(
     std::optional<ttnn::operations::transformer::SDPAProgramConfig> program_config = std::nullopt,
     std::optional<ttnn::DeviceComputeKernelConfig> compute_kernel_config = std::nullopt,
     std::optional<ttnn::operations::transformer::PagedCacheGeometryOverride>
-        paged_cache_geometry = std::nullopt);
+        paged_cache_geometry = std::nullopt,
+    // Added at the bfd2468bf19 pin; both default to the old (absent) behavior.
+    std::optional<uint32_t> sliding_window_size = std::nullopt,
+    const std::optional<ttnn::Tensor>& attention_sink = std::nullopt);
 // The GDN chunked scan (BACKEND-TENSTORRENT-GDN W1): the pinned source tree
 // carries ttnn/cpp/ttnn/operations/transformer/chunk_gated_delta_rule/
-// chunk_gated_delta_rule.hpp; the signature below mirrors it 1:1. The
-// `bool use_mcast` after output_head_major is pin-dependent: the local
-// durable install (tt-metal-pin-durable, a585e5744a8) exports the 18-param
-// symbol WITH it; the branch's earlier record called the 17-param arm. The
-// declaration must match the LIBRARY the row links, so it is restored with
-// its default (QWEN38-DFLASH2-STAGE-B host-build repair; no call site
-// changed behavior — every caller passes the default explicitly).
+// chunk_gated_delta_rule.hpp; the signature below mirrors it 1:1. At the
+// bfd2468bf19 pin `use_mcast` moved into ChunkGdnPhasedProgramConfig and the
+// op gained program_config, wy_inverse and num_key_heads.
 std::tuple<ttnn::Tensor, std::optional<ttnn::Tensor>> chunk_gated_delta_rule(
     const ttnn::Tensor& q, const ttnn::Tensor& k, const ttnn::Tensor& v,
     const ttnn::Tensor& g, const ttnn::Tensor& beta,
@@ -123,33 +150,35 @@ std::tuple<ttnn::Tensor, std::optional<ttnn::Tensor>> chunk_gated_delta_rule(
     const std::optional<ttnn::Tensor>& initial_state = std::nullopt,
     bool output_final_state = false, uint32_t chunk_size = 64,
     bool use_qk_l2norm = false, bool output_head_major = false,
-    bool use_mcast = true,
+    const std::optional<ChunkGdnProgramConfig>& program_config = std::nullopt,
+    ChunkGdnWyInverse wy_inverse = ChunkGdnWyInverse::AUTO,
     const std::optional<ttnn::MemoryConfig>& memory_config = std::nullopt,
     const std::optional<DeviceComputeKernelConfig>& compute_kernel_config = std::nullopt,
     const std::optional<ttnn::Tensor>& eye = std::nullopt,
     const std::optional<ttnn::Tensor>& tril = std::nullopt,
     const std::optional<ttnn::Tensor>& ones = std::nullopt,
-    const std::optional<ttnn::Tensor>& masks = std::nullopt);
+    const std::optional<ttnn::Tensor>& masks = std::nullopt,
+    std::optional<uint32_t> num_key_heads = std::nullopt);
 }  // namespace ttnn::transformer
 #include <ttnn/operations/data_movement/copy/copy.hpp>
 #include <ttnn/operations/creation/creation.hpp>
 #include <ttnn/tensor/tensor_ops.hpp>  // create_device_tensor, copy_to_device
-#include <tt-metalium/core_coord.hpp>
-#include <tt-metalium/work_split.hpp>
+#include <tt-metalium/vocabulary/core_coord.hpp>
+#include <tt-metalium/utils/work_split.hpp>
 // W4b int8-dot (#3031): the raw below-ttnn device kernel path. The host API
 // (CreateProgram/CreateKernelFromString/CreateCircularBuffer/SetRuntimeArgs),
 // the program/workload types, the data-movement kernel config, the CB config,
 // and the mesh-aware TensorAccessorArgs — the last so the kernel reads the
 // staged PACKED words / ROW_MAJOR activation / f32 out through tt-metal's own
 // bank-interleave math instead of hand-rolled DRAM addressing.
-#include <tt-metalium/host_api.hpp>
-#include <tt-metalium/program.hpp>
-#include <tt-metalium/mesh_workload.hpp>
-#include <tt-metalium/distributed.hpp>
-#include <tt-metalium/kernel_types.hpp>
-#include <tt-metalium/circular_buffer.hpp>
-#include <tt-metalium/circular_buffer_config.hpp>
-#include <tt-metalium/tensor_accessor_args.hpp>
+#include <tt-metalium/workload/legacy/host_api.hpp>
+#include <tt-metalium/workload/program.hpp>
+#include <tt-metalium/workload/mesh_workload.hpp>
+#include <tt-metalium/execution/distributed.hpp>
+#include <tt-metalium/workload/legacy/kernel_types.hpp>
+#include <tt-metalium/workload/legacy/circular_buffer.hpp>
+#include <tt-metalium/workload/legacy/circular_buffer_config.hpp>
+#include <tt-metalium/workload/legacy/tensor_accessor_args.hpp>
 #include "tt_tensor_spec_compat.hpp"
 #include <filesystem>
 // Exact row gather/scatter for the GDN caches (BACKEND-TENSTORRENT-GDN W2):

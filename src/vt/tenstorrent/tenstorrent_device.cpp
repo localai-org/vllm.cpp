@@ -6,7 +6,8 @@
 #include <memory>
 
 #include <ttnn/device.hpp>
-#include <tt-metalium/host_api.hpp>
+#include <tt-metalium/discovery/cluster.hpp>
+#include <tt-metalium/workload/legacy/host_api.hpp>
 
 namespace vt::tenstorrent {
 

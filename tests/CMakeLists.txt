@@ -330,10 +330,10 @@ if(VLLM_CPP_TENSTORRENT)
   # The pinned tt-metal headers carry their own nlohmann/json version; the
   # repo-wide third_party include dir must NOT shadow it in this TU (the two
   # versions collide on json_pointer). tt-metal's dirs get BEFORE priority.
+  # Take them from TTNN::TTNN itself: a hardcoded install prefix goes stale
+  # (the previous /tmp/umdtrial-install path did not exist on this host).
   target_include_directories(test_flint_tt_w3_plain SYSTEM BEFORE PRIVATE
-    /tmp/umdtrial-install/libexec/tt-metalium/ttnn/cpp
-    /tmp/umdtrial-install/libexec/tt-metalium
-    /tmp/umdtrial-install/include)
+    $<TARGET_PROPERTY:TTNN::TTNN,INTERFACE_INCLUDE_DIRECTORIES>)
   # B2b-i first slice (spec .agents/specs/kolibri-tt.md ### B2 scope — B2b
   # addendum): the resident staging plan's host-side gates (run under ctest
   # with NO card) plus the device bring-up leg (card + VT_KOLIBRI1_TT_B2I_
