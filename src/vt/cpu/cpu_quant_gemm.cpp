@@ -212,11 +212,15 @@ void MatmulBTQuantKernel(Queue& q, Tensor& out, const Tensor& a,
 }
 
 // GROUPED keep-quant GEMM (kMatmulBTQuantGrouped). out[P,N], act[P,K],
-// weight[E*N,K] block-quant, expert_ids[P] i32. Runs the SAME kMatmulBTQuant
-// kernel once per group over the [expert_ids[p]*N, +N) weight row-slice — so it is
-// BYTE-IDENTICAL to the per-expert kMatmulBTQuant path the DeepSeek-V4 forward
-// used before. The CUDA provider fuses this into one launch; this CPU provider is
-// the correctness reference (and the tiny-model doctest's grouped path).
+// weight[E*N,K] block-quant, expert_ids[P] i32. Each output row still runs the
+// SAME per-element kernel (one vec_dot over the [expert_ids[p]*N, +N) weight
+// row-slice against the quantized act row) as the per-expert kMatmulBTQuant path
+// the DeepSeek-V4 forward used before, so it is BYTE-IDENTICAL to it. The CPU
+// provider quantizes each distinct activation row once and then runs ONE
+// ParallelForRows over the flattened P*N output rows; only a repacked weight or
+// a dtype without a vec_dot keeps the per-group kMatmulBTQuant loop. The CUDA
+// provider fuses this into one launch. This CPU provider is the correctness
+// reference (and the tiny-model doctest's grouped path).
 //
 // DTYPE CONTRACT (P0 fix, 2026-08-06). `vt::MatmulBTQuantGrouped` accepts ANY
 // float activation and an f32/bf16 output (ops.cpp:220-221), and the CUDA
@@ -246,6 +250,52 @@ void MatmulBTQuantGroupedKernel(Queue& q, Tensor& out, const Tensor& act,
   const size_t act_elem = SizeOf(act.dtype);
   const size_t out_elem = SizeOf(out.dtype);
   const int32_t* eids = static_cast<const int32_t*>(expert_ids.data);
+
+  // ONE FAN-OUT FOR THE WHOLE GROUP. The loop below calls kMatmulBTQuant once
+  // per group, and each of those fans the threadpool out over N weight rows: at
+  // decode a group is often a single activation row, so the barrier is paid for
+  // a handful of dots (the Flint routed phase's measured shape). Here each
+  // DISTINCT activation row is quantized once and ONE ParallelForRows covers
+  // every (group, output row) pair, each running the same nrc==1 vec_dot +
+  // StoreOutF32 as QuantChunk. Output elements are still independent
+  // sequential K reductions, so the bytes are unchanged and the result stays
+  // thread-count independent. A repacked weight or a dtype without a vec_dot
+  // keeps the per-group loop, whose own dispatch handles it.
+  if (!weight.repacked && HasQuantDotKernel(weight.dtype)) {
+    const QuantTypeTraits& traits = QuantTraits(weight.dtype);
+    const FromFloatFn from_float = QuantTraits(traits.vec_dot_type).from_float;
+    const size_t act_row_bytes = QuantActRowBytes(weight.dtype, K);
+    const int64_t arows = bcast ? 1 : P;  // one quantization per distinct row
+    std::vector<uint8_t> actq(QuantActScratchBytes(weight.dtype, arows, K));
+    std::vector<float> arow(static_cast<size_t>(K));
+    const int64_t a_rs = act.stride[0];
+    for (int64_t i = 0; i < arows; ++i) {
+      for (int64_t p = 0; p < K; ++p)
+        arow[static_cast<size_t>(p)] = LoadActF32(act, i * a_rs + p);
+      from_float(arow.data(),
+                 actq.data() + static_cast<size_t>(i) * act_row_bytes, K);
+    }
+    const uint8_t* wbase = weight.Ptr<const uint8_t>();
+    ParallelForRows(CurrentThreadpool(), P * N, [&](int64_t r0, int64_t r1) {
+      for (int64_t r = r0; r < r1; ++r) {
+        const int64_t p = r / N;
+        const int64_t j = r - p * N;
+        const uint8_t* a_row =
+            actq.data() +
+            static_cast<size_t>(bcast ? 0 : p) * act_row_bytes;
+        const uint8_t* w_row =
+            wbase + (static_cast<size_t>(eids[p]) * static_cast<size_t>(N) +
+                     static_cast<size_t>(j)) *
+                        row_bytes;
+        float acc = 0.0f;
+        traits.vec_dot(static_cast<int>(K), &acc, /*bs=*/0, w_row, /*bx=*/0,
+                       a_row, /*by=*/0, /*nrc=*/1);
+        StoreOutF32(out, p * N + j, acc);
+      }
+    });
+    return;
+  }
+
   for (int64_t p = 0; p < P; ++p) {
     const int64_t e = eids[p];
     Tensor a_row = Tensor::Contiguous(

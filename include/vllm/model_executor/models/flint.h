@@ -120,6 +120,14 @@ struct FlintAttnWeights {
 struct FlintMoeWeights {
   OwnedTensor router_gate;  // bf16 [H, E] (transposed from disk [E, H])
   std::vector<FlintExpertWeights> experts;  // [num_experts]
+  // Keep-quant routed tier as ONE contiguous tower per projection:
+  // [num_experts*I, H] for gate/up and [num_experts*H, I] for down.
+  // `experts[e]` are borrowed row-slices of these (OwnedBytes keep-alive), so
+  // the grouped keep-quant GEMM reads a contiguous [E*N, K] operand and no
+  // weight byte is duplicated. Empty on the bf16 arm.
+  FlintLinear routed_gate_tower;
+  FlintLinear routed_up_tower;
+  FlintLinear routed_down_tower;
   FlintMlpWeights shared_expert;            // ungated, always added
 };
 
@@ -179,5 +187,15 @@ class FlintModel {
                                     const FlintWeights& weights,
                                     const HfConfig& config);
 };
+
+// Test-only seams for the grouped routed-expert branch (FLINT-KQ-ROUTED-GROUPED).
+// They are not production knobs: there is no environment variable, and the
+// defaults leave the shipped path exactly as it is. The counter lets a test
+// prove the grouped branch ran on a decode step; the override runs the
+// per-expert arm on the SAME weights so the two outputs can be compared
+// bitwise (the row's numeric contract).
+int64_t FlintRoutedGroupedCallsForTesting();
+void FlintResetRoutedGroupedCallsForTesting();
+void FlintSetRoutedPerExpertForTesting(bool on);
 
 }  // namespace vllm
