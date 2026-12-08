@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -39,6 +40,20 @@
 #include "vt/backend.h"
 #include "vt/device.h"
 
+namespace {
+
+// TEST-ONLY accessor into RmsNormKernel's composed row-scale delivery
+// (tenstorrent_ops.cpp; row BACKEND-TENSTORRENT-RMSNORM-COMPOSED-STALE).
+// Declared locally, like the other internal surfaces in test_tenstorrent_backend
+// .cpp, so this TU needs no internal header. The hook is null in production.
+using RmsNormComposedDebugHook = void (*)(uint32_t rows, uint32_t d,
+                                          const float* inv, const float* norm,
+                                          const float* product);
+
+}  // namespace
+namespace vt::tenstorrent {
+void SetRmsNormComposedDebugHookForTest(RmsNormComposedDebugHook hook);
+}  // namespace vt::tenstorrent
 namespace {
 
 constexpr const char* kPublishedGguf =
@@ -153,6 +168,34 @@ ArmResult RunArm(const std::vector<int32_t>& prompt_ids,
   return r;
 }
 
+// The accessor's capture buffer: one entry per RmsNormKernel composed call,
+// in call order. Cleared by the test between forwards.
+struct NormCall {
+  uint32_t rows = 0;
+  uint32_t d = 0;
+  std::vector<float> inv;
+  std::vector<float> norm;
+  std::vector<float> product;
+};
+std::vector<NormCall> g_norm_calls;
+
+void CaptureNormCall(uint32_t rows, uint32_t d, const float* inv,
+                     const float* norm, const float* product) {
+  NormCall c;
+  c.rows = rows;
+  c.d = d;
+  c.inv.assign(inv, inv + rows);
+  c.norm.assign(norm, norm + static_cast<size_t>(rows) * d);
+  c.product.assign(product, product + static_cast<size_t>(rows) * d);
+  g_norm_calls.push_back(std::move(c));
+}
+
+bool SameBits(const std::vector<float>& a, const std::vector<float>& b) {
+  return a.size() == b.size() &&
+         (a.empty() ||
+          std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0);
+}
+
 }  // namespace
 
 TEST_CASE("flint TT stage-2 gate: the device-attention arm holds the host "
@@ -241,4 +284,117 @@ TEST_CASE("flint TT stage-2 gate: the device-attention arm holds the host "
   // record): each arm's per-leg chain stays in the log for the evidence.
   (void)host.chain;
   (void)device.chain;
+}
+
+// BACKEND-TENSTORRENT-RMSNORM-COMPOSED-STALE red-first regression. The
+// composed row-scale multiply must depend only on its LOGICAL operands. The
+// test-only accessor (tenstorrent_ops.cpp) captures, per norm call, the
+// logical `inv`/`norm` and the pre-gamma product; the oracle is the exact f32
+// product inv[r] * norm[r,j], computed on the host. A stale tile-padding read
+// recycles a previous tenant's bytes into the product while the logical
+// operands stay unchanged, so repeating the SAME forward sees identical
+// operands but a different product. This is the invariant the model-level
+// rel_rms band cannot see (every norm arm drifts there).
+TEST_CASE("flint TT composed RmsNorm: the row-scale product depends only on "
+          "its logical operands") {
+  if (!std::filesystem::exists(kPublishedGguf)) {
+    MESSAGE("SKIP: " << kPublishedGguf << " not mounted");
+    return;
+  }
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIP: no Tenstorrent device backend");
+    return;
+  }
+  const char* keep_quant = std::getenv("VT_FLINT_KEEP_QUANT");
+  const bool keep_quant_on = keep_quant != nullptr && keep_quant[0] == '1';
+  REQUIRE(keep_quant_on);
+
+  vllm::GgufFile gguf = vllm::GgufFile::Open(kPublishedGguf);
+  const HfConfig config = vllm::FlintHfConfigFromGguf(gguf);
+  const vllm::ModelRegistration& reg = vllm::ModelRegistry::Resolve(config);
+  REQUIRE(reg.architecture == "FlintForCausalLM");
+  reg.factory->parse_config(config);
+  vllm::ModelSource source =
+      vllm::ModelSource::FromGguf(gguf, vt::DeviceType::kTENSTORRENT);
+  std::unique_ptr<vllm::LoadedModel> owned =
+      vllm::ModelRegistry::Load(config, source);
+  REQUIRE(owned != nullptr);
+  vllm::LoadedModel& model = *owned;
+
+  vt::Backend& be = vt::GetBackend(vt::DeviceType::kTENSTORRENT);
+  vt::Queue q = be.CreateQueue();
+  reg.factory->prepare(model, config, q);
+  vllm::tok::Tokenizer tok = vllm::tok::Tokenizer::FromGguf(gguf);
+  const std::vector<int32_t> prompt_ids =
+      tok.Encode("The capital of France is");
+  REQUIRE(!prompt_ids.empty());
+  setenv(kDeviceAttnEnv, "1", 1);
+
+  struct Unhook {
+    ~Unhook() { vt::tenstorrent::SetRmsNormComposedDebugHookForTest(nullptr); }
+  } unhook;
+  vt::tenstorrent::SetRmsNormComposedDebugHookForTest(&CaptureNormCall);
+
+  auto forward = [&](const std::vector<int32_t>& ids) {
+    Step s(ids, config, q);
+    return vllm::ModelRegistry::Forward(model, s.input);
+  };
+  g_norm_calls.clear();
+  (void)forward(prompt_ids);
+  std::vector<NormCall> first = std::move(g_norm_calls);
+  g_norm_calls.clear();
+  (void)forward(prompt_ids);
+  std::vector<NormCall> second = std::move(g_norm_calls);
+  vt::tenstorrent::SetRmsNormComposedDebugHookForTest(nullptr);
+  unsetenv(kDeviceAttnEnv);
+
+  MESSAGE("captured norm calls: first=", first.size(),
+          " second=", second.size());
+  REQUIRE(!first.empty());
+  REQUIRE(first.size() == second.size());
+
+  // (a) The first site is the embedding-fed layer-0 norm: its logical inputs
+  // cannot depend on anything an earlier forward left behind.
+  CHECK(first[0].rows == second[0].rows);
+  CHECK(first[0].d == second[0].d);
+  CHECK(SameBits(first[0].inv, second[0].inv));
+  CHECK(SameBits(first[0].norm, second[0].norm));
+
+  // (b) Every product equals the exact f32 product of its own logical
+  // operands (the CPU reference), and (c) whenever the logical operands are
+  // identical across the two calls the products must be identical too.
+  size_t bad_oracle = 0, bad_repeat = 0, compared = 0;
+  for (size_t i = 0; i < first.size(); ++i) {
+    const NormCall& f = first[i];
+    const NormCall& s = second[i];
+    REQUIRE(f.rows == s.rows);
+    REQUIRE(f.d == s.d);
+    for (const NormCall* c : {&f, &s}) {
+      bool ok = true;
+      for (uint32_t r = 0; r < c->rows && ok; ++r) {
+        for (uint32_t j = 0; j < c->d && ok; ++j) {
+          const float expect = c->norm[size_t(r) * c->d + j] * c->inv[r];
+          const float got = c->product[size_t(r) * c->d + j];
+          if (std::memcmp(&expect, &got, sizeof(float)) != 0) {
+            if (bad_oracle < 4)
+              MESSAGE("oracle mismatch site=", i, " row=", r, " col=", j,
+                      " expect=", expect, " got=", got);
+            ok = false;
+          }
+        }
+      }
+      if (!ok) ++bad_oracle;
+    }
+    if (SameBits(f.inv, s.inv) && SameBits(f.norm, s.norm)) {
+      ++compared;
+      if (!SameBits(f.product, s.product)) {
+        if (bad_repeat < 4) MESSAGE("repeat-product mismatch at site ", i);
+        ++bad_repeat;
+      }
+    }
+  }
+  MESSAGE("oracle failures: ", bad_oracle, " repeat mismatches: ", bad_repeat,
+          " compared sites: ", compared);
+  CHECK(bad_oracle == 0);
+  CHECK(bad_repeat == 0);
 }
