@@ -1698,3 +1698,138 @@ TEST_CASE("grouped keep-quant GEMM == per-expert slice for a BF16 output") {
     CHECK(std::memcmp(og.data(), op.data(), og.size() * sizeof(uint16_t)) == 0);
   }
 }
+
+TEST_CASE("grouped keep-quant GEMM: the flattened fan-out is thread-count "
+          "independent for every accepted activation/output dtype") {
+  // The CPU grouped provider runs ONE ParallelForRows over every (pair, output
+  // row) instead of one fan-out per group. That is only sound if each output
+  // element stays an independent sequential K reduction, so the same bytes
+  // must come out at any thread count. Shapes are large enough that the pool
+  // really splits the flattened range. Every activation dtype the op accepts
+  // (f32/f16/bf16) is crossed with every output dtype (f32/bf16), because the
+  // flattened region addresses both through their own dtype.
+  vt::Queue q{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  const int64_t E = 8;
+  const int64_t N = 64;
+  const int64_t P = 32;
+
+  for (const WeightCase& c : kWeightCases) {
+    CAPTURE(std::string(c.name));
+    const int64_t K = 2 * c.block_elems;
+    const GroupedFixture f = MakeGrouped(c, E, N, K, P, 0x5EEDU);
+    std::vector<int32_t> ids = f.eids;
+    std::vector<uint8_t> tower = f.tower;
+
+    for (vt::DType adt : {vt::DType::kF32, vt::DType::kF16, vt::DType::kBF16}) {
+      CAPTURE(static_cast<int>(adt));
+      std::vector<float> a32;
+      std::vector<uint16_t> a16;
+      void* adata = nullptr;
+      if (adt == vt::DType::kF32) {
+        a32 = f.a_f32;
+        adata = a32.data();
+      } else {
+        a16.resize(f.a_f32.size());
+        for (size_t i = 0; i < f.a_f32.size(); ++i)
+          a16[i] = adt == vt::DType::kF16 ? vt::F32ToF16(f.a_f32[i])
+                                         : vt::F32ToBF16(f.a_f32[i]);
+        adata = a16.data();
+      }
+      for (vt::DType odt : {vt::DType::kF32, vt::DType::kBF16}) {
+        CAPTURE(static_cast<int>(odt));
+        const size_t out_bytes =
+            static_cast<size_t>(P * N) * vt::SizeOf(odt);
+        std::vector<uint8_t> one(out_bytes, 0);
+        std::vector<uint8_t> four(out_bytes, 0);
+        const auto run = [&](std::vector<uint8_t>& out) {
+          vt::Tensor at = vt::Tensor::Contiguous(adata, adt, q.device, {P, K});
+          vt::Tensor ot =
+              vt::Tensor::Contiguous(out.data(), odt, q.device, {P, N});
+          vt::Tensor eid =
+              vt::Tensor::Contiguous(ids.data(), vt::DType::kI32, q.device, {P});
+          vt::Tensor wt = vt::Tensor::Contiguous(tower.data(), vt::DType::kF32,
+                                                q.device, {E * N, K});
+          wt.dtype = c.dtype;
+          vt::MatmulBTQuantGrouped(q, ot, at, wt, eid);
+        };
+        vt::cpu::Threadpool tp1(1);
+        vt::cpu::Threadpool tp4(4);
+        {
+          vt::cpu::Threadpool* prev = vt::cpu::Threadpool::SwapForTesting(&tp1);
+          run(one);
+          vt::cpu::Threadpool::SwapForTesting(prev);
+        }
+        {
+          vt::cpu::Threadpool* prev = vt::cpu::Threadpool::SwapForTesting(&tp4);
+          run(four);
+          vt::cpu::Threadpool::SwapForTesting(prev);
+        }
+        CHECK(std::memcmp(one.data(), four.data(), out_bytes) == 0);
+      }
+    }
+  }
+}
+
+TEST_CASE("grouped keep-quant GEMM: a shared activation row broadcasts across "
+          "groups") {
+  // `act.shape[0] == 1` with P > 1: every group reads act[0] (the
+  // MatmulBTQuantGrouped broadcast arm). The per-expert arm reads the same
+  // single row for every pair, so the two must agree bytewise. P > 1 makes the
+  // broadcast real (the act row index is 0 for every group), and a multi-expert
+  // id list keeps the groups distinct.
+  vt::Queue q{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  const int64_t E = 4;
+  const int64_t N = 6;
+  const int64_t P = 5;
+
+  for (const WeightCase& c : kWeightCases) {
+    CAPTURE(std::string(c.name));
+    const int64_t K = 2 * c.block_elems;
+    const GroupedFixture f = MakeGrouped(c, E, N, K, P, 0xB0CAU);
+
+    for (vt::DType adt : {vt::DType::kF32, vt::DType::kBF16}) {
+      CAPTURE(static_cast<int>(adt));
+      // ONE activation row: the first K values of the master copy.
+      std::vector<float> a32(f.a_f32.begin(), f.a_f32.begin() + K);
+      std::vector<uint16_t> a16;
+      void* adata = nullptr;
+      if (adt == vt::DType::kF32) {
+        adata = a32.data();
+      } else {
+        a16.resize(a32.size());
+        for (size_t i = 0; i < a32.size(); ++i) a16[i] = vt::F32ToBF16(a32[i]);
+        adata = a16.data();
+      }
+
+      std::vector<float> og(static_cast<size_t>(P * N), 0.0F);
+      {
+        std::vector<int32_t> ids = f.eids;
+        vt::Tensor at =
+            vt::Tensor::Contiguous(adata, adt, q.device, {1, K});
+        vt::Tensor ot =
+            vt::Tensor::Contiguous(og.data(), vt::DType::kF32, q.device, {P, N});
+        vt::Tensor eid =
+            vt::Tensor::Contiguous(ids.data(), vt::DType::kI32, q.device, {P});
+        vt::Tensor wt = vt::Tensor::Contiguous(
+            const_cast<uint8_t*>(f.tower.data()), vt::DType::kF32, q.device,
+            {E * N, K});
+        wt.dtype = c.dtype;
+        vt::MatmulBTQuantGrouped(q, ot, at, wt, eid);
+      }
+
+      std::vector<float> op(static_cast<size_t>(P * N), 0.0F);
+      for (int64_t p = 0; p < P; ++p) {
+        vt::Tensor at =
+            vt::Tensor::Contiguous(adata, adt, q.device, {1, K});
+        vt::Tensor ot = vt::Tensor::Contiguous(op.data() + p * N,
+                                              vt::DType::kF32, q.device, {1, N});
+        vt::Tensor wt =
+            ExpertSlice(f, c, f.eids[static_cast<size_t>(p)], N, K, q.device);
+        vt::MatmulBTQuant(q, ot, at, wt);
+      }
+
+      CHECK(std::memcmp(og.data(), op.data(),
+                        og.size() * sizeof(float)) == 0);
+    }
+  }
+}

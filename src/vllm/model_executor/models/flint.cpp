@@ -34,6 +34,7 @@
 #include "vt/unaligned.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -946,6 +947,17 @@ DBuf FlintDenseMlp(Dev d, const FlintMlpWeights& w, const Tensor& x) {
   return FlintSharedExpert(d, w, x);
 }
 
+// Test-only observability for the grouped routed-expert branch
+// (FLINT-KQ-ROUTED-GROUPED). NOT a production knob: no environment variable,
+// and the defaults leave the shipped path untouched. The counter proves the
+// branch actually ran; the override produces the per-expert arm's bytes on the
+// SAME weights so a test can compare the two arms bitwise.
+std::atomic<int64_t> g_routed_grouped_calls{0};
+std::atomic<bool> g_routed_force_per_expert{false};
+bool RoutedPerExpertForced() {
+  return g_routed_force_per_expert.load(std::memory_order_relaxed);
+}
+
 // The MoE block: f32 router logits (MatmulBT with an f32 out) -> sigmoid
 // top-k renormalised (MoeRouterTopK, kSigmoid + renormalize) -> per-expert
 // gather/SiLU-MLP/scatter (the mimo_v2.cpp CPU reference path) -> MoeCombine
@@ -1024,43 +1036,86 @@ DBuf FlintMoeBlock(Dev d, const FlintMoeWeights& w, const FlintParams& p,
   std::vector<int32_t> hid(static_cast<size_t>(t * top_k));
   std::vector<int32_t> slot(static_cast<size_t>(t * top_k));
   dtid.Download(d, hid.data());
-  for (int64_t ex = 0; ex < e; ++ex) {
-    std::vector<int32_t> rows;
-    std::vector<int32_t> slots;
-    for (int64_t ti = 0; ti < t; ++ti)
-      for (int64_t kk = 0; kk < top_k; ++kk) {
-        const int64_t idx = ti * top_k + kk;
-        if (hid[static_cast<size_t>(idx)] == static_cast<int32_t>(ex)) {
-          rows.push_back(static_cast<int32_t>(ti));
-          slots.push_back(static_cast<int32_t>(idx));
-          break;
-        }
-      }
-    if (rows.empty()) continue;
-    const int64_t ne = static_cast<int64_t>(rows.size());
-    DBuf gathered(d, DType::kBF16, {ne, p.hidden_size});
-    GatherRows(d, gathered.ptr(), x, rows, p.hidden_size);
-    DBuf g = FlintLinearMatmul(d, gathered.t(),
-                               w.experts[static_cast<size_t>(ex)].gate_proj,
-                               DType::kBF16);
-    DBuf u = FlintLinearMatmul(d, gathered.t(),
-                               w.experts[static_cast<size_t>(ex)].up_proj,
-                               DType::kBF16);
-    DBuf a(d, DType::kBF16, {ne, inter});
-    vt::MoeSiluMul(d.q, a.t(), g.t(), u.t());
-    DBuf o = FlintLinearMatmul(d, a.t(),
-                               w.experts[static_cast<size_t>(ex)].down_proj,
-                               DType::kBF16);
-    for (int64_t i = 0; i < ne; ++i) {
-      // Device-to-device row copy (the mimo_v2.cpp:177 scatter).
+  // The keep-quant routed tier at decode: ONE grouped GEMM per projection over
+  // the [P=top_k, H] pair rows, instead of three fan-outs per non-empty expert.
+  // Restricted to t == 1 so every group is a single activation row, exactly the
+  // shape the per-expert decode path runs; a multi-row expert group would take
+  // the m>1 kMatmulBTQuant shape instead. Prefill keeps the loop below.
+  if (t == 1 && !w.routed_gate_tower.Empty() && !RoutedPerExpertForced()) {
+    g_routed_grouped_calls.fetch_add(1, std::memory_order_relaxed);
+    const int64_t pairs = t * top_k;
+    DBuf act(d, DType::kBF16, {pairs, p.hidden_size});
+    std::vector<int32_t> eids(static_cast<size_t>(pairs));
+    for (int64_t pi = 0; pi < pairs; ++pi) {
+      eids[static_cast<size_t>(pi)] = hid[static_cast<size_t>(pi)];
       d.b.Copy(d.q,
-               static_cast<char*>(expert_out.ptr()) +
-                   static_cast<size_t>(slots[static_cast<size_t>(i)]) *
+               static_cast<char*>(act.ptr()) +
+                   static_cast<size_t>(pi) *
                        static_cast<size_t>(p.hidden_size) * sizeof(uint16_t),
-               static_cast<const char*>(o.ptr()) +
-                   static_cast<size_t>(i) * static_cast<size_t>(p.hidden_size) *
-                       sizeof(uint16_t),
+               static_cast<const char*>(x.data) +
+                   static_cast<size_t>(pi / top_k) *
+                       static_cast<size_t>(p.hidden_size) * sizeof(uint16_t),
                static_cast<size_t>(p.hidden_size) * sizeof(uint16_t));
+    }
+    DBuf deids(d, DType::kI32, {pairs});
+    d.b.Copy(d.q, deids.ptr(), eids.data(), eids.size() * sizeof(int32_t));
+    DBuf g(d, DType::kBF16, {pairs, inter});
+    DBuf u(d, DType::kBF16, {pairs, inter});
+    DBuf a(d, DType::kBF16, {pairs, inter});
+    DBuf o(d, DType::kBF16, {pairs, p.hidden_size});
+    // bf16 out and the separate SiLU-mul reproduce the per-expert sequence
+    // exactly: the fused gate-up op keeps its product in f32, which is a
+    // DIFFERENT numeric contract.
+    vt::MatmulBTQuantGrouped(d.q, g.t(), act.t(),
+                             ResidentWeight(d, w.routed_gate_tower.w), deids.t());
+    vt::MatmulBTQuantGrouped(d.q, u.t(), act.t(),
+                             ResidentWeight(d, w.routed_up_tower.w), deids.t());
+    vt::MoeSiluMul(d.q, a.t(), g.t(), u.t());
+    vt::MatmulBTQuantGrouped(d.q, o.t(), a.t(),
+                             ResidentWeight(d, w.routed_down_tower.w), deids.t());
+    // The down rows are in pair order, which IS the [t, top_k] slot order.
+    d.b.Copy(d.q, expert_out.ptr(), o.ptr(),
+             static_cast<size_t>(pairs) *
+                 static_cast<size_t>(p.hidden_size) * sizeof(uint16_t));
+  } else {
+    for (int64_t ex = 0; ex < e; ++ex) {
+      std::vector<int32_t> rows;
+      std::vector<int32_t> slots;
+      for (int64_t ti = 0; ti < t; ++ti)
+        for (int64_t kk = 0; kk < top_k; ++kk) {
+          const int64_t idx = ti * top_k + kk;
+          if (hid[static_cast<size_t>(idx)] == static_cast<int32_t>(ex)) {
+            rows.push_back(static_cast<int32_t>(ti));
+            slots.push_back(static_cast<int32_t>(idx));
+            break;
+          }
+        }
+      if (rows.empty()) continue;
+      const int64_t ne = static_cast<int64_t>(rows.size());
+      DBuf gathered(d, DType::kBF16, {ne, p.hidden_size});
+      GatherRows(d, gathered.ptr(), x, rows, p.hidden_size);
+      DBuf g = FlintLinearMatmul(d, gathered.t(),
+                                 w.experts[static_cast<size_t>(ex)].gate_proj,
+                                 DType::kBF16);
+      DBuf u = FlintLinearMatmul(d, gathered.t(),
+                                 w.experts[static_cast<size_t>(ex)].up_proj,
+                                 DType::kBF16);
+      DBuf a(d, DType::kBF16, {ne, inter});
+      vt::MoeSiluMul(d.q, a.t(), g.t(), u.t());
+      DBuf o = FlintLinearMatmul(d, a.t(),
+                                 w.experts[static_cast<size_t>(ex)].down_proj,
+                                 DType::kBF16);
+      for (int64_t i = 0; i < ne; ++i) {
+        // Device-to-device row copy (the mimo_v2.cpp:177 scatter).
+        d.b.Copy(d.q,
+                 static_cast<char*>(expert_out.ptr()) +
+                     static_cast<size_t>(slots[static_cast<size_t>(i)]) *
+                         static_cast<size_t>(p.hidden_size) * sizeof(uint16_t),
+                 static_cast<const char*>(o.ptr()) +
+                     static_cast<size_t>(i) * static_cast<size_t>(p.hidden_size) *
+                         sizeof(uint16_t),
+                 static_cast<size_t>(p.hidden_size) * sizeof(uint16_t));
+      }
     }
   }
 
@@ -1083,6 +1138,18 @@ DBuf FlintMoeBlock(Dev d, const FlintMoeWeights& w, const FlintParams& p,
 }
 
 }  // namespace
+
+int64_t FlintRoutedGroupedCallsForTesting() {
+  return g_routed_grouped_calls.load(std::memory_order_relaxed);
+}
+
+void FlintResetRoutedGroupedCallsForTesting() {
+  g_routed_grouped_calls.store(0, std::memory_order_relaxed);
+}
+
+void FlintSetRoutedPerExpertForTesting(bool on) {
+  g_routed_force_per_expert.store(on, std::memory_order_relaxed);
+}
 
 int ArgmaxRow(const float* row, int64_t n) {
   int best = 0;
