@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -95,23 +96,29 @@ void RetiredDoubleThetaRope(std::vector<float>& q, int rot, double base, int pos
   }
 }
 
+// vt::Tensor is a non-owning view. A deque keeps each buffer at a stable
+// address for the whole process, so every view outlives its use and the
+// container frees the memory at exit instead of leaking it.
 Tensor MakeQ(const std::vector<float>& v) {
-  float* buf = new float[v.size()];
-  std::memcpy(buf, v.data(), v.size() * sizeof(float));
-  return Tensor::Contiguous(buf, vt::DType::kF32, vt::Device{vt::DeviceType::kCPU},
+  static std::deque<std::vector<float>> store;
+  store.push_back(v);
+  return Tensor::Contiguous(store.back().data(), vt::DType::kF32,
+                            vt::Device{vt::DeviceType::kCPU},
                             {1, 1, (int64_t)v.size()});
 }
 
 Tensor MakeK() {
-  float* buf = new float[128]();
-  return Tensor::Contiguous(buf, vt::DType::kF32, vt::Device{vt::DeviceType::kCPU},
-                            {1, 1, 128});
+  static std::deque<std::vector<float>> store;
+  store.emplace_back(128, 0.0f);
+  return Tensor::Contiguous(store.back().data(), vt::DType::kF32,
+                            vt::Device{vt::DeviceType::kCPU}, {1, 1, 128});
 }
 
 Tensor MakePositions(int32_t p) {
-  int32_t* buf = new int32_t(p);
-  return Tensor::Contiguous(buf, vt::DType::kI32, vt::Device{vt::DeviceType::kCPU},
-                            {1});
+  static std::deque<int32_t> store;
+  store.push_back(p);
+  return Tensor::Contiguous(&store.back(), vt::DType::kI32,
+                            vt::Device{vt::DeviceType::kCPU}, {1});
 }
 
 }  // namespace

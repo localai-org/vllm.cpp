@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -73,10 +74,13 @@ FinaleFixture LoadFixture() {
   return fx;
 }
 
+// vt::Tensor is a non-owning view. A deque keeps every row's storage at a
+// stable address for the whole process, so the view outlives its use and the
+// container frees the memory at exit instead of leaking it.
 Tensor MakeF32Row(const std::vector<float>& v) {
-  float* buf = new float[v.size()];
-  std::memcpy(buf, v.data(), v.size() * sizeof(float));
-  return Tensor::Contiguous(buf, vt::DType::kF32,
+  static std::deque<std::vector<float>> store;
+  store.push_back(v);
+  return Tensor::Contiguous(store.back().data(), vt::DType::kF32,
                             vt::Device{vt::DeviceType::kCPU},
                             {1, (int64_t)v.size()});
 }
@@ -88,13 +92,12 @@ std::vector<float> RunProduction(const std::vector<float>& x,
                                  const std::vector<float>& gamma) {
   Tensor tx = MakeF32Row(x);
   Tensor tg = MakeF32Row(gamma);
-  float* rbuf = new float[res_in.size()];
-  std::memcpy(rbuf, res_in.data(), res_in.size() * sizeof(float));
-  float* obuf = new float[res_in.size()]();
-  Tensor res = Tensor::Contiguous(rbuf, vt::DType::kF32,
+  std::vector<float> rbuf = res_in;
+  std::vector<float> obuf(res_in.size(), 0.0f);
+  Tensor res = Tensor::Contiguous(rbuf.data(), vt::DType::kF32,
                                   vt::Device{vt::DeviceType::kCPU},
                                   {1, (int64_t)res_in.size()});
-  Tensor out = Tensor::Contiguous(obuf, vt::DType::kF32,
+  Tensor out = Tensor::Contiguous(obuf.data(), vt::DType::kF32,
                                   vt::Device{vt::DeviceType::kCPU},
                                   {1, (int64_t)res_in.size()});
   vllm::Kolibri11AddRmsNormF32(tx, tg, res, out, kEps, true);

@@ -10,6 +10,8 @@
 // Red-first: the adversarial row makes the f32 sum and the double sum of
 // f32-rounded squares produce different scales; the control row is exact in
 // both forms.
+#include <deque>
+
 #include <doctest/doctest.h>
 
 #include <cmath>
@@ -55,20 +57,22 @@ void RefF32SumNorm(const std::vector<float>& x, const std::vector<float>& w,
   for (int64_t i = 0; i < kH; ++i) y[(size_t)i] = x[(size_t)i] * inv * w[(size_t)i];
 }
 
+// vt::Tensor is a non-owning view. A deque keeps each row at a stable address
+// for the whole process, so every view outlives its use and the container
+// frees the memory at exit instead of leaking it.
 Tensor MakeQ(const std::vector<float>& v) {
-  float* buf = new float[v.size()];
-  std::memcpy(buf, v.data(), v.size() * sizeof(float));
-  return Tensor::Contiguous(buf, vt::DType::kF32, vt::Device{vt::DeviceType::kCPU},
-                            {1, 1, kH});
+  static std::deque<std::vector<float>> store;
+  store.push_back(v);
+  return Tensor::Contiguous(store.back().data(), vt::DType::kF32,
+                            vt::Device{vt::DeviceType::kCPU}, {1, 1, kH});
 }
 
 Tensor MakeW() {
-  std::vector<float> w((size_t)kH);
+  static std::deque<std::vector<float>> store;
+  std::vector<float>& w = store.emplace_back((size_t)kH);
   for (int64_t i = 0; i < kH; ++i) w[(size_t)i] = 0.75f + 0.0625f * (float)(i % 9);
-  float* buf = new float[(size_t)kH];
-  std::memcpy(buf, w.data(), sizeof(float) * (size_t)kH);
-  return Tensor::Contiguous(buf, vt::DType::kF32, vt::Device{vt::DeviceType::kCPU},
-                            {kH});
+  return Tensor::Contiguous(w.data(), vt::DType::kF32,
+                            vt::Device{vt::DeviceType::kCPU}, {kH});
 }
 
 }  // namespace
