@@ -109,7 +109,8 @@ struct ArmResult {
 ArmResult RunArm(const std::vector<int32_t>& prompt_ids,
                  const std::vector<float>& cpu_first,
                  const HfConfig& config, vt::Queue& q,
-                 vllm::LoadedModel& model, const char* label) {
+                 vllm::LoadedModel& model, const char* label,
+                 int chain_steps = kGreedySteps) {
   const auto forward = [&](const std::vector<int32_t>& ids) {
     Step s(ids, config, q);
     return vllm::ModelRegistry::Forward(model, s.input);
@@ -134,7 +135,7 @@ ArmResult RunArm(const std::vector<int32_t>& prompt_ids,
   // row — RECORDED, not pinned; the W0 record explains why: the chain is
   // epoch-dependent and the distance legs carry the regression power).
   std::vector<int32_t> ids = prompt_ids;
-  for (int step = 0; step < kGreedySteps; ++step) {
+  for (int step = 0; step < chain_steps; ++step) {
     const vllm::ForwardLogits l = forward(ids);
     const int64_t last = static_cast<int64_t>(ids.size() - 1) *
                          static_cast<int64_t>(config.vocab_size);
@@ -241,4 +242,128 @@ TEST_CASE("flint TT stage-2 gate: the device-attention arm holds the host "
   // record): each arm's per-leg chain stays in the log for the evidence.
   (void)host.chain;
   (void)device.chain;
+}
+
+// ---- THE PERMUTATION MATRIX (red-before, TEST-ONLY) ------------------------
+//
+// The FINDING in docs/bench-evidence/flint-p150-stage2-gate-20261101/README.md
+// records that identical device-attention forwards measure different
+// first-token distances depending on their in-process predecessor (fresh
+// device-first 2.540e-2, host-then-device 2.200e-1 recorded, device-then-device
+// 5.050e-1 -- 1 percent OVER the 0.50 fence). This case runs the arm ORDERS in
+// one process and RECORDS the matrix (issue
+// ISSUE-LOCAL-01M9A7KZ1Q1ZW93QHEZ64KQKTN).
+//
+// It asserts NO fence on the orders: the verdict is not established yet. It
+// asserts only invariants that must hold independent of the mechanism -- every
+// rel_rms/max_abs is finite and every requested chain token is recorded.
+//
+// HISTORY IS THE ORDER: the driver runs ONE order per process
+// (FLINT_TT_PERM_ORDERS=<order> plus the doctest case filter), so that order's
+// history is exactly the order. Running several orders in one process is
+// allowed but cumulative: each order inherits the previous one's pool/slot
+// sequence, and the printed matrix labels that.
+//
+// FLINT_TT_PERM_CHAIN_STEPS (default 1, clamped to [0, kGreedySteps]) is the
+// greedy chain each arm records. The default is 1 to fit the gate budget; the
+// pre-adoption gate ran 8, so FLINT_TT_PERM_CHAIN_STEPS=8 restores exactly that
+// longer in-process history and is the run that can test whether the recorded
+// 5.050e-1 needs it.
+TEST_CASE("flint TT stage-2 gate: the device-attention first-token band "
+          "under arm-order permutations (recorded, no fence)") {
+  if (!std::filesystem::exists(kPublishedGguf)) {
+    MESSAGE("SKIP: " << kPublishedGguf << " not mounted");
+    return;
+  }
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIP: no Tenstorrent device backend");
+    return;
+  }
+  const char* keep_quant = std::getenv("VT_FLINT_KEEP_QUANT");
+  REQUIRE(keep_quant != nullptr);
+  REQUIRE(keep_quant[0] == '1');
+
+  int chain_steps = 1;
+  if (const char* cs = std::getenv("FLINT_TT_PERM_CHAIN_STEPS")) {
+    chain_steps = std::atoi(cs);
+    if (chain_steps < 0) chain_steps = 0;
+    if (chain_steps > kGreedySteps) chain_steps = kGreedySteps;
+  }
+
+  vllm::GgufFile gguf = vllm::GgufFile::Open(kPublishedGguf);
+  const HfConfig config = vllm::FlintHfConfigFromGguf(gguf);
+  const vllm::ModelRegistration& reg = vllm::ModelRegistry::Resolve(config);
+  REQUIRE(reg.architecture == "FlintForCausalLM");
+  reg.factory->parse_config(config);
+  vllm::ModelSource source =
+      vllm::ModelSource::FromGguf(gguf, vt::DeviceType::kTENSTORRENT);
+  std::unique_ptr<vllm::LoadedModel> model = vllm::ModelRegistry::Load(
+      config, source);
+  REQUIRE(model != nullptr);
+
+  vt::Backend& be = vt::GetBackend(vt::DeviceType::kTENSTORRENT);
+  vt::Queue q = be.CreateQueue();
+  reg.factory->prepare(*model, config, q);
+
+  vllm::tok::Tokenizer tok = vllm::tok::Tokenizer::FromGguf(gguf);
+  const std::vector<int32_t> prompt_ids =
+      tok.Encode("The capital of France is");
+  REQUIRE(!prompt_ids.empty());
+
+  const std::unique_ptr<vllm::FlintWeights> cpu_ref_weights =
+      std::make_unique<vllm::FlintWeights>(
+          vllm::LoadFlintFromGguf(gguf, config));
+  std::vector<int32_t> pos(prompt_ids.size());
+  for (size_t i = 0; i < pos.size(); ++i)
+    pos[i] = static_cast<int32_t>(i);
+  const std::vector<float> cpu_first = vllm::FlintModel::Forward(
+      prompt_ids, pos, *cpu_ref_weights, config);
+  REQUIRE(!cpu_first.empty());
+
+  // The four orders: D = the device arm (VT_FLINT_TT_DEVICE_ATTN=1), H = the
+  // host arm (=0). (a) device-first is the fresh-process control.
+  const auto sequence_of = [](char order) -> const char* {
+    switch (order) {
+      case 'a': return "D";
+      case 'b': return "HD";
+      case 'c': return "DD";
+      case 'd': return "DHD";
+      default: return nullptr;
+    }
+  };
+
+  const char* orders_env = std::getenv("FLINT_TT_PERM_ORDERS");
+  const std::string orders = orders_env != nullptr ? orders_env : "a,b,c,d";
+  size_t at = 0;
+  while (at <= orders.size()) {
+    size_t comma = orders.find(',', at);
+    if (comma == std::string::npos) comma = orders.size();
+    const std::string name = orders.substr(at, comma - at);
+    at = comma + 1;
+    if (name.empty()) continue;
+    const char order = name[0];
+    const char* seq = sequence_of(order);
+    if (seq == nullptr) {
+      CHECK_MESSAGE(false, "unknown order '" << name << "' (expected a, b, c or d)");
+      continue;
+    }
+    for (int step = 0; seq[step] != '\0'; ++step) {
+      const char arm = seq[step];
+      setenv(kDeviceAttnEnv, arm == 'D' ? "1" : "0", 1);
+      const std::string label = std::string("perm-") + order + "-" +
+                                std::to_string(step + 1) + "-" + arm;
+      const ArmResult r = RunArm(prompt_ids, cpu_first, config, q, *model,
+                                 label.c_str(), chain_steps);
+      std::fprintf(stderr,
+                   "[flint-tt-perm] order=%c step=%d arm=%c rel_rms=%.3e "
+                   "max_abs=%.3e chain=[%s ]\n",
+                   order, step + 1, arm, r.rel_rms, r.max_abs,
+                   r.chain_str.c_str());
+      // ORDER-INDEPENDENT INVARIANTS ONLY -- no fence on the band yet.
+      CHECK(std::isfinite(r.rel_rms));
+      CHECK(std::isfinite(r.max_abs));
+      CHECK(r.chain.size() == static_cast<size_t>(chain_steps));
+    }
+    unsetenv(kDeviceAttnEnv);
+  }
 }
