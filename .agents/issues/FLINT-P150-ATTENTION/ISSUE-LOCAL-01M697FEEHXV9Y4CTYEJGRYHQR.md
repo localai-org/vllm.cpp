@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01M697FEEHXV9Y4CTYEJGRYHQR
 Title: Flint TT dense-MLP gate/up staging produces allocation-order-dependent outliers on the P150
 Row: FLINT-P150-ATTENTION
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-10-31
-Updated: 2026-10-31
-Closed: -
+Updated: 2026-12-08
+Closed: 2026-12-08
 
 ## Problem
 
@@ -16,4 +16,22 @@ The W2 record (docs/bench-evidence/flint-tt-w2-20261025/report.md section 3, rea
 
 ## Resolution
 
--
+RESOLVED 2026-12-08 (record reconciliation). This issue described the same
+defect its sibling issue `ISSUE-LOCAL-01M6BQY53TJ3PPEVT7DT472HQP`
+(FLINT-TT-DENSE-MLP-STAGING, CLOSED 2026-11-02) attributed and repaired:
+the dense gate/up/down staging's down matmul downloaded through a borrowed
+pool block, and `EnsureHostBytes`
+(src/vt/tenstorrent/tenstorrent_residency.cpp) picked the host write width
+from the slot's registered capacity instead of the shadow's dtype. The
+landed fix is f4725780b on main, which writes the shadow's own dtype and
+demotes the capacity to a size check. The band this issue said no
+model-level gate could hold now holds under BOTH arms at the stage-2 gate
+(docs/bench-evidence/flint-p150-stage2-gate-20261101/README.md,
+2026-11-03): host arm rel_rms 2.198e-1 / max_abs 3.335e+1, device-attention
+arm rel_rms 2.200e-1 / max_abs 3.956e+1, both inside the 0.50 / 64.0
+drift-tolerant fence with 3/3 reps bit-identical before and after the
+adoption flip, and device attention is ADOPTED default-ON (the
+`VT_FLINT_TT_DEVICE_ATTN=0` opt-out stays reachable). Stage-2 adoption of
+this row is unblocked; the named residual (the stage-2 README's
+unpinned-arms finding: the device-attention model-level distance is
+history-dependent) stays named, owed at the pool/slot-sequence level.
