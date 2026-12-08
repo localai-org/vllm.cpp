@@ -124,19 +124,16 @@ void StoreRowF32(const Tensor& t, int64_t elem_offset, int64_t n, const float* s
 // PERF-CPU-ATTN-NEON. The K dot-product and the V accumulation below run the
 // SAME math as the scalar reference, one float32x4 at a time, aarch64 only
 // (default on; `VT_CPU_PAGED_ATTN_NEON=0` rolls back to the scalar body, the
-// reference and the non-aarch64 path). Two consequences the scalar body does
-// not have:
-//   1. The K reduction order changes (four interleaved lanes summed by
-//      vaddvq_f32 instead of a strictly sequential f32 chain), so the NEON path
-//      is NOT bit-identical to the scalar one. It is adjudicated by the model
-//      gates, not by a memcmp: the unit sweep bounds the score/output drift
-//      (tests/vt/test_ops_paged_attn_neon.cpp) and the kolibri battery —
-//      including the W3 near-tie ARGMAX chain — is the contract. The V
-//      accumulation, by contrast, is BIT-IDENTICAL to the scalar reference:
-//      both walk ascending j per output element, so the lane uses vmul + vadd
-//      and never a fused multiply-add (2026-12-08: the fusion drifted the V
-//      output by up to 6.3e-5 relative, and together with the 4-lane K
-//      reduction it flipped Flint keep-quant tokens).
+// reference and the non-aarch64 path). Two facts about the lane:
+//   1. The K reduction folds four-wide lanes into the running sum in element
+//      order, and the V accumulation is non-fused (vmul + vadd, never a fused
+//      multiply-add). Both keep the scalar body's summation order, so the arm
+//      is bit-identical to the default scalar body. The unit test adjudicates
+//      that per case with a memcmp (tests/vt/test_ops_paged_attn_neon.cpp:270-272),
+//      the model token gate is the end-to-end check, and the kolibri battery —
+//      including the W3 near-tie ARGMAX chain — is the contract. (2026-12-08:
+//      the fused draft drifted the V output by up to 6.3e-5 relative and, with
+//      the 4-lane K reduction, flipped Flint keep-quant tokens.)
 //   2. Every width the vector path serves must be a multiple of the 4-lane
 //      group in BOTH d (K/Q width) and d_v (V width); anything else, and any
 //      non-aarch64 build, falls back to the untouched scalar body below.
