@@ -6,7 +6,9 @@ spec `.agents/specs/flint-p150-stage2-gate.md`, issue
 `row/FLINT-P150-STAGE2-GATE`, base spec+issue commit `b09c7330f` on top of
 the cured blocker `f4725780b` (the FLINT-TT-DENSE-MLP-STAGING
 `EnsureHostBytes` fix; the same-day `fd15425a1` is only the handoff-note
-move into this evidence directory). Date 2026-11-03.
+move into the sibling directory
+`docs/bench-evidence/flint-tt-dense-mlp-staging-20261101/`). Date
+2026-11-03.
 
 ## The gate case
 
