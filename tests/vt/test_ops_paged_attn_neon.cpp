@@ -4,19 +4,16 @@
 // ISSUE-LOCAL-01M4EQ7TPR5Q7JQGNM8628X9HW, row MODEL-TEXT-kolibri-1-kolibri1-for-causal-lm).
 //
 // The scalar paged-attention kernel (src/vt/cpu/cpu_paged_attn.cpp) is the
-// ORACLE here. The aarch64 NEON lane behind VT_CPU_PAGED_ATTN_NEON changes the
-// K-REDUCTION ORDER (four interleaved fma lanes summed by vaddvq_f32 instead
-// of a strictly sequential f32 chain), so the envelope is NOT bit-exact — a
-// memcmp gate would be the wrong instrument by construction. The envelope
-// chosen, stated before the first run:
-//   - the raw Q.K^T scores may drift by <= 1e-4 absolute (<= 32 fma groups of
-//     dh <= 128 reordered; softmax sits on top of `scale`-damped logits);
-//   - the OUTPUT rows are compared with a mixed tolerance that is tight on the
-//     absolute scale the tests generate (|values| <= 1): rel 2e-5 OR abs 2e-6,
-//     i.e. f32-accumulation noise, not a relaxed tolerance.
-// Whether that drift is acceptable in production is adjudicated by the model
-// gates (kolibri 234/234, W3 900/900 + ARGMAX 141/145 near-tie chain), not by
-// this file. On non-aarch64 the file SKIPS LOUDLY: the NEON lane cannot exist
+// ORACLE here. The aarch64 NEON lane behind VT_CPU_PAGED_ATTN_NEON keeps the
+// scalar reference's exact arithmetic order: the product is computed four-wide
+// but the lanes join the running sum one at a time in element order, and the V
+// accumulation is a non-fused per-element chain. The envelope is therefore
+// BIT-EXACT for every served x4 shape (memcmp), stronger than the original
+// drift envelope. KERNEL-ATTN-PAGED-NEON-EXACT (2026-12-08) established it:
+// the earlier 4-lane FMA DAG drifted Flint logits into hard token flips.
+// Whether the lane is worth its time in production is adjudicated by the model
+// gates (kolibri battery and the Flint keep-quant token gate), not by this
+// file. On non-aarch64 the file SKIPS LOUDLY: the NEON lane cannot exist
 // there and the scalar oracle would be compared with itself.
 //
 // Sweep (all randomized, xorshift-seeded and deterministic): T in {1, 2, 8,
@@ -263,17 +260,16 @@ void RunPair(const Sweep& c, DType q_dt, DType kv_dt, DType out_dt, uint32_t see
     if (p != nullptr) std::memcpy(v.data(), p, out_elems * sizeof(float));
     return v;
   };
-  // THE C CONTRACT: the scalar body computes the same fused 4-lane DAG as
-  // the lane, so the two arms are BIT-EQUAL in every x4 case — per case,
-  // not aggregate. Reverting the scalar body to the old non-fused sequential
-  // arithmetic makes this REQUIRE red on the first x4 shape. (Branch reach
-  // of the lane is proven by mutation review: deleting the branch changes
-  // nothing byte-wise under this contract, only time — the arms are one
-  // algorithm by construction.)
+  // THE C CONTRACT: the lane and the DEFAULT scalar body implement the same
+  // arithmetic order, so the two arms are BIT-EQUAL in every x4 case — per
+  // case, not aggregate. Changing either body's rounding order makes this
+  // REQUIRE red on the first x4 shape. (Branch reach of the lane is proven by
+  // mutation review: deleting the branch changes nothing byte-wise under this
+  // contract, only time — the arms are one algorithm by construction.)
   ++g_neon_cases;
   REQUIRE_MESSAGE(std::memcmp(neon.data(), scalar.data(), out_bytes) == 0,
-                  c.name << " NEON arm is NOT bit-equal to the FMA-contracted "
-                            "scalar body — the arms diverged");
+                  c.name << " NEON arm is NOT bit-equal to the scalar body — "
+                            "the arms diverged");
   // F2: the x4-fallback guarantee. The lane dispatches only when BOTH d and
   // d_v are multiples of 4 (cpu_paged_attn.cpp NEON predicate); a non-x4
   // shape must be BIT-EXACT with the scalar oracle — the fallback IS the
@@ -364,10 +360,13 @@ TEST_CASE("PERF-CPU-ATTN-NEON: NEON lane matches the scalar oracle over the swee
   // is about the NEON lane's own bit-identity; the BFDOT case below owns the
   // opt-in arm.
   setenv("VT_CPU_KOLIBRI_BF16_DOT", "0", 1);
-  // FIX-PAGED-REGRESSION: this sweep adjudicates the FMA-contracted scalar
-  // body, which is now the VT_CPU_PAGED_ATTN_SCALAR_FMA=1 opt-in arm — the
-  // default restored the pre-batch sequential order (bisect: 2cd6b8a14).
-  setenv("VT_CPU_PAGED_ATTN_SCALAR_FMA", "1", 1);
+  // KERNEL-ATTN-PAGED-NEON-EXACT: this sweep adjudicates the DEFAULT scalar
+  // body (the pre-batch sequential order), which is the reference the NEON
+  // lane must now match bit-for-bit. The FMA-contracted scalar body is the
+  // separate VT_CPU_PAGED_ATTN_SCALAR_FMA=1 opt-in arm and is not this
+  // contract (2026-12-08: the 4-lane FMA DAG drifted Flint logits into hard
+  // token flips, so the lane was made bit-identical to the default).
+  unsetenv("VT_CPU_PAGED_ATTN_SCALAR_FMA");
   const std::vector<DType> kv_dts = {DType::kF32, DType::kF16, DType::kBF16, DType::kI8};
   const std::vector<DType> q_dts = {DType::kF32, DType::kBF16};
   const std::vector<DType> out_dts = {DType::kF32, DType::kBF16};
@@ -491,7 +490,7 @@ TEST_CASE("PERF-CPU-ATTN-NEON: NEON lane matches the scalar oracle over the swee
                                            << " fallback-gated configurations");
   MESSAGE("fallback-gated runs bit-exact: " << g_fallback_bitexact_cases << "/"
             << g_fallback_cases);
-  MESSAGE("NEON arm bit-equal to the FMA-contracted scalar body in "
+  MESSAGE("NEON arm bit-equal to the default scalar body in "
           << g_neon_cases << " of " << g_neon_cases << " swept configurations");
   unsetenv("VT_CPU_KOLIBRI_BF16_DOT");
 }

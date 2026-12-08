@@ -124,14 +124,16 @@ void StoreRowF32(const Tensor& t, int64_t elem_offset, int64_t n, const float* s
 // PERF-CPU-ATTN-NEON. The K dot-product and the V accumulation below run the
 // SAME math as the scalar reference, one float32x4 at a time, aarch64 only
 // (default on; `VT_CPU_PAGED_ATTN_NEON=0` rolls back to the scalar body, the
-// reference and the non-aarch64 path). Two consequences the scalar body does
-// not have:
-//   1. The K reduction order changes (four interleaved lanes summed by
-//      vaddvq_f32 instead of a strictly sequential f32 chain), so the NEON path
-//      is NOT bit-identical to the scalar one. It is adjudicated by the model
-//      gates, not by a memcmp: the unit sweep bounds the score/output drift
-//      (tests/vt/test_ops_paged_attn_neon.cpp) and the kolibri battery —
-//      including the W3 near-tie ARGMAX chain — is the contract.
+// reference and the non-aarch64 path). Two facts about the lane:
+//   1. The K reduction folds four-wide lanes into the running sum in element
+//      order, and the V accumulation is non-fused (vmul + vadd, never a fused
+//      multiply-add). Both keep the scalar body's summation order, so the arm
+//      is bit-identical to the default scalar body. The unit test adjudicates
+//      that per case with a memcmp (tests/vt/test_ops_paged_attn_neon.cpp:270-272),
+//      the model token gate is the end-to-end check, and the kolibri battery —
+//      including the W3 near-tie ARGMAX chain — is the contract. (2026-12-08:
+//      the fused draft drifted the V output by up to 6.3e-5 relative and, with
+//      the 4-lane K reduction, flipped Flint keep-quant tokens.)
 //   2. Every width the vector path serves must be a multiple of the 4-lane
 //      group in BOTH d (K/Q width) and d_v (V width); anything else, and any
 //      non-aarch64 build, falls back to the untouched scalar body below.
@@ -536,16 +538,24 @@ using vt::cpu::PagedAttnKDotBfDot;
               const int64_t blk = btab[r * bt_row + (j / block_size) * bt_col];
               const int64_t off = j % block_size;
               const int64_t kbase = blk * kc_blk + off * kc_pg + g * kc_hd;
-              float dot;
+              float dot = 0.0f;
               if (bfdot_k) {
                 dot = PagedAttnKDotBfDot(q_bf, reinterpret_cast<const uint16_t*>(k_base) + kbase, d);
               } else {
-              float32x4_t vacc = vdupq_n_f32(0.0f);
-              for (int64_t e = 0; e < d; e += 4)
-                vacc = vfmaq_f32(vacc, vld1q_f32(q + e),
-                                 KvElem4<decltype(kv_tag)::value>(k_base, kbase + e, k_scale));
-              // Lane-serial-in-block, block-sequential: NOT the scalar order.
-              dot = vaddvq_f32(vacc);
+              // BIT-IDENTICAL to the scalar chain: the product is computed
+              // four-wide, then the four lanes join one at a time in element
+              // order. A 4-lane accumulator reduced by vaddvq is faster but
+              // changes the rounding order, and the Flint logits amplify that
+              // drift into hard token flips (measured 2026-12-08).
+              for (int64_t e = 0; e < d; e += 4) {
+                const float32x4_t prod =
+                    vmulq_f32(vld1q_f32(q + e),
+                              KvElem4<decltype(kv_tag)::value>(k_base, kbase + e, k_scale));
+                dot += vgetq_lane_f32(prod, 0);
+                dot += vgetq_lane_f32(prod, 1);
+                dot += vgetq_lane_f32(prod, 2);
+                dot += vgetq_lane_f32(prod, 3);
+              }
               }
               dot *= scale;
               if (softcap > 0.0f) dot = softcap * std::tanh(dot / softcap);
@@ -570,7 +580,14 @@ using vt::cpu::PagedAttnKDotBfDot;
               const float32x4_t pwv = vdupq_n_f32(pw);
               for (int64_t e = 0; e < d_v; e += 4) {
                 float32x4_t a = vld1q_f32(acc.data() + e);
-                a = vfmaq_f32(a, pwv, KvElem4<decltype(kv_tag)::value>(v_base, vbase + e, v_scale));
+                // NON-FUSED on purpose. The scalar reference rounds the
+                // product and then the sum, and this loop visits e and j in
+                // exactly its order, so vmul + vadd is BIT-IDENTICAL to it.
+                // vfmaq rounds once and drifts (measured up to 6.3e-5 relative
+                // on the V output, where the K-dot drifts by a few ulp).
+                const float32x4_t vv =
+                    KvElem4<decltype(kv_tag)::value>(v_base, vbase + e, v_scale);
+                a = vaddq_f32(a, vmulq_f32(pwv, vv));
                 vst1q_f32(acc.data() + e, a);
               }
             }
