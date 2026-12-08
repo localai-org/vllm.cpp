@@ -26,6 +26,18 @@
 
 namespace vt::tenstorrent {
 namespace {
+// TEST-ONLY composed-norm capture slot (row
+// BACKEND-TENSTORRENT-RMSNORM-COMPOSED-STALE). Null in production: a test
+// installs a callback to observe the row-scale broadcast of RmsNormKernel
+// (the logical `inv`/`norm` operands and the pre-gamma product) so the
+// stale-padding read is visible from the public op seam. The production cost
+// is one predictable null check per norm call; there is no env knob and no
+// captured data unless a test asks for it.
+using RmsNormComposedDebugHook = void (*)(uint32_t rows, uint32_t d,
+                                          const float* inv, const float* norm,
+                                          const float* product);
+RmsNormComposedDebugHook g_rmsnorm_composed_debug = nullptr;
+
 // Publish a device result as the current value of `out` WITHOUT downloading
 void CommitDevice2D(Tensor& out, ttnn::Tensor dev) {
   VT_CHECK(out.rank == 2 && out.IsContiguous(),
@@ -35,6 +47,12 @@ void CommitDevice2D(Tensor& out, ttnn::Tensor dev) {
 }
 
 }  // namespace
+
+// TEST-ONLY seam: see the capture slot above. Defined here so a test TU can
+// install a hook without an internal header, and left as the only writer.
+void SetRmsNormComposedDebugHookForTest(RmsNormComposedDebugHook hook) {
+  g_rmsnorm_composed_debug = hook;
+}
 
 // Host wrote `out` in place — drop any device shadow.
 void CommitHost(Tensor& out) {
@@ -1028,19 +1046,19 @@ void RmsNormKernel(Queue&, Tensor& out, const Tensor& x, const Tensor& weight,
 
   // W1 REPAIR (row BACKEND-TENSTORRENT): the device default is the composed
   // f32 chain (x^2 -> mean -> +eps -> rsqrt -> scale -> gamma) with the row
-  // scale delivered as a 3D-broadcast multiply — inv reshaped [rows,1,1]
-  // against norm [rows,1,d], the tenstorrent_gdn.cpp delta-rule pattern. It
-  // is BIT-EXACT against the CPU arm on every captured in-model row
+  // scale delivered as a ROW_MAJOR [rows,1] multiply against norm [rows,d].
+  // It is BIT-EXACT against the CPU arm on every captured in-model row
   // (normrow-000..007 plus the random row: sum ratio 1, max_abs 0, 0
   // differing elements), where the pinned ttnn::rms_norm reads 0.9899-1.0077
-  // input-dependently. The refused plain 2D multiply leaked the padded-tile
-  // garbage of the [rows,1] operand into every column; the 3D reshape hits a
-  // broadcast path that does not. VT_TT_RMSNORM_COMPOSED selects the row-
-  // scale delivery for A/B (default 2):
+  // input-dependently. VT_TT_RMSNORM_COMPOSED selects the row-scale delivery
+  // for A/B (default 3):
   //   1 repeat+same-shape multiply  (refused in-model: binary_ng "Invalid
   //     subtile broadcast type" — kept only to prove reachability)
-  //   2 3D-broadcast multiply       (the default)
-  //   3 ROW_MAJOR inv multiply      (no tile padding to leak; also exact)
+  //   2 3D-broadcast multiply       (DEFECTIVE: the [rows,1,1] TILE operand's
+  //     non-logical columns are recycled from a previous tenant and the
+  //     multiply reads them; row BACKEND-TENSTORRENT-RMSNORM-COMPOSED-STALE,
+  //     kept as the A/B arm that reproduces it)
+  //   3 ROW_MAJOR inv multiply      (the default: no tile padding to leak)
   //   4 matmul outer product        (diagnostic: the gdn record shows matmul
   //     MACs truncate f32 to tf32 on this pin, so this arm is ~2^-11-bounded)
   // The pinned ttnn::rms_norm arm stays behind VT_TT_RMSNORM_TTNN=1.
@@ -1049,7 +1067,7 @@ void RmsNormKernel(Queue&, Tensor& out, const Tensor& x, const Tensor& weight,
         std::getenv("VT_TT_RMSNORM_TTNN")[0] == '1')
       return 0;
     const char* e = std::getenv("VT_TT_RMSNORM_COMPOSED");
-    return e != nullptr && *e ? std::atoi(e) : 2;
+    return e != nullptr && *e ? std::atoi(e) : 3;
   }();
   if (rms_composed == 0) {
     dev_y = ttnn::rms_norm(norm_f32, args.eps, wf32);
@@ -1093,6 +1111,17 @@ void RmsNormKernel(Queue&, Tensor& out, const Tensor& x, const Tensor& weight,
         dev_y = ttnn::multiply(norm_f32, ttnn::matmul(inv_t, ones_t));
         break;
       }
+    }
+    if (g_rmsnorm_composed_debug != nullptr) {
+      // TEST-ONLY: read the logical operands and the pre-gamma row-scale
+      // product back to the host for the installed hook. Never reached in
+      // production (the slot is null there).
+      const std::vector<float> inv_h = inv.to_vector<float>();
+      const std::vector<float> norm_h = norm_f32.to_vector<float>();
+      const std::vector<float> prod_h = dev_y.to_vector<float>();
+      g_rmsnorm_composed_debug(static_cast<uint32_t>(rows),
+                               static_cast<uint32_t>(d), inv_h.data(),
+                               norm_h.data(), prod_h.data());
     }
     dev_y = ttnn::multiply(dev_y, wf32);
   }
