@@ -18,6 +18,7 @@
 // envelope W1's synthetic gate and the kolibri1 W3 gate use, not re-derived.
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -36,6 +37,7 @@
 #include "vllm/model_executor/models/qwen3_5.h"  // ForwardLogits
 #include "vllm/transformers_utils/hf_config.h"
 #include "vt/device.h"
+#include "vt/dtype.h"
 
 #ifndef FLINT_GOLDENS
 #define FLINT_GOLDENS "tests/vllm/models/flint_goldens_q4_k_m.json"
@@ -425,4 +427,156 @@ TEST_CASE("flint keepquant: the paged arm replays the oracle golden in-band") {
                                          << hard_flips << " hard, worst gap "
                                          << worst_gap);
   CHECK(hard_flips == 0);
+}
+
+// FLINT-KQ-ROUTED-GROUPED: the DECODE-shaped reachability gate. At t == 1 the
+// keep-quant routed tier takes the grouped GEMM branch
+// (src/vllm/model_executor/models/flint.cpp FlintMoeBlock); every other
+// serving test feeds the whole sequence (t > 1) and never reaches it. This
+// test prefills a short prompt, then decodes ONE token through the production
+// entry point, and asserts (i) the branch actually ran (a counter the test
+// reads; no production env knob) and (ii) its output equals the per-expert
+// path's, bit for bit, on the same weights (the same forward with the grouped
+// branch forced off through the test-only override).
+TEST_CASE("flint keepquant: a decode step reaches the grouped routed branch and "
+          "matches the per-expert path bitwise") {
+  if (!std::filesystem::exists(kPublishedGguf)) {
+    MESSAGE("SKIP: " << kPublishedGguf << " not mounted");
+    return;
+  }
+  KeepQuantEnv env;
+  vllm::GgufFile gguf = vllm::GgufFile::Open(kPublishedGguf);
+  const HfConfig config = vllm::FlintHfConfigFromGguf(gguf);
+  const vllm::FlintParams p = vllm::ParseFlintParams(config);
+  vllm::ModelSource source =
+      vllm::ModelSource::FromGguf(gguf, vt::DeviceType::kCPU);
+  std::unique_ptr<vllm::LoadedModel> model =
+      vllm::ModelRegistry::Load(config, source);
+  REQUIRE(model != nullptr);
+  vt::Queue queue{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+
+  constexpr int64_t kBs = 16;
+  constexpr int64_t kNumBlocks = 64;
+  const int64_t page =
+      2 * kBs * p.num_key_value_heads * p.head_dim * sizeof(uint16_t);
+  const std::vector<int32_t> prompt{1, 2, 3, 4};
+  const int32_t next = 5;
+
+  // The tower-slice contract (the spec's other Flint-side check): every expert
+  // view is exactly its [out,in] row slice of the contiguous tower, so no
+  // weight byte is duplicated and the grouped GEMM's [E*N,K] operand is the
+  // same bytes the per-expert path reads.
+  {
+    const vllm::FlintWeights& tree = vllm::FlintLoadedModelWeights(*model);
+    int64_t checked = 0;
+    for (const auto& lw : tree.layers) {
+      if (lw.moe.experts.empty()) continue;
+      const vllm::FlintLinear* towers[] = {&lw.moe.routed_gate_tower,
+                                          &lw.moe.routed_up_tower,
+                                          &lw.moe.routed_down_tower};
+      for (int pi = 0; pi < 3; ++pi) {
+        const vllm::FlintLinear& tower = *towers[pi];
+        if (tower.Empty()) continue;
+        for (size_t e = 0; e < lw.moe.experts.size(); ++e) {
+          const vllm::FlintLinear& ev =
+              pi == 0
+                  ? lw.moe.experts[e].gate_proj
+                  : (pi == 1 ? lw.moe.experts[e].up_proj
+                             : lw.moe.experts[e].down_proj);
+          const size_t out = static_cast<size_t>(ev.w.shape[0]);
+          const size_t row_bytes =
+              vt::RowSizeBytes(tower.w.dtype, tower.w.shape[1]);
+          REQUIRE(ev.w.bytes.size() == out * row_bytes);
+          const uint8_t* want = tower.w.bytes.data() + e * out * row_bytes;
+          CHECK(std::memcmp(ev.w.bytes.data(), want, out * row_bytes) == 0);
+          ++checked;
+        }
+      }
+    }
+    CHECK(checked > 0);
+  }
+
+  // One decode step after the prefill, on a FRESH zeroed KV cache per call so
+  // the two arms see identical state. Returns (grouped-branch call count, the
+  // last row's logits).
+  const auto run = [&](bool force_per_expert) {
+    std::vector<std::vector<uint8_t>> storage;
+    std::vector<vllm::PagedKvCache> attn_kv;
+    for (int64_t l = 0; l < p.num_hidden_layers; ++l) {
+      storage.emplace_back(static_cast<size_t>(kNumBlocks * page), 0);
+      vllm::PagedKvCache kv;
+      kv.data = storage.back().data();
+      kv.dtype = vt::DType::kBF16;
+      kv.num_blocks = kNumBlocks;
+      kv.block_size = kBs;
+      kv.num_kv_heads = p.num_key_value_heads;
+      kv.head_size = p.head_dim;
+      attn_kv.push_back(kv);
+    }
+    vllm::v1::GDNAttentionMetadata gdn{};
+    std::vector<vllm::GdnStateCache> empty_gdn;
+    const auto fwd = [&](const std::vector<int32_t>& ids, int64_t computed) {
+      const int64_t t = static_cast<int64_t>(ids.size());
+      std::vector<int32_t> positions(ids.size());
+      for (size_t i = 0; i < ids.size(); ++i)
+        positions[i] = static_cast<int32_t>(computed + static_cast<int64_t>(i));
+      vllm::v1::CommonAttentionMetadata meta;
+      meta.num_reqs = 1;
+      meta.num_actual_tokens = static_cast<int>(t);
+      meta.max_query_len = static_cast<int>(t);
+      meta.max_seq_len = static_cast<int>(computed + t);
+      meta.seq_lens = {static_cast<int32_t>(computed + t)};
+      meta.seq_lens_cpu = meta.seq_lens;
+      meta.num_computed_tokens_cpu = {static_cast<int32_t>(computed)};
+      meta.query_start_loc = {0, static_cast<int32_t>(t)};
+      meta.query_start_loc_cpu = meta.query_start_loc;
+      meta.causal = true;
+      meta.block_table_num_cols = static_cast<int32_t>(kNumBlocks);
+      for (int32_t b = 0; b < static_cast<int32_t>(kNumBlocks); ++b)
+        meta.block_table_tensor.push_back(b);
+      for (int64_t i = 0; i < t; ++i) meta.slot_mapping.push_back(computed + i);
+      vllm::ModelForwardInput in{
+          .token_ids = ids,
+          .positions = positions,
+          .attn_meta = meta,
+          .gdn_meta = gdn,
+          .attn_kv = attn_kv,
+          .gdn_state = empty_gdn,
+          .config = config,
+          .queue = queue,
+          .logits_indices = {},
+          .num_reqs = 1,
+      };
+      return vllm::ModelRegistry::Forward(*model, in);
+    };
+
+    fwd(prompt, 0);
+    vllm::FlintResetRoutedGroupedCallsForTesting();
+    vllm::FlintSetRoutedPerExpertForTesting(force_per_expert);
+    vllm::ForwardLogits fl = fwd({next}, static_cast<int64_t>(prompt.size()));
+    vllm::FlintSetRoutedPerExpertForTesting(false);
+    const int64_t calls = vllm::FlintRoutedGroupedCallsForTesting();
+
+    std::vector<float> host(static_cast<size_t>(fl.rows * fl.vocab));
+    if (fl.on_device()) {
+      vt::Backend& be = vt::GetBackend(queue.device.type);
+      be.Synchronize(queue);
+      be.Copy(queue, host.data(), fl.device_tensor.data,
+              host.size() * sizeof(float));
+    } else {
+      host = fl.host;
+    }
+    return std::make_pair(calls, host);
+  };
+
+  const auto grouped = run(false);
+  const auto per_expert = run(true);
+
+  // (i) the grouped branch ran on the decode step, and only there.
+  CHECK(grouped.first > 0);
+  CHECK(per_expert.first == 0);
+  // (ii) the two routed paths agree bit for bit (the row's numeric contract).
+  REQUIRE(grouped.second.size() == per_expert.second.size());
+  CHECK(std::memcmp(grouped.second.data(), per_expert.second.data(),
+                    grouped.second.size() * sizeof(float)) == 0);
 }

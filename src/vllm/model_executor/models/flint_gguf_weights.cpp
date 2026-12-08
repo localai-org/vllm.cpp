@@ -179,20 +179,27 @@ FlintLinear OwnProjectionKeepQuant(const GgufFile& g, const std::string& name,
   return l;
 }
 
-// One routed expert cut out of the KEEP-QUANT arm's stacked tower. Whole
-// rows of the same K per expert, so the cut is block-aligned by
-// construction (experts tile the OUT dimension). A float-carrying tower
-// takes the dequant-once + slice bf16 path unchanged.
-FlintLinear OwnTowerKeepQuant(const GgufFile& g, const std::string& name,
-                              int64_t e, int64_t in, int64_t out) {
+// One routed expert cut out of a FLOAT-carrying stacked tower: dequantize the
+// tower once, then slice the bf16 rows (the keep-quant loader's float arm).
+FlintLinear OwnTowerFloatSlice(const GgufFile& g, const std::string& name,
+                               int64_t e, int64_t in, int64_t out) {
+  const GgufTensorInfo& t = g.Get(name);
+  return OwnTowerSliceBf16(
+      DequantGgufRowToBf16(t.ggml_type, t.data, ShapeNumel(t.shape), 1.0F),
+      t, e, in, out);
+}
+
+// The whole BLOCK-carrying routed tower as ONE [experts*out, in] keep-quant
+// tensor. Whole rows of the same K per expert, so experts tile the OUT
+// dimension and every expert cut stays block-aligned. An EMPTY result means the
+// tower is float-carrying: the caller keeps the bf16 per-expert slices.
+FlintLinear OwnTowerAllKeepQuant(const GgufFile& g, const std::string& name,
+                                 int64_t in, int64_t out, int64_t experts) {
   const GgufTensorInfo& t = g.Get(name);
   vt::DType dt = vt::DType::kF32;
-  if (!vt::BlockDTypeFromGgmlTypeId(t.ggml_type, &dt))
-    return OwnTowerSliceBf16(
-        DequantGgufRowToBf16(t.ggml_type, t.data, ShapeNumel(t.shape), 1.0F),
-        t, e, in, out);
-  // Admit ONCE per tower (the same verdict every expert slice inherits);
-  // the per-slice geometry check keeps every cut loud.
+  if (!vt::BlockDTypeFromGgmlTypeId(t.ggml_type, &dt)) return FlintLinear{};
+  // Admit ONCE per tower (the same verdict every expert slice inherits); the
+  // tower geometry check keeps every cut loud.
   VT_CHECK(KeepQuantDType(t.ggml_type, &dt) &&
                DeviceKeepQuantSupported(dt, vt::DeviceType::kTENSTORRENT),
            "flint gguf keep-quant: " + name + " carries " +
@@ -201,14 +208,15 @@ FlintLinear OwnTowerKeepQuant(const GgufFile& g, const std::string& name,
                "(gguf_keep_quant.cpp DeviceKeepQuantSupported, kTENSTORRENT); "
                "the arm refuses by name rather than silently expanding to the "
                "70.5 GiB bf16 streaming tier");
-  VT_CHECK(t.shape.size() == 3 && t.shape[2] == in,
-           "flint gguf keep-quant: " + name + " is not the [E, out, in] tower (shape=[" +
+  VT_CHECK(t.shape.size() == 3 && t.shape[0] == experts && t.shape[1] == out &&
+               t.shape[2] == in,
+           "flint gguf keep-quant: " + name +
+               " is not the [E, out, in] tower (shape=[" +
                std::to_string(t.shape.size() > 0 ? t.shape[0] : -1) + "," +
                std::to_string(t.shape.size() > 1 ? t.shape[1] : -1) + "," +
                std::to_string(t.shape.size() > 2 ? t.shape[2] : -1) + "], in=" +
-               std::to_string(in) + ", out=" + std::to_string(out) + ")");
-  VT_CHECK((e + 1) * out <= t.shape[0] * t.shape[1],
-           "flint gguf keep-quant: expert slice out of range for " + name);
+               std::to_string(in) + ", out=" + std::to_string(out) + ", E=" +
+               std::to_string(experts) + ")");
   VT_CHECK(in % vt::BlockElems(dt) == 0,
            "flint gguf keep-quant: " + name +
                " K is not a whole number of " + std::string(vt::Name(dt)) +
@@ -217,14 +225,33 @@ FlintLinear OwnTowerKeepQuant(const GgufFile& g, const std::string& name,
   FlintLinear l;
   l.w.dtype = dt;
   l.w.rank = 2;
+  l.w.shape[0] = experts * out;
+  l.w.shape[1] = in;
+  l.w.nk = true;
+  l.w.bytes.resize(static_cast<size_t>(row_bytes) * static_cast<size_t>(out) *
+                   static_cast<size_t>(experts));
+  std::memcpy(l.w.bytes.data(), t.data, l.w.bytes.size());
+  return l;
+}
+
+// Expert `e`'s [out, in] slice of a keep-quant tower, BORROWING the tower's
+// bytes (OwnedBytes keep-alive): the expert readers see a normal [out, in]
+// tensor and the grouped GEMM sees the contiguous tower, with one copy of the
+// weight bytes in total.
+FlintLinear TowerKeepQuantSlice(FlintLinear& tower, int64_t e, int64_t in,
+                                int64_t out) {
+  const size_t row_bytes = vt::RowSizeBytes(tower.w.dtype, in);
+  FlintLinear l;
+  l.w.dtype = tower.w.dtype;
+  l.w.rank = 2;
   l.w.shape[0] = out;
   l.w.shape[1] = in;
   l.w.nk = true;
-  l.w.bytes.resize(static_cast<size_t>(row_bytes) *
-                   static_cast<size_t>(out));
-  std::memcpy(l.w.bytes.data(),
-              t.data + static_cast<size_t>(e * out) * row_bytes,
-              l.w.bytes.size());
+  std::shared_ptr<const void> keep = tower.w.bytes.KeepAlive();
+  l.w.bytes = OwnedBytes::Borrow(
+      tower.w.bytes.data() +
+          static_cast<size_t>(e) * static_cast<size_t>(out) * row_bytes,
+      row_bytes * static_cast<size_t>(out), std::move(keep));
   return l;
 }
 
@@ -584,15 +611,33 @@ FlintWeights LoadFlintFromGgufImpl(const GgufFile& gguf,
       }
 
       if (keep_quant) {
+        // The routed tier is ONE contiguous keep-quant tower per projection;
+        // `experts[e]` borrows its rows. A float-carrying tower leaves the
+        // tower empty and keeps the bf16 per-expert slices.
+        lw.moe.routed_gate_tower = OwnTowerAllKeepQuant(
+            gguf, Blk(l, "ffn_gate_exps.weight"), h, inter, p.num_experts);
+        lw.moe.routed_up_tower = OwnTowerAllKeepQuant(
+            gguf, Blk(l, "ffn_up_exps.weight"), h, inter, p.num_experts);
+        lw.moe.routed_down_tower = OwnTowerAllKeepQuant(
+            gguf, Blk(l, "ffn_down_exps.weight"), inter, h, p.num_experts);
         lw.moe.experts.resize(static_cast<size_t>(p.num_experts));
         for (int64_t e = 0; e < p.num_experts; ++e) {
           FlintExpertWeights& x = lw.moe.experts[static_cast<size_t>(e)];
-          x.gate_proj = OwnTowerKeepQuant(gguf, Blk(l, "ffn_gate_exps.weight"),
-                                          e, h, inter);
+          x.gate_proj =
+              lw.moe.routed_gate_tower.Empty()
+                  ? OwnTowerFloatSlice(gguf, Blk(l, "ffn_gate_exps.weight"), e,
+                                       h, inter)
+                  : TowerKeepQuantSlice(lw.moe.routed_gate_tower, e, h, inter);
           x.up_proj =
-              OwnTowerKeepQuant(gguf, Blk(l, "ffn_up_exps.weight"), e, h, inter);
-          x.down_proj = OwnTowerKeepQuant(gguf, Blk(l, "ffn_down_exps.weight"),
-                                          e, inter, h);
+              lw.moe.routed_up_tower.Empty()
+                  ? OwnTowerFloatSlice(gguf, Blk(l, "ffn_up_exps.weight"), e, h,
+                                       inter)
+                  : TowerKeepQuantSlice(lw.moe.routed_up_tower, e, h, inter);
+          x.down_proj =
+              lw.moe.routed_down_tower.Empty()
+                  ? OwnTowerFloatSlice(gguf, Blk(l, "ffn_down_exps.weight"), e,
+                                       inter, h)
+                  : TowerKeepQuantSlice(lw.moe.routed_down_tower, e, inter, h);
         }
         lw.moe.shared_expert.gate_proj = OwnProjectionKeepQuant(
             gguf, Blk(l, "ffn_gate_shexp.weight"), h, shared_inter);

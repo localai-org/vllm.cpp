@@ -2918,10 +2918,13 @@ void MatmulBTQuant(Queue& q, Tensor& out, const Tensor& a, const Tensor& b);
 // vt::MatmulBTQuantGrouped — grouped keep-quant GEMM over an expert-index list.
 // out[P,N] where out[p,:] = act[p,:] . weight[expert_ids[p]*N .. +N] (the block
 // row-slice of the stacked expert weight [E*N,K]). Collapses the DeepSeek-V4 MoE's
-// per-expert kMatmulBTQuant matvecs into ONE launch. The CPU provider loops
-// kMatmulBTQuant per group ⇒ BYTE-IDENTICAL to the per-expert path; the CUDA
-// provider runs one warp-per-(p,n) grouped kernel (fewer launches, higher
-// occupancy). act f32/bf16, weight Q8_K-family block-quant, expert_ids i32.
+// per-expert kMatmulBTQuant matvecs into ONE launch. The CPU provider quantizes
+// each distinct activation row once and runs ONE parallel region over the
+// flattened P*N output rows (each an independent sequential K reduction), with
+// the per-group kMatmulBTQuant loop kept only for a repacked weight or a dtype
+// without a vec_dot ⇒ BYTE-IDENTICAL to the per-expert path; the CUDA provider
+// runs one warp-per-(p,n) grouped kernel (fewer launches, higher occupancy).
+// act f32/bf16, weight Q8_K-family block-quant, expert_ids i32.
 void MatmulBTQuantGrouped(Queue& q, Tensor& out, const Tensor& act,
                           const Tensor& weight, const Tensor& expert_ids);
 
