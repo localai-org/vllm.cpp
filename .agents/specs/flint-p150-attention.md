@@ -4,6 +4,27 @@
 - Kind: feature (the last big port of the Flint P150 campaign)
 - Issue: created in the same flow (row-scoped local issue)
 
+## Now (record reconciliation 2026-12-08)
+
+Stage 2 is MET and its device attention is ADOPTED default-ON. The stage-2
+STOP blocker below is cured and closed: the dense-MLP staging defect was
+repaired on main by f4725780b (the `EnsureHostBytes` shadow-dtype fix in
+src/vt/tenstorrent/tenstorrent_residency.cpp), recorded CLOSED in this
+row's `ISSUE-LOCAL-01M697FEEHXV9Y4CTYEJGRYHQR` and in its closed sibling
+`ISSUE-LOCAL-01M6BQY53TJ3PPEVT7DT472HQP`. The stage-2 gate row
+(`FLINT-P150-STAGE2-GATE`, spec `.agents/specs/flint-p150-stage2-gate.md`)
+held the model-level band under both arms at the cured base — host
+rel_rms 2.198e-1 / max_abs 3.335e+1, device attention 2.200e-1 /
+max_abs 3.956e+1, inside the 0.50 / 64.0 drift-tolerant fence, 3/3 reps
+bit-identical — and flipped the wiring default-ON, with
+`VT_FLINT_TT_DEVICE_ATTN=0` as the same-binary opt-out. Evidence:
+`docs/bench-evidence/flint-p150-stage2-gate-20261101/`. The named residual
+stays named: the stage-2 README's unpinned-arms finding (the
+device-attention model-level distance is history-dependent) is owed at the
+pool/slot-sequence level. The `## Owed` item below is discharged by the
+stage-2 gate row; `## Owed` and `## Outcome` are kept as written and are
+superseded for stage 2 by this section.
+
 ## Where the port stands
 
 The Flint P150 device arm (W0 #3508, W1 #3510) runs rms_norm and the
