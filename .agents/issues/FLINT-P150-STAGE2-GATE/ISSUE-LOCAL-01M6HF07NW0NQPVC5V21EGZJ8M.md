@@ -35,3 +35,12 @@ wave: identical device-attention forwards are history-dependent across
 pool/slot sequences (device-after-device measured 5.050e-1, device-first
 2.540e-2); the gate pins both arms explicitly and the serving path never
 toggles arms.
+
+Correction 2026-12-08
+(ISSUE-LOCAL-01M9A9H6KK1SESYYTKFVQJKNFH): the cure citation above was
+corrected from `fd15425a1` to `f4725780b` — f4725780b (2026-11-02 22:31)
+is the EnsureHostBytes shadow-dtype fix in
+src/vt/tenstorrent/tenstorrent_residency.cpp that cured the staging
+blocker, while fd15425a1 (2026-11-03 07:05) is a later pure rename (0
+insertions, 0 deletions) that moved the session handoff note into the
+evidence directory. State unchanged.

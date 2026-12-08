@@ -4,7 +4,9 @@ Row `FLINT-P150-STAGE2-GATE` (owning row `FLINT-P150-ATTENTION` stage 2),
 spec `.agents/specs/flint-p150-stage2-gate.md`, issue
 `ISSUE-LOCAL-01M6HF07NW0NQPVC5V21EGZJ8M`. Branch
 `row/FLINT-P150-STAGE2-GATE`, base spec+issue commit `b09c7330f` on top of
-the cured blocker `fd15425a1`. Date 2026-11-03.
+the cured blocker `f4725780b` (the FLINT-TT-DENSE-MLP-STAGING
+`EnsureHostBytes` fix; the same-day `fd15425a1` is only the handoff-note
+move into this evidence directory). Date 2026-11-03.
 
 ## The gate case
 
@@ -76,7 +78,7 @@ root the binaries were built from — otherwise every TT forward throws
    bit-identical — before AND after the flip (the gate pins both arms
    explicitly, so the flip cannot move its measurements) — no model-level
    gap exists at this base (the blocker the stage-2 STOP waited on is cured
-   by `fd15425a1`).
+   by `f4725780b`).
 2. The cost is neutral: the stage-3 serving trace
    (`docs/bench-evidence/flint-p150-attention-20261031/report.md`) records
    53.0 s/step device vs 55.2 s/step host on the 32-token prompt + 6 steps —

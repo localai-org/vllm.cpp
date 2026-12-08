@@ -8,7 +8,7 @@
 FLINT-P150-ATTENTION stage 2 STOPPED because the W0 model-level band gate
 was allocation-order-sensitive: neutral DBuf lifetime edits moved the band
 between 2.683e-1 and 7.224e-1, so no model-level gate could hold. The
-blocker is cured: FLINT-TT-DENSE-MLP-STAGING (landed fd15425a1) fixed
+blocker is cured: FLINT-TT-DENSE-MLP-STAGING (landed f4725780b) fixed
 `EnsureHostBytes` to write the shadow's dtype, and all four lifetime
 permutations now read 2.683e-1. The stage-2 wiring exists env-gated
 (`VT_FLINT_TT_DEVICE_ATTN=1`, flint_tt.cpp:745/:832/:914); the
