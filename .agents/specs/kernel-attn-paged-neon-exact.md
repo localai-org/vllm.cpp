@@ -5,9 +5,10 @@ this spec and the `_owed` issue below).
 
 ## Now
 
-`DONE`, 2026-12-08. The lane is bit-identical to the scalar reference and the
+`ACTIVE`, 2026-12-08. The lane is bit-identical to the scalar reference and the
 Flint keep-quant gate is green; the arm is a measured performance NO-GO and
-stays opt-in and off. See `## Outcome`.
+stays opt-in and off. PR #3621 is open and a fresh review is owed before merge.
+See `## Outcome`.
 
 ## Problem
 
@@ -198,6 +199,7 @@ The performance verdict is **NO-GO for the arm as a speed lever**. The measured
 end-to-end gain does not survive exactness, and the knob stays opt-in and off.
 The exactness fix lands anyway: an opt-in arm that silently changes greedy
 tokens is a trap, and this one is now safe to enable for anyone who wants it.
+The local issue stays open until the pull request lands.
 The remaining alternative, an approximate K-dot (f64 lanes), is rejected: it
 still differs from the scalar chain on 86% of dots, and the model amplifies any
 difference into flips.
