@@ -196,13 +196,12 @@ TEST_CASE("kolibri1_1: KV groups share the source and keep SWA separate") {
   CHECK_FALSE(group_of_34.empty());
 }
 
-TEST_CASE("kolibri1_1: the sparse forward is refused by name") {
-  CHECK_THROWS_WITH(
-      RefuseKolibri11SparseForward(ParseKolibri1Params(Config11())),
-      doctest::Contains(
-          "indexed_attention (Kolibri-1.1) forward is not implemented"));
-  // Control: the 1.0 path must not be refused.
-  RefuseKolibri11SparseForward(ParseKolibri1Params(BaseConfig()));
+TEST_CASE("kolibri1_1: the sparse forward is no longer refused by name") {
+  // The U3 campaign implemented the 1.1 sparse forward; the refusal was
+  // retired to an intentionally empty ABI seam (kolibri1_registry.cpp). This
+  // case pins the retirement: neither the 1.1 nor the 1.0 params may throw.
+  CHECK_NOTHROW(RefuseKolibri11SparseForward(ParseKolibri1Params(Config11())));
+  CHECK_NOTHROW(RefuseKolibri11SparseForward(ParseKolibri1Params(BaseConfig())));
 }
 
 TEST_CASE("kolibri1_1: the registry factory reaches the new KV path") {
