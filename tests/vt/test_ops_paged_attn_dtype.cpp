@@ -111,6 +111,10 @@ void PagedAttentionPerElementRef(Tensor& out, const Tensor& query, const Tensor&
   const int64_t kc_blk = k_cache.stride[0], kc_pg = k_cache.stride[1], kc_hd = k_cache.stride[2];
   const int64_t vc_blk = v_cache.stride[0], vc_pg = v_cache.stride[1], vc_hd = v_cache.stride[2];
 
+  // ADDITIVE sink seed, mirroring the kernel's post-MiMoV2 arithmetic: when
+  // attn_sink is absent (every pre-MiMoV2 caller) the seeds below are -inf/0
+  // and this reference is the pre-change kernel byte for byte.
+  const float* sink_p = args.attn_sink != nullptr ? args.attn_sink->Ptr<float>() : nullptr;
   const bool kv_fp8 = args.kv_cache_dtype != Fp8KVCacheDataType::kAuto;
   const uint8_t* k_fp8 = kv_fp8 ? k_cache.Ptr<uint8_t>() : nullptr;
   const uint8_t* v_fp8 = kv_fp8 ? v_cache.Ptr<uint8_t>() : nullptr;
@@ -154,7 +158,7 @@ void PagedAttentionPerElementRef(Tensor& out, const Tensor& query, const Tensor&
     for (int64_t h = 0; h < hq; ++h) {
       const int64_t g = h / qpk;
       const int64_t qoff = (t * hq + h) * d;
-      float m = -std::numeric_limits<float>::infinity();
+      float m = sink_p != nullptr ? sink_p[h] : -std::numeric_limits<float>::infinity();
       for (int64_t j = jmin; j <= jmax; ++j) {
         const int64_t blk = btab[r * bt_row + (j / block_size) * bt_col];
         const int64_t off = j % block_size;
@@ -166,7 +170,7 @@ void PagedAttentionPerElementRef(Tensor& out, const Tensor& query, const Tensor&
         probs[static_cast<size_t>(j - jmin)] = dot;
         if (dot > m) m = dot;
       }
-      float denom = 0.0f;
+      float denom = sink_p != nullptr ? std::exp(sink_p[h] - m) : 0.0f;
       for (int64_t j = jmin; j <= jmax; ++j) {
         const float e = std::exp(probs[static_cast<size_t>(j - jmin)] - m);
         probs[static_cast<size_t>(j - jmin)] = e;
@@ -246,6 +250,7 @@ struct Case {
   int64_t d = 8;
   int64_t block_size = 4;
   int64_t max_blocks = 4;
+  std::vector<float> sink;  // per q-head attention sink; empty => none
   PagedAttentionArgs args{};
 };
 
@@ -266,6 +271,12 @@ void RunBitIdentical(const Case& c, DType q_dt, DType kv_dt, DType out_dt, uint3
   for (auto& x : vf) x = RandUnit(s);
 
   PagedAttentionArgs args = c.args;
+  std::vector<float> sink = c.sink;
+  Tensor tsink;
+  if (!sink.empty()) {
+    tsink = Contig(sink.data(), DType::kF32, {c.hq});
+    args.attn_sink = &tsink;
+  }
   if (fp8) {
     args.kv_cache_dtype = Fp8KVCacheDataType::kFp8E4M3;
     args.k_scale = 0.75f;
@@ -365,6 +376,28 @@ std::vector<Case> Cases() {
   noncausal.max_blocks = 2;
   noncausal.args = PagedAttentionArgs{0.35f, false};
   cs.push_back(noncausal);
+
+  // THE GQA-REUSE SHAPE (KERNEL-ATTN-PAGED-GQA-REUSE): batch-1 decode,
+  // 32 q-heads over 4 kv-heads (qpk=8), head_dim 128, block 32, a 512-wide
+  // sliding window over a 600-token context (jmin=87: the first and last
+  // pages are PARTIAL), and a per-q-head sink. This is the shape whose K/V
+  // elements are currently dequantized 8x; every q-head's sink differs so a
+  // max hoisted to the kv-head group changes the bytes.
+  Case gqa_decode;
+  gqa_decode.name = "GQA 8:1 decode, window 512, per-head sink";
+  gqa_decode.qsl = {0, 1};
+  gqa_decode.seq_lens = {600};
+  gqa_decode.hq = 32;
+  gqa_decode.hkv = 4;
+  gqa_decode.d = 128;
+  gqa_decode.block_size = 32;
+  gqa_decode.max_blocks = 19;  // ceil(600/32)
+  gqa_decode.args = PagedAttentionArgs{0.35f, true};
+  gqa_decode.args.window_size = AttentionWindow{512, 0};
+  gqa_decode.sink.resize(32);
+  for (int64_t h = 0; h < 32; ++h)
+    gqa_decode.sink[static_cast<size_t>(h)] = 0.5f * static_cast<float>(h % 7) - 1.25f;
+  cs.push_back(gqa_decode);
 
   Case softcap;  // gemma2/3/4 logit soft-cap arm
   softcap.name = "logits_soft_cap 50";

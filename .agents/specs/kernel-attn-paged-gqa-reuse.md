@@ -4,6 +4,8 @@
   below with a rowless local issue.
 - Kind: performance (bit-identical restructure; the correctness contract is
   byte-identity against the pre-change scalar body).
+- Status: MEASURED, NOT LANDED. Both candidate designs are bit-identical and
+  SLOWER on the target workload; the kernel is unchanged. See `## Outcome`.
 - Issue: `ISSUE-LOCAL-01M9BJ58QH2MSCE045FZ9M6KZX` (rowless `_owed` local issue).
 
 ## The measured/derived facts
@@ -203,5 +205,96 @@ restore.
 - `ISSUE-LOCAL-01M9BJ58QH2MSCE045FZ9M6KZX` (created in this flow): the rowless local issue for this
   work. The row id `KERNEL-ATTN-PAGED-GQA-REUSE` has no roadmap row; this spec
   and its issue are the record.
-- The NEON/BFDOT lane keeps the 8x dequantization until a follow-up routes it
-  through the scratch (it is opt-in and not the default lane).
+- The NEON/BFDOT lane was excluded from the experiment (`use_scratch` required
+  the scalar lane). With the reuse rejected (see `## Outcome`) nothing is owed
+  there.
+
+## Outcome
+
+Both designs were implemented, proven bit-identical, and measured. Both lose.
+The kernel was reverted; only the extended dtype test remains.
+
+### Design A (the prescribed two-phase scratch)
+
+Dequantize `(token, kv-head)` K/V into f32 scratch, then run the passes per
+q-head over read-only scratch. Bit-identity: the dtype gate passes 196/196 at
+every `qchunk` (1/2/4/8), including the new GQA decode case.
+
+A/B: same binary shape, `flint-Q4_K_M`, `VT_FLINT_KEEP_QUANT=1`,
+`VT_FLINT_PHASE_TIMING=1`, `VLLM_CPP_CPU_THREADS=32`, `taskset 32-95`,
+input-len 8 / output-len 200, medians of 3 interleaved repetitions, 199
+steady-state steps each:
+
+| config | attn_sliding (ms) | attn_full (ms) | total (ms) | tok/s | ratio (total) |
+|---|---|---|---|---|---|
+| base | 22.429 | 6.341 | 28.770 | 13.09 | 1.000 |
+| qchunk=1 | 23.087 | 6.702 | 29.789 | 13.16 | 0.966 |
+| qchunk=2 | 23.249 | 6.752 | 30.002 | 12.99 | 0.959 |
+| qchunk=4 | 25.724 | 7.729 | 33.453 | 12.53 | 0.860 |
+| qchunk=8 | 28.504 | 8.535 | 37.039 | 11.44 | 0.777 |
+
+At depth (input-len 600, output-len 100, one run): base total 37.06 ms,
+qchunk=1 39.95, qchunk=2 45.68, qchunk=4 56.13.
+
+Why it loses: the "dequantization" is a bf16->f32 shift (`BF16ToF32`), which is
+far cheaper than the load it accompanies, so there is almost no work to
+remove. The scratch is f32 and therefore twice as wide: at `qchunk=1` the
+compute phase reads 16.8 MB per token where the old kernel read 8.4 MB, and
+only `qchunk>=2` shrinks that -- but larger `qchunk` cuts the unit count
+(32/qchunk per token times 4 kv-heads) below the 32 threads. The extra
+fork-join (a second pool kick per layer) adds to it.
+
+### Design B (q-head chunking with no scratch)
+
+The reuse done in registers: one sub-unit owns `qchunk` q-heads of one
+kv-head, and per key it dequantizes K once for all `qchunk` sequential dots
+and V once for all `qchunk` accumulations. Each head keeps its own ascending
+`e` dot, `m`, probs, denominator and ascending `j` accumulator, so every
+output row stays bit-identical (dtype gate 196/196 at qchunk 1/2/4/8). This has
+no f32 scratch, no barrier and half the cache traffic at `qchunk=2`:
+
+| config | attn_sliding (ms) | attn_full (ms) | total (ms) | tok/s | ratio (total) |
+|---|---|---|---|---|---|
+| base | 22.613 | 6.582 | 29.195 | 12.99 | 1.000 |
+| qchunk=2 | 24.938 | 7.276 | 32.213 | 12.83 | 0.906 |
+| qchunk=4 | 25.289 | 7.566 | 32.855 | 12.34 | 0.889 |
+| qchunk=8 | 27.340 | 8.002 | 35.343 | 12.15 | 0.826 |
+
+At depth: base total 37.31 ms, qchunk=2 49.72, qchunk=4 56.82.
+
+### Classification
+
+Neither load-bound nor dot-chain-bound: **parallel-axis-bound**. Halving the
+loads at `qchunk=2` (design B) does not offset halving the thread count, so
+the K/V load volume is not the binding constraint; and the extra independent
+dot chains per thread do not recover the lost threads either, so the dot chain
+is not latency-bound enough to hide under ILP. The 32 q-head units already
+saturate the 32-thread pool, and every reuse scheme trades that away.
+
+### Mutations
+
+- The dtype gate reaches the scratch path: offsetting the scratch V value by
+  1e-6 makes 166 of 196 assertions fail.
+- The named sink risk is detected: `sink_p[h]` -> `sink_p[0]` (a sink hoisted
+  per group) fails the 24 GQA-case assertions (196 total, 172 passed).
+- The "disable the shared scratch" mutation is exactly the base binary in the
+  A/B tables above (qchunk=1 restores the old per-unit walk in design B): the
+  only difference between the columns is the reuse, and removing it restores
+  the base timing. There is no measured benefit for it to disappear -- the
+  reuse itself is the regression.
+
+### Next traceable hypothesis
+
+The attention phase is parallel-axis-bound at 32t, so a further restructure
+must keep `hq` units. The remaining levers are the per-key cost inside one
+unit: the exp pass and the V widen+accumulate. Profile the unit's instruction
+mix (`perf stat` on the attention region) before any next change, and treat
+any change that reduces the unit count as refuted by these measurements.
+
+### What landed
+
+- `tests/vt/test_ops_paged_attn_dtype.cpp`: a GQA decode case
+  (`total_q=1, hq=32, hkv=4, d=dv=128, block 32, window {512,0}, seq 600,
+  per-q-head sink`) across the full dtype cross-product, with sink support in
+  the verbatim reference (additive; absent sink is the pre-change arithmetic).
+- No product code change.
