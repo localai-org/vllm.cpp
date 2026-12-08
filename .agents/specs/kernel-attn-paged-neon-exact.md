@@ -5,8 +5,9 @@ this spec and the `_owed` issue below).
 
 ## Now
 
-`ACTIVE`, 2026-12-08. Red evidence measured; diagnosis, fix attempt, and the
-adopt-or-NO-GO verdict are open.
+`DONE`, 2026-12-08. The lane is bit-identical to the scalar reference and the
+Flint keep-quant gate is green; the arm is a measured performance NO-GO and
+stays opt-in and off. See `## Outcome`.
 
 ## Problem
 
@@ -92,6 +93,25 @@ Candidate fixes, tried in this order:
 - C. Only if A + B still leave hard flips: a sequential-order K reduction, and
   a measurement of whether the perf gain survives it.
 
+## Diagnosis (measured before any fix)
+
+Scratch harness `/tmp/neon-diag2.cpp`, K = 128, 200,000 full-mantissa random f32
+cases, and a V pass of width 128 over 200 normalized weights. The harness is
+not part of the tree.
+
+| Source | Measurement |
+|---|---|
+| K-dot lane order (scalar chain vs 4-lane accumulator + `vaddvq`) | differs on 174,845/200,000 dots |
+| K-dot contraction (`vfma` vs `vmul`+`vadd`) | differs on 139,828/200,000 |
+| Horizontal combine (`vaddvq` vs sequential lanes) | differs on 59,714/200,000 |
+| f64 lanes, single final rounding | still differs on 171,367/200,000 from the scalar chain, because the scalar chain is not correctly rounded |
+| V accumulation (`vfma` vs `vmul`+`vadd`) | fused differs on 100/128 elements, max relative 6.3e-5; non-fused 0/128 |
+
+The model gate is the amplifier. With only the V pass fixed, the Flint gate
+still read 42/50 exact, 2 hard, and the per-step logits already differed from
+the scalar arm by O(0.1) after the first forward. No residual drift is
+therefore safe: only bit-identity passes.
+
 ## Gates
 
 - Flint keep-quant token gate with `VT_CPU_PAGED_ATTN_NEON=1`:
@@ -111,6 +131,76 @@ Candidate fixes, tried in this order:
   reference.
 - Otherwise record a measured `NO-GO` for the arm with the bound actually
   measured, and keep the knob opt-in and off.
+
+## Change
+
+Both changes are in the NEON branch of `PagedAttentionKernel`; the scalar body
+is untouched.
+
+- V accumulation: `vmul` + `vadd` instead of `vfmaq`. The loop already visits
+  `e` and `j` in the scalar order, so this is bit-identical by construction.
+- K dot-product: the product is still computed four-wide, but the four lanes
+  join the running sum one at a time in element order. This is the same order
+  the compiler gives the scalar chain, so it is bit-identical.
+- `test_ops_paged_attn_neon` now adjudicates the DEFAULT scalar body instead of
+  the `VT_CPU_PAGED_ATTN_SCALAR_FMA=1` opt-in arm, and its per-case assertion is
+  unchanged (`memcmp` equality).
+- `docs/ENVIRONMENT.md` updates the now-stale knob rows: the NEON lane is
+  bit-identical, the sweep no longer pins the FMA arm, and the V accumulation is
+  no longer described as fused.
+
+## Gate results
+
+| Gate | arm OFF | arm ON |
+|---|---|---|
+| Flint keep-quant paged token gate | 53/60 exact, 7 near-tie, 0 hard, worst 2.48648 | **53/60 exact, 7 near-tie, 0 hard, worst 2.48648** |
+| `test_flint_paged` | 208/208 | 208/208 |
+| `test_ops_paged_attn_neon` | 15,200,901 assertions, 0 failed | same (single binary) |
+| kolibri1 GGUF token gate (Q2_K) | FAIL, 6 assertions (pre-existing at base) | FAIL, byte-identical output to OFF |
+| kolibri1 W3 ARGMAX chain | 1028/1028 | 1028/1028, byte-identical output |
+
+The kolibri1 GGUF failure is at base and not a regression: both arms produce the
+same log (`ARGMAX CHAIN: 5/13`, 3 hard flips, `CHECK(hard_flips == 0)` failed),
+and ON equals OFF byte for byte. The benchmark's 6 legs also emitted
+byte-identical token streams across both arms.
+
+## Performance (taskset 32-95, 3 interleaved reps, same binary)
+
+Medians of the decode steps, first step excluded:
+
+| axis | OFF | ON | delta |
+|---|---|---|---|
+| attn_sliding ms | 23.0285 | 22.8245 | -0.89% |
+| attn_full ms | 6.6060 | 6.4440 | -2.45% |
+| moe_routed ms | 29.2175 | 30.6040 | +4.75% (untouched by the knob) |
+| fwd_wall ms | 79.5315 | 79.8665 | +0.42% |
+| tokens/s | 12.42 | 12.51 | +0.72% |
+
+The earlier -5.3%/-8.2% attention gain at this placement came from the 4-lane
+FMA K-dot. With exact arithmetic the attention gain is 1-2% and the end-to-end
+wall and tokens/s deltas sit inside the spread. Evidence:
+`/tmp/flint-neon-exact-ab-20261208/`.
+
+## Mutation
+
+`/tmp/flint-neon-mut` is a scratch copy of the final tree with
+`src/vt/cpu/cpu_paged_attn.cpp` restored to `origin/main`. Its rebuilt
+`test_flint_gguf` with `VT_CPU_PAGED_ATTN_NEON=1` reproduces the original red:
+55/62 exact, 5 near-tie, **2 hard**, worst 4.53554, `EXIT=1`
+(`/tmp/gate-mutation.log`).
+
+## Outcome
+
+The NEON lane is correct: it is bit-identical to the scalar reference on every
+served shape, and the Flint keep-quant gate matches the OFF arm exactly.
+
+The performance verdict is **NO-GO for the arm as a speed lever**. The measured
+end-to-end gain does not survive exactness, and the knob stays opt-in and off.
+The exactness fix lands anyway: an opt-in arm that silently changes greedy
+tokens is a trap, and this one is now safe to enable for anyone who wants it.
+The remaining alternative, an approximate K-dot (f64 lanes), is rejected: it
+still differs from the scalar chain on 86% of dots, and the model amplifies any
+difference into flips.
 
 ## Owed
 
