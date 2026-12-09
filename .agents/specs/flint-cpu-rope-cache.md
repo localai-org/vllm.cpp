@@ -33,7 +33,7 @@ same workload: `attn_sliding` down ~6 ms/step, wall down ~10%.
   then the rotary custom op).
 - The in-tree primitives: `vt::RopeCosSinCache` and `vt::RopeFromCache`
   (`include/vt/ops.h:3906-3918`, `:3877`). `RopeCosSinCacheKernel`
-  (`src/vt/cpu/cpu_ops.cpp:1647-1676`) deliberately repeats
+  (`src/vt/cpu/cpu_ops.cpp:1647-1673`) deliberately repeats
   `RopeRotateHead`'s double `pow`/angle math and f32 cast, so the cached
   rotation is documented as bit-for-bit equal to the inline one
   (`cpu_ops.cpp`, the kernel's header comment; `ops.h:3906-3918`).
@@ -62,7 +62,7 @@ One shared f32 cos|sin table per loaded model, built once at prepare:
   `c`/`s`, and `CastBf16` stores through the same `F32ToBF16` round-to-nearest
   that `StoreF32` uses on a bf16 tensor. The cast exists because
   `RopeFromCache` requires the cache to share q|k's dtype
-  (`src/vt/ops.cpp:1893-1895`); a bf16 cache would round `c`/`s` and stop
+  (`src/vt/ops.cpp:1895-1896`); a bf16 cache would round `c`/`s` and stop
   being bit-identical.
 - Full-attention layers have no RoPE (`LayerHasRope` false) and are
   untouched. The sliding window, the rotation math and the cache layout are
@@ -71,7 +71,7 @@ One shared f32 cos|sin table per loaded model, built once at prepare:
   never prepared the model), the arm keeps the inline `RopeNeox` path, so
   behavior is unchanged rather than silently wrong. A position outside the
   table is a hard error from the kernel's own bounds check
-  (`cpu_ops.cpp:1557-1558`), never a silent recompute.
+  (`cpu_ops.cpp:1554-1555`), never a silent recompute.
 
 Rejected alternatives:
 
