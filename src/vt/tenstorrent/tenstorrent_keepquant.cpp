@@ -1999,9 +1999,12 @@ void kernel_main() {
     const uint32_t wp = get_write_ptr(CB_W);
     cb_reserve_back(CB_O, mr);
     const uint32_t op = get_write_ptr(CB_O);
-    // Pad columns [rowc, tcols) of every tile row carry ZEROS: the last core's
-    // partial 4-column group writes the whole 16-B sector, and the pad floats
-    // land in the out page's alignment padding, never in a logical cell.
+    // Pad columns [rowc, tcols) of every tile row carry ZEROS: the write loop
+    // below stops at the core's own slice (ceil(rowc/4) groups), so the only
+    // pad floats it can carry are the tail of the last PARTIAL 4-column group,
+    // which shares its 16-B sector with the last valid columns. A fully-pad
+    // group is never written: when rowc % 4 == 0 and row0 + tcols > N it would
+    // land past the out page, in the next row or in the neighbouring buffer.
     for (uint32_t z = 0; z < mr * tcols; ++z)
       reinterpret_cast<uint32_t*>(op)[z] = 0u;
 
@@ -2081,7 +2084,7 @@ void kernel_main() {
     // page's alignment padding (align16(N*4) <= page size, host-checked).
     for (uint32_t r = 0; r < mr; ++r) {
       const uint32_t src = op + r * tcols * 4;
-      for (uint32_t g = 0; g < tcols / 4; ++g)
+      for (uint32_t g = 0; g < (rowc + 3u) / 4u; ++g)
         noc_async_write(src + g * 16,
                         acc_o.get_noc_addr(m0 + r, row0 * 4 + g * 16), 16);
     }
