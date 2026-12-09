@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstring>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -334,4 +335,189 @@ TEST_CASE("rope_from_cache validates MRoPE sections, dtype, and CPU bounds") {
   CHECK_THROWS_WITH_AS(vt::RopeFromCache(queue, tq, nullptr, tb, tc, args),
                        doctest::Contains("outside cache"),
                        std::runtime_error);
+}
+
+// ---- FLINT-CPU-ROPE-CACHE ----------------------------------------------------
+// The Flint CPU production shape: theta 10000, rotary_dim == head_dim == 128,
+// 32 q heads against 4 kv heads, every position of a 601-token span. Proves
+// that RopeFromCache over a RopeCosSinCache table is BITWISE equal to the
+// inline RopeNeox it replaces -- the cache's documented contract and the
+// PRECONDITION of the dispatch, not the dispatch itself. In bf16 it also pins
+// the production sequence the flint arm uses (widen to f32, rotate off the f32
+// table, round back once), since RopeFromCache requires the cache to share
+// q/k's dtype.
+namespace {
+
+void FillDeterministic(std::vector<float>& v, uint32_t seed) {
+  uint32_t s = seed;
+  for (float& x : v) {
+    s = s * 1664525u + 1013904223u;
+    x = (static_cast<float>(s >> 8) / 16777216.0F - 0.5F) * 2.0F;
+  }
+}
+
+template <typename T>
+void CheckBitwiseEqual(const std::vector<T>& got, const std::vector<T>& want,
+                       const char* what) {
+  REQUIRE(got.size() == want.size());
+  size_t bad = 0;
+  for (size_t i = 0; i < got.size(); ++i) {
+    if (std::memcmp(&got[i], &want[i], sizeof(T)) != 0) {
+      if (bad < 4) MESSAGE(what << "[" << i << "]: got " << +got[i] << " want "
+                               << +want[i]);
+      ++bad;
+    }
+  }
+  CHECK(bad == 0);
+}
+
+}  // namespace
+
+TEST_CASE("rope_from_cache over RopeCosSinCache is bitwise RopeNeox (flint shape)") {
+  constexpr int64_t kTokens = 601;
+  constexpr int64_t kHq = 32;
+  constexpr int64_t kHk = 4;
+  constexpr int64_t kHeadDim = 128;
+  constexpr int kRot = 128;
+  vt::RopeArgs args{10000.0F, kRot};
+  args.is_neox_style = true;
+  vt::Queue queue{Cpu(), nullptr};
+
+  std::vector<int32_t> positions(static_cast<size_t>(kTokens));
+  for (int64_t i = 0; i < kTokens; ++i) positions[static_cast<size_t>(i)] = static_cast<int32_t>(i);
+  std::vector<float> cache(static_cast<size_t>(kTokens * kRot));
+  {
+    vt::Tensor tp = vt::Tensor::Contiguous(positions.data(), vt::DType::kI32, Cpu(),
+                                          {kTokens});
+    vt::Tensor tc = vt::Tensor::Contiguous(cache.data(), vt::DType::kF32, Cpu(),
+                                          {kTokens, kRot});
+    vt::RopeCosSinCache(queue, tc, tp, args);
+  }
+  vt::Tensor tp = vt::Tensor::Contiguous(positions.data(), vt::DType::kI32, Cpu(),
+                                        {kTokens});
+  vt::Tensor tc = vt::Tensor::Contiguous(cache.data(), vt::DType::kF32, Cpu(),
+                                        {kTokens, kRot});
+
+  const size_t qn = static_cast<size_t>(kTokens * kHq * kHeadDim);
+  const size_t kn = static_cast<size_t>(kTokens * kHk * kHeadDim);
+  std::vector<float> q_src(qn), k_src(kn);
+  FillDeterministic(q_src, 12345u);
+  FillDeterministic(k_src, 54321u);
+
+  for (vt::DType dt : {vt::DType::kF32, vt::DType::kBF16}) {
+    CAPTURE(dt == vt::DType::kF32 ? "f32" : "bf16");
+    if (dt == vt::DType::kF32) {
+      std::vector<float> q_ref = q_src, k_ref = k_src, q_cand = q_src,
+                          k_cand = k_src;
+      vt::Tensor tq_ref = vt::Tensor::Contiguous(q_ref.data(), dt, Cpu(),
+                                                {kTokens, kHq, kHeadDim});
+      vt::Tensor tk_ref = vt::Tensor::Contiguous(k_ref.data(), dt, Cpu(),
+                                                {kTokens, kHk, kHeadDim});
+      vt::RopeNeox(queue, tq_ref, tk_ref, tp, args);
+      vt::Tensor tq = vt::Tensor::Contiguous(q_cand.data(), dt, Cpu(),
+                                            {kTokens, kHq, kHeadDim});
+      vt::Tensor tk = vt::Tensor::Contiguous(k_cand.data(), dt, Cpu(),
+                                            {kTokens, kHk, kHeadDim});
+      vt::RopeFromCache(queue, tq, &tk, tp, tc, args);
+      CheckBitwiseEqual(q_cand, q_ref, "q");
+      CheckBitwiseEqual(k_cand, k_ref, "k");
+    } else {
+      std::vector<uint16_t> q_init(qn), k_init(kn);
+      for (size_t i = 0; i < qn; ++i) q_init[i] = vt::F32ToBF16(q_src[i]);
+      for (size_t i = 0; i < kn; ++i) k_init[i] = vt::F32ToBF16(k_src[i]);
+      std::vector<uint16_t> q_ref = q_init, k_ref = k_init, q_cand = q_init,
+                            k_cand = k_init;
+      vt::Tensor tq_ref = vt::Tensor::Contiguous(q_ref.data(), dt, Cpu(),
+                                                {kTokens, kHq, kHeadDim});
+      vt::Tensor tk_ref = vt::Tensor::Contiguous(k_ref.data(), dt, Cpu(),
+                                                {kTokens, kHk, kHeadDim});
+      vt::RopeNeox(queue, tq_ref, tk_ref, tp, args);
+
+      // The production sequence: bf16 -> f32, rotate off the f32 table, -> bf16.
+      std::vector<float> qf(qn), kf(kn);
+      vt::Tensor tqf = vt::Tensor::Contiguous(qf.data(), vt::DType::kF32, Cpu(),
+                                             {kTokens, kHq, kHeadDim});
+      vt::Tensor tkf = vt::Tensor::Contiguous(kf.data(), vt::DType::kF32, Cpu(),
+                                             {kTokens, kHk, kHeadDim});
+      vt::Tensor tq = vt::Tensor::Contiguous(q_cand.data(), dt, Cpu(),
+                                            {kTokens, kHq, kHeadDim});
+      vt::Tensor tk = vt::Tensor::Contiguous(k_cand.data(), dt, Cpu(),
+                                            {kTokens, kHk, kHeadDim});
+      vt::CastF32(queue, tqf, tq);
+      vt::CastF32(queue, tkf, tk);
+      vt::RopeFromCache(queue, tqf, &tkf, tp, tc, args);
+      vt::CastBf16(queue, tq, tqf);
+      vt::CastBf16(queue, tk, tkf);
+      CheckBitwiseEqual(q_cand, q_ref, "q");
+      CheckBitwiseEqual(k_cand, k_ref, "k");
+    }
+  }
+}
+
+// The bit identity must hold at EVERY position the shipped table can serve,
+// not only the first 601: the angle grows with the position, so the far rows
+// are where the double -> f32 cast would diverge first if the cache's math
+// drifted from RopeNeox's. Sparse positions across the artifact's full
+// 262144-row range, same Flint head counts.
+TEST_CASE("rope_from_cache over RopeCosSinCache is bitwise RopeNeox at far positions") {
+  constexpr int64_t kMaxPos = 262144;  // flint.context_length of the shipped GGUF
+  constexpr int64_t kHq = 32;
+  constexpr int64_t kHk = 4;
+  constexpr int64_t kHeadDim = 128;
+  constexpr int kRot = 128;
+  vt::RopeArgs args{10000.0F, kRot};
+  args.is_neox_style = true;
+  vt::Queue queue{Cpu(), nullptr};
+
+  std::vector<float> cache(static_cast<size_t>(kMaxPos * kRot));
+  {
+    std::vector<int32_t> all(static_cast<size_t>(kMaxPos));
+    for (int64_t i = 0; i < kMaxPos; ++i) all[static_cast<size_t>(i)] = static_cast<int32_t>(i);
+    vt::Tensor tp = vt::Tensor::Contiguous(all.data(), vt::DType::kI32, Cpu(),
+                                          {kMaxPos});
+    vt::Tensor tc = vt::Tensor::Contiguous(cache.data(), vt::DType::kF32, Cpu(),
+                                          {kMaxPos, kRot});
+    vt::RopeCosSinCache(queue, tc, tp, args);
+  }
+  std::vector<int32_t> positions = {0, 1, 513, 4096, 32768, 100000, 200000,
+                                    static_cast<int32_t>(kMaxPos - 1)};
+  const int64_t tokens = static_cast<int64_t>(positions.size());
+
+  const size_t qn = static_cast<size_t>(tokens * kHq * kHeadDim);
+  const size_t kn = static_cast<size_t>(tokens * kHk * kHeadDim);
+  std::vector<float> q_src(qn), k_src(kn);
+  FillDeterministic(q_src, 999u);
+  FillDeterministic(k_src, 777u);
+
+  std::vector<uint16_t> q_init(qn), k_init(kn);
+  for (size_t i = 0; i < qn; ++i) q_init[i] = vt::F32ToBF16(q_src[i]);
+  for (size_t i = 0; i < kn; ++i) k_init[i] = vt::F32ToBF16(k_src[i]);
+  std::vector<uint16_t> q_ref = q_init, k_ref = k_init, q_cand = q_init,
+                        k_cand = k_init;
+  vt::Tensor tp = vt::Tensor::Contiguous(positions.data(), vt::DType::kI32, Cpu(),
+                                        {tokens});
+  vt::Tensor tc = vt::Tensor::Contiguous(cache.data(), vt::DType::kF32, Cpu(),
+                                        {kMaxPos, kRot});
+  vt::Tensor tq_ref = vt::Tensor::Contiguous(q_ref.data(), vt::DType::kBF16, Cpu(),
+                                            {tokens, kHq, kHeadDim});
+  vt::Tensor tk_ref = vt::Tensor::Contiguous(k_ref.data(), vt::DType::kBF16, Cpu(),
+                                            {tokens, kHk, kHeadDim});
+  vt::RopeNeox(queue, tq_ref, tk_ref, tp, args);
+
+  std::vector<float> qf(qn), kf(kn);
+  vt::Tensor tqf = vt::Tensor::Contiguous(qf.data(), vt::DType::kF32, Cpu(),
+                                         {tokens, kHq, kHeadDim});
+  vt::Tensor tkf = vt::Tensor::Contiguous(kf.data(), vt::DType::kF32, Cpu(),
+                                         {tokens, kHk, kHeadDim});
+  vt::Tensor tq = vt::Tensor::Contiguous(q_cand.data(), vt::DType::kBF16, Cpu(),
+                                        {tokens, kHq, kHeadDim});
+  vt::Tensor tk = vt::Tensor::Contiguous(k_cand.data(), vt::DType::kBF16, Cpu(),
+                                        {tokens, kHk, kHeadDim});
+  vt::CastF32(queue, tqf, tq);
+  vt::CastF32(queue, tkf, tk);
+  vt::RopeFromCache(queue, tqf, &tkf, tp, tc, args);
+  vt::CastBf16(queue, tq, tqf);
+  vt::CastBf16(queue, tk, tkf);
+  CheckBitwiseEqual(q_cand, q_ref, "q");
+  CheckBitwiseEqual(k_cand, k_ref, "k");
 }
