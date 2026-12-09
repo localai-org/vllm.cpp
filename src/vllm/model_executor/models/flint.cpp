@@ -1097,7 +1097,8 @@ ForwardLogits FlintForwardPaged(
     const std::vector<PagedKvCache>& attn_kv, const FlintWeights& w,
     const HfConfig& config, vt::Queue& queue,
     const std::vector<int32_t>& logits_indices,
-    const MultiKvCacheIndex* multi_kv = nullptr) {
+    const MultiKvCacheIndex* multi_kv = nullptr,
+    const Tensor* rope_cache = nullptr) {
   const FlintParams& p = w.params;
   const int64_t t = static_cast<int64_t>(token_ids.size());
   // THE CPU PAGED ARM SERVES THE KEEP-QUANT TREE (FLINT-KQ-CPU-DISPATCH,
@@ -1183,6 +1184,15 @@ ForwardLogits FlintForwardPaged(
     }
   }
 
+  // FLINT-CPU-ROPE-CACHE: f32 staging for the cached rotation, allocated once
+  // per forward and reused by every sliding layer. Empty on the no-table path.
+  DBuf q_rope32;
+  DBuf k_rope32;
+  if (rope_cache != nullptr) {
+    q_rope32 = DBuf(d, DType::kF32, {t, hq, dh});
+    k_rope32 = DBuf(d, DType::kF32, {t, hkv, dh});
+  }
+
   for (int64_t l = 0; l < p.num_hidden_layers; ++l) {
     const FlintLayerWeights& lw = w.layers[static_cast<size_t>(l)];
     const bool is_sliding = p.IsSlidingLayer(l);
@@ -1262,7 +1272,25 @@ ForwardLogits FlintForwardPaged(
       ra.base = static_cast<float>(p.rope_theta);
       ra.rotary_dim = static_cast<int>(dh);
       ra.is_neox_style = true;
-      vt::RopeNeox(d.q, q3, k3, si.positions.t(), ra);
+      if (rope_cache != nullptr) {
+        // FLINT-CPU-ROPE-CACHE (spec .agents/specs/flint-cpu-rope-cache.md):
+        // gather the rotation factors from the ONE shared f32 table instead of
+        // recomputing pow/cos/sin per pair per head per token per layer. q/k
+        // widen to f32 because RopeFromCache requires the cache to share their
+        // dtype; the round trip is bitwise equal to RopeNeox (exact bf16->f32
+        // widen, the same f32 x*c-y*s, one F32ToBF16 round on the way back).
+        Tensor qf = q_rope32.t();
+        Tensor kf = k_rope32.t();
+        vt::CastF32(d.q, qf, q3);
+        vt::CastF32(d.q, kf, k3);
+        vt::RopeFromCache(d.q, qf, &kf, si.positions.t(), *rope_cache, ra);
+        vt::CastBf16(d.q, q3, qf);
+        vt::CastBf16(d.q, k3, kf);
+      } else {
+        // No table (a model that was never prepared): keep the inline path so
+        // behavior is unchanged, only slower.
+        vt::RopeNeox(d.q, q3, k3, si.positions.t(), ra);
+      }
     }
 
     // KV cache write + paged attention. On the engine's MULTI-GROUP topology
@@ -1477,6 +1505,36 @@ class FlintLoadedModel final : public LoadedModel {
 
   const FlintWeights& weights() const { return weights_; }
 
+  // FLINT-CPU-ROPE-CACHE (spec .agents/specs/flint-cpu-rope-cache.md): ONE
+  // shared f32 cos|sin table for the sliding stack, built at prepare. Every
+  // sliding layer only READS it, so sharing it across layers is safe by
+  // construction. Null when no table was built (no max_position_embeddings, or
+  // a caller that never prepared the model); the forward then keeps the inline
+  // RopeNeox path.
+  const vt::Tensor* rope_cache() const {
+    return rope_cache_.ptr() == nullptr ? nullptr : &rope_cache_.t();
+  }
+
+  void BuildRopeCache(const HfConfig& config, vt::Queue& queue) {
+    const FlintParams& p = weights_.params;
+    const int64_t dh = p.head_dim;
+    const int64_t max_pos = config.max_position_embeddings;
+    bool any_sliding = false;
+    for (int64_t i = 0; i < p.num_hidden_layers; ++i) any_sliding |= p.IsSlidingLayer(i);
+    if (dh <= 0 || max_pos <= 0 || !any_sliding) return;
+    dense_attn::Dev d{vt::GetBackend(queue.device.type), queue};
+    std::vector<int32_t> positions(static_cast<size_t>(max_pos));
+    for (int64_t i = 0; i < max_pos; ++i)
+      positions[static_cast<size_t>(i)] = static_cast<int32_t>(i);
+    DBuf pos(d, vt::DType::kI32, {max_pos}, positions.data());
+    rope_cache_ = DBuf(d, vt::DType::kF32, {max_pos, dh});
+    vt::RopeArgs ra{};
+    ra.base = static_cast<float>(p.rope_theta);
+    ra.rotary_dim = static_cast<int>(dh);
+    ra.is_neox_style = true;
+    vt::RopeCosSinCache(queue, rope_cache_.t(), pos.t(), ra);
+  }
+
   // The W0 Tenstorrent device context (spec .agents/specs/flint-tenstorrent.md):
   // built once at prepare on the Tenstorrent queue, lazily otherwise. The
   // context borrows the queue it was built on; the engine keeps that queue
@@ -1492,6 +1550,7 @@ class FlintLoadedModel final : public LoadedModel {
  private:
   FlintWeights weights_;
   std::unique_ptr<FlintTTDeviceContext> tt_ctx_;
+  DBuf rope_cache_;  // FLINT-CPU-ROPE-CACHE: shared by every sliding layer
 };
 
 std::unique_ptr<LoadedModel> LoadFlintForCausalLM(
@@ -1533,13 +1592,17 @@ std::unique_ptr<LoadedModel> LoadFlintForCausalLM(
 
 void PrepareFlintForCausalLM(LoadedModel& model, const HfConfig& config,
                              vt::Queue& queue) {
+  auto& m = ModelAs<FlintLoadedModel>(model, "FlintForCausalLM");
   // The W0 Tenstorrent arm materializes the device context eagerly at
   // prepare — the resident slice uploads once, off the first forward (the
   // kolibri1_registry.cpp:316 seam).
-  if (queue.device.type != vt::DeviceType::kTENSTORRENT) return;
-  (void)config;
-  auto& m = ModelAs<FlintLoadedModel>(model, "FlintForCausalLM");
-  (void)m.tt_context(queue);
+  if (queue.device.type == vt::DeviceType::kTENSTORRENT) {
+    (void)m.tt_context(queue);
+    return;
+  }
+  // FLINT-CPU-ROPE-CACHE: the CPU arm builds its one shared cos|sin table here,
+  // once, off the first forward.
+  if (queue.device.type == vt::DeviceType::kCPU) m.BuildRopeCache(config, queue);
 }
 
 ForwardLogits ForwardFlintForCausalLM(LoadedModel& model,
@@ -1576,7 +1639,7 @@ ForwardLogits ForwardFlintForCausalLM(LoadedModel& model,
     return FlintForwardPaged(input.token_ids, input.positions, input.attn_meta,
                              input.attn_kv, flint.weights(), input.config,
                              input.queue, input.logits_indices,
-                             input.multi_kv);
+                             input.multi_kv, flint.rope_cache());
   }
   if (input.attn_meta.num_reqs != 1) {
     throw std::runtime_error(

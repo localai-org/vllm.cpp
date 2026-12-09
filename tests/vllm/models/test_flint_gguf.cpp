@@ -299,6 +299,10 @@ TEST_CASE("flint keepquant: the paged arm replays the oracle golden in-band") {
           << vt::Name(kq_tree.lm_head.dtype) << " (block)");
 
   vt::Queue queue{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  // FLINT-CPU-ROPE-CACHE: the paged arm reads the shared cos|sin table Prepare
+  // builds, so this gate runs the cached rotation rather than the inline
+  // fallback.
+  vllm::ModelRegistry::Prepare(*model, config, queue);
 
   // One per-layer KV cache set: [num_blocks, 2, bs, hkv, dh] bf16 pages, the
   // test_flint_paged.cpp KvSet shape at the published container's dims.

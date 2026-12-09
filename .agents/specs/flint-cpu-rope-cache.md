@@ -146,3 +146,55 @@ One pull request (developer instruction, 2026-12-09), branch
 ## Now
 
 Row state: `ACTIVE` (spec + issue in this change; implementation follows).
+
+## Outcome
+
+Measured 2026-12-09 on the shared aarch64 box, governor `performance`, 32
+threads over NUMA nodes 1+2 (`taskset -c 32-95`), Flint `Q4_K_M`, load
+average 14-24 during the runs (other agents), 3 interleaved baseline/cached
+reps per arm:
+
+| rep | arm | tok/s | TPOT ms | attn_sliding ms | fwd wall ms |
+|---:|---|---:|---:|---:|---:|
+| 0 | baseline | 10.61 | 91.59 | 24.351 | 89.997 |
+| 0 | cached | 11.81 | 82.17 | 20.328 | 80.377 |
+| 1 | baseline | 11.38 | 85.25 | 23.973 | 82.064 |
+| 1 | cached | 12.45 | 78.19 | 19.228 | 77.869 |
+| 2 | baseline | 11.70 | 82.97 | 23.653 | 80.767 |
+| 2 | cached | 12.00 | 80.93 | 19.850 | 79.234 |
+| - | mutation (RopeNeox restored) | 11.47 | 84.83 | 24.033 | 84.362 |
+
+- `attn_sliding` median 23.973 -> 19.850 ms, **-4.12 ms (-17%)**; output
+  throughput +5.4%; forward wall -3.4%. Token streams are **identical**
+  across all six runs (`--output-token-ids`, byte-equal per rep).
+- The mutation run (the production call site forced back to the inline
+  path) returns `attn_sliding` to 24.033 ms, i.e. to the baseline, so the
+  saving is the cached call site and not run-to-run drift.
+- The ~6 ms expectation was not reached. The residual is measured, not
+  assumed: a micro-benchmark of the exact shape (t=1, 32+4 heads, 128 dims)
+  times `RopeNeox` at 0.1547 ms, the four cast dispatches alone at
+  0.0666 ms, `RopeFromCache` at 0.0248 ms, and the full sequence at
+  0.0922 ms. The casts are thread-dispatch bound, not bandwidth bound.
+  The next traceable lever is a mixed-dtype `RopeFromCache` (f32 cache,
+  bf16 q/k), which is a shared-op contract change: the CUDA kernel binds
+  the cache to the q/k type (`cuda_ops.cu:1280`), so it needs its own spec
+  and a CUDA-capable gate. This row does not declare that a ceiling.
+- Correctness gates rerun with the cached path wired: keep-quant paged token
+  gate 53/60 exact, 0 hard, worst gap 2.48648; `test_flint_paged` 208/208;
+  `test_flint_forward` 9/9; `test_ops_rope` 6/6; `test_ops_rope_cache` 7/7
+  including the new bitwise-equality case; `check-agent-record.py` OK.
+- Rejected: a bf16 table (loses the bit identity); reusing
+  `BuildStepInputs`' per-step cache (keyed on `HfConfig::rotary_dim`, which
+  Flint does not define as its rotary width); the float-math
+  `RotaryEmbedding` cache (not bit-identical).
+- Defaults and why: the table is f32 because c/s must be the exact
+  `(float)cos((double)angle)` `RopeNeox` uses; it is built at prepare because
+  that is the one hook with both the config and the queue; the inline path
+  stays as the no-table fallback so a caller that never prepared is slow,
+  never wrong.
+
+## Now
+
+Row `DONE`: spec, issue, implementation, the bitwise unit test and the
+measured A/B landed in one pull request. The open lever (mixed-dtype
+`RopeFromCache`) is named above and is not part of this row.

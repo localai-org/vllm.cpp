@@ -205,6 +205,10 @@ HfConfig TinyConfig(int64_t window) {
       {"head_dim", 4},
       {"sliding_window", window},
       {"rope_theta", 10000.0},
+      // FLINT-CPU-ROPE-CACHE: a finite context length lets Prepare build the
+      // modelled shared cos|sin table, so this gate runs the cached rotation
+      // (RopeFromCache) rather than the inline fallback.
+      {"max_position_embeddings", 4096},
       {"rms_norm_eps", 1e-6},
       {"hidden_act", "silu"},
       {"layer_types",
