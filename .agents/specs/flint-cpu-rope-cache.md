@@ -1,0 +1,148 @@
+# SPEC — `FLINT-CPU-ROPE-CACHE` — Flint CPU decode reads one shared cos|sin table instead of recomputing RoPE per head per token per layer
+
+- Owning row: `FLINT-CPU-ROPE-CACHE` (no roadmap row exists for it; the issue is
+  filed rowless under `_owed` and listed in `## Owed` below)
+- Kind: performance
+- Issue: `ISSUE-LOCAL-01M9CN8817S43W2H3QX5TQSYSZ` (rowless `_owed` issue)
+
+## Measured baseline
+
+Measured 2026-12-09 on 32 threads spread over NUMA nodes 1+2, Flint
+`Q4_K_M`, logs in `/tmp/flint-norm-split-20261209/`:
+
+- Attention phase **33.62 ms/step**, split qkv GEMVs 40.5%, norm+RoPE+cache
+  25.0%, PagedAttention 10.6%, o_proj 23.9%.
+- Inside norm+RoPE+cache: a sliding layer costs **0.2208 ms** against
+  **0.0460** for a full layer (4.8x). RoPE q 0.1551 + RoPE k 0.0192 is
+  **99.5%** of that delta (q-norm 0.0219, k-norm 0.0203, multi_kv 0.0011,
+  slot loop 0.0005, WriteKvCache 0.0009).
+- Mechanism: `vt::RopeNeox` -> `RopeRotateHead`
+  (`src/vt/cpu/cpu_ops.cpp:1474-1488`) recomputes
+  `std::pow(base, -2i/rot)` + `std::cos` + `std::sin` in **double** for every
+  pair, head, token and layer (theta 10000, rot 128). A decode step (t=1) runs
+  it serially (`ParallelForRows` inline at nr=1): ~2304 transcendental triples
+  at ~76 ns is **~0.174 ms/layer**.
+
+Target: remove the per-layer transcendental recompute. Expected effect on the
+same workload: `attn_sliding` down ~6 ms/step, wall down ~10%.
+
+## Upstream anchors
+
+- vLLM computes the cos|sin table once and gathers it thereafter:
+  `rotary_embedding/base.py:160-252` (`cos_sin_cache`, `_match_cos_sin_cache_dtype`,
+  then the rotary custom op).
+- The in-tree primitives: `vt::RopeCosSinCache` and `vt::RopeFromCache`
+  (`include/vt/ops.h:3906-3918`, `:3877`). `RopeCosSinCacheKernel`
+  (`src/vt/cpu/cpu_ops.cpp:1647-1676`) deliberately repeats
+  `RopeRotateHead`'s double `pow`/angle math and f32 cast, so the cached
+  rotation is documented as bit-for-bit equal to the inline one
+  (`cpu_ops.cpp`, the kernel's header comment; `ops.h:3906-3918`).
+- The dense Qwen3 block already reads that cache:
+  `include/vllm/model_executor/models/dense_attn_block.h:521-528`.
+- vLLM does not implement Flint. The architecture reference is the pinned
+  `llama-cpp-flint` oracle (llama.cpp PR #30928); this row changes no math,
+  only where the rotation factors come from.
+
+## Design
+
+One shared f32 cos|sin table per loaded model, built once at prepare:
+
+- Shape `[max_position_embeddings, head_dim]` = `[262144, 128]` for the
+  shipped `flint-Q4_K_M.gguf` (`flint.context_length` 262144), filled by
+  `vt::RopeCosSinCache` over positions `0 .. max-1` with
+  `base = rope_theta`, `rotary_dim = head_dim`, `is_neox_style = true`.
+  That is **128 MiB** of f32, resident for the model's lifetime.
+- Held by `FlintLoadedModel` (a pooled `DBuf`) and passed into
+  `FlintForwardPaged`. It is read by every sliding layer; it is constant, so
+  sharing it across layers is safe by construction.
+- The sliding RoPE call at `flint.cpp:1265` becomes: widen q|k to f32
+  (`vt::CastF32`), `vt::RopeFromCache` off the table, round back once
+  (`vt::CastBf16`). The round trip is bitwise equal to `RopeNeox`: a bf16 load
+  is exact in f32, the rotation is the same f32 `x*c - y*s` with the same f32
+  `c`/`s`, and `CastBf16` stores through the same `F32ToBF16` round-to-nearest
+  that `StoreF32` uses on a bf16 tensor. The cast exists because
+  `RopeFromCache` requires the cache to share q|k's dtype
+  (`src/vt/ops.cpp:1893-1895`); a bf16 cache would round `c`/`s` and stop
+  being bit-identical.
+- Full-attention layers have no RoPE (`LayerHasRope` false) and are
+  untouched. The sliding window, the rotation math and the cache layout are
+  unchanged.
+- When no table is available (no `max_position_embeddings`, or a caller that
+  never prepared the model), the arm keeps the inline `RopeNeox` path, so
+  behavior is unchanged rather than silently wrong. A position outside the
+  table is a hard error from the kernel's own bounds check
+  (`cpu_ops.cpp:1557-1558`), never a silent recompute.
+
+Rejected alternatives:
+
+- Reusing the per-step `si.cos_sin` from `dense_attn::BuildStepInputs`: it is
+  keyed on `HfConfig::rotary_dim`, a dense-attention field the Flint params
+  do not define (Flint's rotary width is `head_dim`), and it recomputes every
+  step. It also cannot be sized to a fixed table.
+- `vllm::RotaryEmbedding` / `get_rope`: `base.cpp:54-99` computes `inv_freq`
+  and the angles in **float**, which is not bit-identical to `RopeNeox`'s
+  double math.
+- A bf16 table: halves memory, loses the bit identity (see above).
+- Relaxing `RopeFromCache`'s same-dtype contract: a shared-op semantics
+  change with its own spec and red test, and unnecessary here because the
+  cast round trip is exact.
+
+## Risks
+
+- **Memory**: +128 MiB resident for the shipped artifact. Recorded, not
+  hidden; the table is one allocation per model.
+- **Position range**: a position >= `max_position_embeddings` now throws
+  where the inline path would have computed it. The engine's max model length
+  comes from the same config, so this is the same bound the KV cache and
+  scheduler already enforce; the error is explicit, not a wrong token.
+- **Prepare is the wiring point**: a forward on a model that was never
+  prepared keeps the inline path (correct, just not faster). The production
+  engine always calls `ModelRegistry::Prepare`.
+- **Timing noise**: the A/B must run 3 interleaved reps on an idle box with
+  the governor logged, and the token streams must be identical.
+
+## Red-first
+
+- (a) A unit test asserting `RopeFromCache` over a `RopeCosSinCache` table is
+  **bitwise** equal to `RopeNeox` for the Flint config (theta 10000, rotary
+  128, head_dim 128), q 32 heads / k 4 heads, positions 0..600, in f32 and
+  through the bf16 cast sequence. **This test is expected to be GREEN from
+  the start**: bit identity is the cache's documented contract and the
+  precondition of the change, not the fix. The spec says so explicitly.
+- (b) The red leg is **timing**: the baseline `attn_sliding` (33.62 ms/step,
+  RoPE ~0.174 ms/layer) measured on the unchanged binary. The fix must move
+  it; nothing else in the test suite does.
+
+## Gates
+
+- Keep-quant serving token gate: **53/60 exact, 0 hard, worst 2.48648**
+  (unchanged adjudication).
+- `test_flint_paged`: **208/208**.
+- The RoPE unit tests (`test_ops_rope`, `test_ops_rope_cache`).
+- `test_flint_forward`.
+- A/B at 32t spread, 3 interleaved reps:
+  `VT_FLINT_KEEP_QUANT=1 VT_FLINT_PHASE_TIMING=1 VLLM_CPP_CPU_THREADS=32 taskset -c 32-95 ./examples/vllm-bench --model /mnt/models/flint-GGUF/flint-Q4_K_M.gguf --num-prompts 1 --input-len 8 --output-len 200 --concurrency 1 --seed 0 --temperature 0 --ignore-eos`.
+  `attn_sliding` must drop ~6 ms and wall ~10%; the token streams must be
+  **identical**.
+- Mutation: restore the `RopeNeox` call in a scratch copy; the phase time
+  must return to baseline.
+
+## Stop conditions
+
+- `NEEDS_DECISION` if the table cannot be shared safely across layers, or its
+  bit identity fails for some position.
+- `NEEDS_CONTEXT` if the build cannot be configured.
+
+## Git integration
+
+One pull request (developer instruction, 2026-12-09), branch
+`row/FLINT-CPU-ROPE-CACHE`, spec committed before the implementation.
+
+## Owed
+
+- `ISSUE-LOCAL-01M9CN8817S43W2H3QX5TQSYSZ`: the row has no roadmap row, so
+  its issue lives under `.agents/issues/_owed/` and this spec owns the ID.
+
+## Now
+
+Row state: `ACTIVE` (spec + issue in this change; implementation follows).
