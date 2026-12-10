@@ -95,20 +95,24 @@ TEST_CASE("qwen4_exp TT W0: PLE ops enter only with a PLE layer, in block order"
   const int64_t gate = IndexOf(needs, vt::OpId::kQwen4ExpPleGate);
   const int64_t mul = IndexOf(needs, vt::OpId::kMulScalar);
   const int64_t conv = IndexOf(needs, vt::OpId::kQwen4ExpPleConv);
+  const int64_t add = IndexOf(needs, vt::OpId::kAdd);
   const int64_t gated = IndexOf(needs, vt::OpId::kQwen4ExpGatedResidual);
   REQUIRE(group >= 0);
   REQUIRE(bmm >= 0);
   REQUIRE(gate >= 0);
   REQUIRE(mul >= 0);
   REQUIRE(conv >= 0);
+  REQUIRE(add >= 0);
   REQUIRE(gated >= 0);
-  // qwen4_exp_ple_block.cpp's call order, and PLE runs before the layer's
+  // qwen4_exp_ple_block.cpp's call order, then the forward's residual add
+  // (qwen4_exp_forward.cpp:599), and PLE runs before the layer's
   // hyper-connection mix.
   CHECK(group < bmm);
   CHECK(bmm < gate);
   CHECK(gate < mul);
   CHECK(mul < conv);
-  CHECK(conv < gated);
+  CHECK(conv < add);
+  CHECK(add < gated);
 }
 
 TEST_CASE("qwen4_exp TT W0: the first missing op is the first in forward order") {

@@ -45,6 +45,7 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
       add(vt::OpId::kQwen4ExpPleGate, "PLE block: score/value gate (:560)");
       add(vt::OpId::kMulScalar, "PLE block: masked rows (:587)");
       add(vt::OpId::kQwen4ExpPleConv, "PLE block: short convolution (:609)");
+      add(vt::OpId::kAdd, "PLE block: residual add (qwen4_exp_forward.cpp:599)");
     }
 
     add(vt::OpId::kQwen4ExpGatedResidual,
