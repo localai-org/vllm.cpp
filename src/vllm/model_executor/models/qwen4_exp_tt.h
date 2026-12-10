@@ -25,10 +25,12 @@ struct Qwen4ExpTTOpNeed {
   const char* phase;
 };
 
-// The ops the production forward calls, in the order it reaches them, with the
-// PLE / QSA / GDN groups present only when the config has such a layer. Duplicate
-// ops keep their FIRST occurrence, because that is where the forward first needs
-// them.
+// The ops the production forward path needs, in the order it reaches them, with
+// the PLE / QSA / GDN groups present only when the config has such a layer. The
+// path is the Qwen4 translation units plus the shared seams they enter (the GDN
+// block, the MoE block, `dense_attn::WriteKvCache`), so a seam op is listed here
+// too. Duplicate ops keep their FIRST occurrence, because that is where the
+// forward first needs them.
 std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p);
 
 // The first entry whose op `registered` reports absent, or nullptr when every
