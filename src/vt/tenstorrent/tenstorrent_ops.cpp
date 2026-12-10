@@ -3010,6 +3010,283 @@ void Qwen4ExpGatedResidualWriteBackKernel(
   CommitDevice2D(hyper, std::move(res));
 }
 
+// ---- Qwen4-EXP PLE group + the batched dot (W3) ------------------------------
+// Composed from existing ttnn primitives; no new device kernel.
+//
+// kQwen4ExpPleGate (qwen4_exp_ple_block.cpp:560; cpu_qwen4_exp_ple.cpp
+// Qwen4ExpPleGateKernel is the executable reference). g = score / divisor,
+// |g| floored at clamp_min, square root, sign, sigmoid, then broadcast over the
+// H value axis. max(|g|, m) is spelled `m + relu(|g| - m)` so the chain uses
+// only the eltwise ops this TU already includes. The [T,hc,1] x [T,1,H]
+// broadcast is the same 3D form kQwen4ExpGatedResidualWriteBack runs.
+void Qwen4ExpPleGateKernel(Queue& q, Tensor& out, const Tensor& score,
+                           const Tensor& value,
+                           const Qwen4ExpPleGateArgs& args) {
+  TT_OP_TRACE("Qwen4ExpPleGate");
+  VT_CHECK(out.rank == 2 && score.rank == 2 && value.rank == 2,
+           "tenstorrent kQwen4ExpPleGate: out [T,hc*H], score [T,hc], value [T,H]");
+  const int64_t t = score.shape[0], hc = score.shape[1], h = value.shape[1];
+  VT_CHECK(out.shape[0] == t && value.shape[0] == t,
+           "tenstorrent kQwen4ExpPleGate: out/score/value must agree on T");
+  VT_CHECK(out.shape[1] == hc * h,
+           "tenstorrent kQwen4ExpPleGate: out must be [T, hc*H]");
+  VT_CHECK(score.dtype == DType::kF32,
+           "tenstorrent kQwen4ExpPleGate: score must be f32");
+  VT_CHECK(IsFloatDType(value.dtype) &&
+               (out.dtype == DType::kF32 || out.dtype == DType::kBF16),
+           "tenstorrent kQwen4ExpPleGate: float value, f32/bf16 out");
+  VT_CHECK(out.IsContiguous() && score.IsContiguous() && value.IsContiguous(),
+           "tenstorrent kQwen4ExpPleGate: contiguous required");
+  VT_CHECK(args.gate_divisor > 0.0f && args.clamp_min > 0.0f,
+           "tenstorrent kQwen4ExpPleGate: gate_divisor and clamp_min must be > 0");
+  const uint32_t tu = static_cast<uint32_t>(t);
+  const uint32_t hcu = static_cast<uint32_t>(hc);
+  const uint32_t hu = static_cast<uint32_t>(h);
+  // The final multiply is a 3D broadcast whose last dim is H, so H must be a
+  // whole number of tiles; anything else takes the host arm.
+  if (t > 0 && hc > 0 && h % 32 == 0) {
+    MeshDevice& device = SharedMeshDevice();
+    ttnn::Tensor g =
+        NormalizeDevF32Tile(EnsureDevice2D(score, device), tu, hcu);
+    g = ttnn::divide(g, args.gate_divisor);
+    // max(|g|, clamp_min), the two-op identity: m + relu(|g| - m).
+    ttnn::Tensor mag = ttnn::abs(g);
+    ttnn::Tensor floored = ttnn::add(
+        ttnn::relu(ttnn::subtract(mag, args.clamp_min)), args.clamp_min);
+    ttnn::Tensor gate = ttnn::multiply(ttnn::sign(g), ttnn::sqrt(floored));
+    ttnn::Tensor w = ttnn::sigmoid(gate);  // [T, hc]
+    ttnn::Tensor v = NormalizeDevF32Tile(EnsureDevice2D(value, device), tu, hu);
+    ttnn::Tensor prod = ttnn::multiply(
+        ttnn::reshape(w, ttnn::Shape({tu, hcu, 1})),
+        ttnn::reshape(v, ttnn::Shape({tu, 1, hu})));  // [T, hc, H]
+    ttnn::Tensor flat = ttnn::reshape(prod, ttnn::Shape({tu, hcu * hu}));
+    flat = ttnn::typecast(flat, out.dtype == DType::kBF16
+                                   ? ttnn::DataType::BFLOAT16
+                                   : ttnn::DataType::FLOAT32);
+    CommitDevice2D(out, std::move(flat));
+    return;
+  }
+  EnsureHost(score);
+  EnsureHost(value);
+  auto cpu_fn = reinterpret_cast<Qwen4ExpPleGateFn>(
+      GetOp(OpId::kQwen4ExpPleGate, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kQwen4ExpPleGate: the CPU reference is not registered");
+  cpu_fn(q, out, score, value, args);
+  CommitHost(out);
+}
+
+// kQwen4ExpPleConv (qwen4_exp_ple_block.cpp:609; cpu_qwen4_exp_ple.cpp
+// Qwen4ExpPleConvKernel is the executable reference). The MAC is per-channel
+// and causal, so it composes: per sequence build hist = [state | x] on dim 0
+// (concat is exact on dim 0 at this pin), take the K tap windows as dim-0
+// slices, multiply each by its weight column broadcast over channels and add
+// them, then SiLU. The ring update is the last S rows of the same hist. The
+// state ring crosses the host boundary once per sequence (read into the tile,
+// written back from the slice) because the caller's [N,C,S] layout keeps a
+// 9-wide last dim that this pin cannot serve as a device window; a device
+// conv-state shadow is owed, not silently skipped.
+void Qwen4ExpPleConvKernel(Queue& q, Tensor& out, const Tensor& x,
+                           const Tensor& weight, Tensor& conv_state,
+                           const Tensor& query_start_loc,
+                           const Tensor* conv_state_indices,
+                           const Qwen4ExpPleConvArgs& args) {
+  TT_OP_TRACE("Qwen4ExpPleConv");
+  VT_CHECK(x.rank == 2 && out.rank == 2 && weight.rank == 2 &&
+               conv_state.rank == 3,
+           "tenstorrent kQwen4ExpPleConv: x/out [T,C], weight [C,K], conv_state [N,C,S]");
+  const int64_t total = x.shape[0], c_dim = x.shape[1], k = weight.shape[1];
+  const int64_t state_len = conv_state.shape[2];
+  VT_CHECK(out.shape[0] == total && out.shape[1] == c_dim,
+           "tenstorrent kQwen4ExpPleConv: out shape must match x");
+  VT_CHECK(weight.shape[0] == c_dim,
+           "tenstorrent kQwen4ExpPleConv: weight channel dim mismatch");
+  VT_CHECK(k >= 2 && args.dilation >= 1 &&
+               state_len == (k - 1) * args.dilation,
+           "tenstorrent kQwen4ExpPleConv: conv_state must be [N,C,(K-1)*dilation]");
+  VT_CHECK(IsFloatDType(x.dtype) && IsFloatDType(weight.dtype) &&
+               (out.dtype == DType::kF32 || out.dtype == DType::kBF16),
+           "tenstorrent kQwen4ExpPleConv: float x/weight, f32/bf16 out");
+  VT_CHECK(conv_state.dtype == DType::kF32 || conv_state.dtype == DType::kBF16,
+           "tenstorrent kQwen4ExpPleConv: conv_state must be f32 or bf16");
+  VT_CHECK(x.IsContiguous() && out.IsContiguous() && weight.IsContiguous() &&
+               conv_state.IsContiguous(),
+           "tenstorrent kQwen4ExpPleConv: contiguous required");
+  VT_CHECK(query_start_loc.rank == 1 && query_start_loc.shape[0] >= 2 &&
+               query_start_loc.dtype == DType::kI32,
+           "tenstorrent kQwen4ExpPleConv: query_start_loc must be i32 [num_seqs + 1]");
+  const int64_t n_seqs = query_start_loc.shape[0] - 1;
+  EnsureHost(query_start_loc);
+  const int32_t* qsl = query_start_loc.Ptr<int32_t>();
+  VT_CHECK(qsl[0] == 0 && qsl[n_seqs] == total,
+           "tenstorrent kQwen4ExpPleConv: query_start_loc must run from 0 to T");
+  for (int64_t i = 0; i < n_seqs; ++i)
+    VT_CHECK(qsl[i + 1] >= qsl[i],
+             "tenstorrent kQwen4ExpPleConv: query_start_loc must be non-decreasing");
+  const int32_t* rows = nullptr;
+  if (conv_state_indices != nullptr) {
+    VT_CHECK(conv_state_indices->rank == 1 &&
+                 conv_state_indices->shape[0] == n_seqs &&
+                 conv_state_indices->dtype == DType::kI32,
+             "tenstorrent kQwen4ExpPleConv: conv_state_indices must be i32 [num_seqs]");
+    EnsureHost(*conv_state_indices);
+    rows = conv_state_indices->Ptr<int32_t>();
+  }
+  for (int64_t s = 0; s < n_seqs; ++s) {
+    const int64_t row = rows == nullptr ? s : rows[s];
+    VT_CHECK(row >= 0 && row < conv_state.shape[0],
+             "tenstorrent kQwen4ExpPleConv: conv_state row out of range");
+  }
+
+  if (total > 0 && c_dim % 32 == 0) {
+    MeshDevice& device = SharedMeshDevice();
+    // f32 TILE uploads: the ring and the tap weights must stay f32 (UploadRows
+    // builds a BF16 spec through TileSpecOf, which is the staging dtype).
+    const auto upload_f32 = [&device](const std::vector<float>& host,
+                                     uint32_t rows, uint32_t cols) {
+      return ttnn::Tensor::from_vector<float>(
+          host,
+          SpecOf(tt::tt_metal::Shape({rows, cols}), ttnn::DataType::FLOAT32,
+                 ttnn::Layout::TILE),
+          &device);
+    };
+    ttnn::Tensor dev_x = NormalizeDevF32Tile(
+        EnsureDevice2D(x, device), static_cast<uint32_t>(total),
+        static_cast<uint32_t>(c_dim));
+    EnsureHost(weight);
+    std::vector<float> wtap(static_cast<size_t>(k) * static_cast<size_t>(c_dim));
+    for (int64_t kk = 0; kk < k; ++kk)
+      for (int64_t c = 0; c < c_dim; ++c)
+        wtap[static_cast<size_t>(kk * c_dim + c)] =
+            LoadElemF32(weight, c * k + kk);
+    ttnn::Tensor dev_w = upload_f32(wtap, static_cast<uint32_t>(k),
+                                   static_cast<uint32_t>(c_dim));
+    EnsureHost(conv_state);
+    std::vector<ttnn::Tensor> parts;
+    for (int64_t s = 0; s < n_seqs; ++s) {
+      const int64_t t0 = qsl[s], tokens = qsl[s + 1] - t0;
+      if (tokens <= 0) continue;
+      const int64_t row = rows == nullptr ? s : rows[s];
+      std::vector<float> shost(
+          static_cast<size_t>(state_len) * static_cast<size_t>(c_dim));
+      for (int64_t c = 0; c < c_dim; ++c)
+        for (int64_t j = 0; j < state_len; ++j)
+          shost[static_cast<size_t>(j * c_dim + c)] =
+              LoadElemF32(conv_state, (row * c_dim + c) * state_len + j);
+      ttnn::Tensor dev_s = upload_f32(
+          shost, static_cast<uint32_t>(state_len),
+          static_cast<uint32_t>(c_dim));
+      ttnn::Tensor x_rows = ttnn::slice(
+          dev_x, ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(t0), 0},
+          ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(t0 + tokens),
+                                      static_cast<uint32_t>(c_dim)},
+          ttsl::SmallVector<uint32_t>{1, 1});
+      ttnn::Tensor hist = ttnn::concat({dev_s, x_rows}, /*dim=*/0);
+      const uint32_t tok = static_cast<uint32_t>(tokens);
+      const uint32_t cd = static_cast<uint32_t>(c_dim);
+      ttnn::Tensor acc = ttnn::multiply(
+          ttnn::slice(hist, ttsl::SmallVector<uint32_t>{0, 0},
+                      ttsl::SmallVector<uint32_t>{tok, cd},
+                      ttsl::SmallVector<uint32_t>{1, 1}),
+          ttnn::slice(dev_w, ttsl::SmallVector<uint32_t>{0, 0},
+                      ttsl::SmallVector<uint32_t>{1, cd},
+                      ttsl::SmallVector<uint32_t>{1, 1}));
+      for (int64_t kk = 1; kk < k; ++kk) {
+        const uint32_t lo = static_cast<uint32_t>(kk * args.dilation);
+        acc = ttnn::add(
+            acc,
+            ttnn::multiply(
+                ttnn::slice(hist, ttsl::SmallVector<uint32_t>{lo, 0},
+                            ttsl::SmallVector<uint32_t>{lo + tok, cd},
+                            ttsl::SmallVector<uint32_t>{1, 1}),
+                ttnn::slice(dev_w, ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(kk), 0},
+                            ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(kk + 1), cd},
+                            ttsl::SmallVector<uint32_t>{1, 1})));
+      }
+      parts.push_back(ttnn::silu(acc));
+      // The ring keeps the last S columns of [state | chunk], the same slice the
+      // host reference copies back (cache_utils.py:1068).
+      ttnn::Tensor ns = ttnn::slice(
+          hist, ttsl::SmallVector<uint32_t>{tok, 0},
+          ttsl::SmallVector<uint32_t>{tok + static_cast<uint32_t>(state_len), cd},
+          ttsl::SmallVector<uint32_t>{1, 1});
+      const std::vector<float> nsh = ns.to_vector<float>();
+      VT_CHECK(nsh.size() == static_cast<size_t>(state_len) *
+                                  static_cast<size_t>(c_dim),
+               "tenstorrent kQwen4ExpPleConv: state readback size mismatch");
+      for (int64_t c = 0; c < c_dim; ++c)
+        for (int64_t j = 0; j < state_len; ++j)
+          StoreElemF32(conv_state, (row * c_dim + c) * state_len + j,
+                       nsh[static_cast<size_t>(j * c_dim + c)]);
+    }
+    CommitHost(conv_state);
+    if (!parts.empty()) {
+      ttnn::Tensor all = parts.size() == 1 ? parts[0] : ttnn::concat(parts, 0);
+      all = ttnn::typecast(all, out.dtype == DType::kBF16
+                                    ? ttnn::DataType::BFLOAT16
+                                    : ttnn::DataType::FLOAT32);
+      CommitDevice2D(out, std::move(all));
+    }
+    return;
+  }
+
+  EnsureHost(x);
+  EnsureHost(weight);
+  EnsureHost(conv_state);
+  auto cpu_fn = reinterpret_cast<Qwen4ExpPleConvFn>(
+      GetOp(OpId::kQwen4ExpPleConv, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kQwen4ExpPleConv: the CPU reference is not registered");
+  cpu_fn(q, out, x, weight, conv_state, query_start_loc, conv_state_indices,
+         args);
+  CommitHost(out);
+  CommitHost(conv_state);
+}
+
+// kBatchedMatmul (`torch.bmm`, cpu_ops.cpp BatchedMatmulKernel is the
+// executable reference). The PLE score at qwen4_exp_ple_block.cpp:549 is
+// [T*hc,1,H] x [T*hc,H,1] -> [T*hc,1,1]: a per-row DOT, which composes as one
+// elementwise multiply and a row sum. Both operands are contiguous [G,K] views
+// there, so EnsureDevice2D serves the resident [T,W] shadow by its same-numel
+// reshape. Other geometries (the MLA absorption's general bmm) take the host
+// arm; a device tiled bmm is owed, not silently claimed.
+void BatchedMatmulKernel(Queue& q, Tensor& out, const Tensor& a,
+                         const Tensor& b) {
+  TT_OP_TRACE("BatchedMatmul");
+  const int64_t g = a.shape[0], m = a.shape[1], kk = a.shape[2], nn = b.shape[2];
+  VT_CHECK(b.shape[0] == g && out.shape[0] == g,
+           "tenstorrent kBatchedMatmul: batch dim mismatch");
+  VT_CHECK(b.shape[1] == kk && out.shape[1] == m && out.shape[2] == nn,
+           "tenstorrent kBatchedMatmul: shape mismatch");
+  if (g > 0 && m == 1 && nn == 1 && kk % 32 == 0 && a.IsContiguous() &&
+      b.IsContiguous() && out.IsContiguous()) {
+    MeshDevice& device = SharedMeshDevice();
+    // Normalize both operands to f32 TILE: the resident shadow is bf16 (the
+    // staging dtype), and a bf16 multiply would round every product before the
+    // row sum.
+    ttnn::Tensor av = NormalizeDevF32Tile(
+        EnsureDevice2D(a.View({g, kk}), device), static_cast<uint32_t>(g),
+        static_cast<uint32_t>(kk));
+    ttnn::Tensor bv = NormalizeDevF32Tile(
+        EnsureDevice2D(b.View({g, kk}), device), static_cast<uint32_t>(g),
+        static_cast<uint32_t>(kk));
+    ttnn::Tensor dot = ttnn::sum(ttnn::multiply(av, bv), 1, /*keepdim=*/true);
+    dot = ttnn::typecast(dot, out.dtype == DType::kBF16
+                                  ? ttnn::DataType::BFLOAT16
+                                  : ttnn::DataType::FLOAT32);
+    CommitDeviceLogical2D(out, std::move(dot), static_cast<uint32_t>(g), 1);
+    return;
+  }
+  EnsureHost(a);
+  EnsureHost(b);
+  auto cpu_fn = reinterpret_cast<BatchedMatmulFn>(
+      GetOp(OpId::kBatchedMatmul, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kBatchedMatmul: the CPU reference is not registered");
+  cpu_fn(q, out, a, b);
+  CommitHost(out);
+}
+
 
 // ---- GDN prefill op set (BACKEND-TENSTORRENT-GDN W1) -------------------------
 // kL2Norm / kRmsNormGated / kCausalConv1dFwd / kGdnPrefill: the op chain the
@@ -3104,6 +3381,15 @@ struct Registrar {
                reinterpret_cast<void*>(
                    static_cast<Qwen4ExpGatedResidualWriteBackFn>(
                        &Qwen4ExpGatedResidualWriteBackKernel)));
+    RegisterOp(OpId::kQwen4ExpPleGate, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<Qwen4ExpPleGateFn>(
+                   &Qwen4ExpPleGateKernel)));
+    RegisterOp(OpId::kQwen4ExpPleConv, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<Qwen4ExpPleConvFn>(
+                   &Qwen4ExpPleConvKernel)));
+    RegisterOp(OpId::kBatchedMatmul, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(
+                   static_cast<BatchedMatmulFn>(&BatchedMatmulKernel)));
     RegisterOp(OpId::kReshapeAndCache, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<ReshapeAndCacheFn>(&ReshapeAndCacheKernel)));
     RegisterOp(OpId::kPagedAttention, DeviceType::kTENSTORRENT,
