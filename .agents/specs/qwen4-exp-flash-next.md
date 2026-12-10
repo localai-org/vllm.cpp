@@ -10347,6 +10347,22 @@ inherit a config layer whose boundary is measured, so a golden that disagrees is
 port defect and not a config question. W6b's mechanism is the unknown that decides
 whether the chosen arm is schedulable, and it should be spiked before W6 is planned.
 
+**CPU token gate vs llama.cpp: RUN, and NOT TOKEN-EXACT (2026-12-09).** The
+`llama-cpp-qwen4exp` oracle was re-pinned from `035e2273` to `8e821c7`, because
+the old pin cannot open any complete local Qwen4 artifact: it knows no `qwen4`
+pre-tokenizer and wants the separate `hc_attn_down.weight` where the file stores
+the fused `hc_attn_down_inject.weight`. At the new pin the APEX I-Quality GGUF
+loads and generates coherent greedy text on CPU, the three-prompt tokenizer gate
+is EXACT, and 32 greedy tokens diverge at generated token **6, 12 and 14** for
+p1, p2 and p3. All three are near-ties: the token this tree chose is the
+oracle's rank 2 or 4, 0.536, 0.152 and 0.171 nats behind its argmax. The ABI
+exposes no logprobs, so only the oracle's margin is measurable. The cause is NOT
+identified; the ~0.3% prefill hidden-state residual is
+[#2547](https://github.com/mudler/vllm.cpp/issues/2547), and the next step is a
+per-layer hidden-state comparison, not another prompt sweep. Evidence:
+[the oracle gateability record](../../docs/bench-evidence/oracle-llamacpp-qwen4exp-8e821c7-20261209.md)
+and [the token gate](../../docs/bench-evidence/qwen4exp-cpu-token-gate-20261209.md).
+
 ## The sojufx sparkDash measurement (developer-directed, 2026-09-12)
 
 The developer directed a speed comparison against
