@@ -43,7 +43,8 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
       add(vt::OpId::kRmsNormGroup, "PLE block: grouped RMSNorm (:518)");
       add(vt::OpId::kBatchedMatmul, "PLE block: per-stream unflatten (:549)");
       add(vt::OpId::kQwen4ExpPleGate, "PLE block: score/value gate (:560)");
-      add(vt::OpId::kMulScalar, "PLE block: masked rows (:587)");
+      // kMulScalar (:587) is implemented on Tenstorrent (W1), so it is no
+      // longer a refusal reason.
       add(vt::OpId::kQwen4ExpPleConv, "PLE block: short convolution (:609)");
       add(vt::OpId::kAdd, "PLE block: residual add (qwen4_exp_forward.cpp:599)");
     }
@@ -65,9 +66,9 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
       add(vt::OpId::kGdnStateGather, "GDN block: state gather (:5709)");
       add(vt::OpId::kGdnStateScatter, "GDN block: state scatter (:5718)");
       add(vt::OpId::kRmsNormGated, "GDN block: gated norm (:6037)");
-      // 48 value heads against 16 key heads on the released config, so the
-      // reorder is ALWAYS on and this op always runs (qwen3_5.cpp:3928).
-      add(vt::OpId::kVHeadPermute, "GDN block: value-head permutation (:3928)");
+      // kVHeadPermute (:3928) is implemented on Tenstorrent (W1). It always
+      // runs on the released config (48 value heads against 16 key heads),
+      // so it was the one non-GDN op in this group.
     } else {
       add(vt::OpId::kMatmulBT, "QSA block: projections (qwen4_exp_qsa_block.cpp:593)");
       add(vt::OpId::kRmsNorm, "QSA block: q/k norm (:632)");
@@ -78,7 +79,7 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
       add(vt::OpId::kQwen4ExpQsaGatherAttention, "QSA block: sparse attention (:484)");
       add(vt::OpId::kReshapeAndCache, "QSA block: cache write (:492)");
       add(vt::OpId::kIndexCopy, "QSA block: cache index copy (:616)");
-      add(vt::OpId::kAttnGateSplit, "QSA block: q/gate split (:718)");
+      // kAttnGateSplit (:718) is implemented on Tenstorrent (W1).
       add(vt::OpId::kSigmoidGateBf16, "QSA block: output gate (:819)");
     }
 
