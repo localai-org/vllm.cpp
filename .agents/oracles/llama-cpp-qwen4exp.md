@@ -1,10 +1,13 @@
-# Oracle: `ggml-org/llama.cpp` PR #27742, the only llama.cpp that knows `qwen4exp`
+# Oracle: `ggml-org/llama.cpp` at `8e821c7`, the llama.cpp that knows `qwen4exp`
 
-A scoped, second llama.cpp record, admitted for one narrow reason. It is the only
-llama.cpp that converts or loads the `qwen4exp` architecture, and the
-`MODEL-MM-QWEN4-EXP` speed gate needs a llama.cpp denominator on the identical
-artifact. It does not replace the [`llama-cpp`](llama-cpp.md) oracle, it does not
-outrank vLLM, and it is never a mirror source.
+A scoped, second llama.cpp record, admitted for one narrow reason. When it was
+admitted it was the only llama.cpp that converted or loaded the `qwen4exp`
+architecture. That support is now in upstream master, and the pin moved there on
+2026-12-09, while the stock release this project pins as its llama.cpp floor
+still cannot name the architecture. The `MODEL-MM-QWEN4-EXP` speed gate needs a
+llama.cpp denominator on the identical artifact. It does not replace the
+[`llama-cpp`](llama-cpp.md) oracle, it does not outrank vLLM, and it is never a
+mirror source.
 
 ## Why the `llama-cpp` file cannot carry this pin
 
@@ -17,7 +20,7 @@ user can get today. Folding a PR head into that record would quietly change what
 the floor means for every measurement already taken against it.
 
 Two llama.cpp records therefore say two different true things. `llama-cpp` says
-what a release does. This file says what one unmerged branch does, for one
+what a release does. This file says what one exact master commit does, for one
 architecture, and nothing else.
 
 ## Scope, and what this oracle may not do
@@ -33,7 +36,13 @@ is [`llama-cpp`](llama-cpp.md) at its own stock pin. Where vLLM or vLLM-Omni
 implements the behavior, that is the reference and this is not, exactly as
 `AGENTS.md` section "When vLLM has no implementation" requires.
 
-## The pin, verified rather than relayed
+## The PRIOR pin, `035e2273`, verified rather than relayed (superseded 2026-12-09)
+
+Everything in this section and the next two describes the pin this record held
+from 2026-08-27 to 2026-12-09. It is kept because its argument for recording an
+object id rather than a branch name is still the reason the pin below is a
+40-character SHA. The current pin, and the measurement that moved it, are in
+[Why the pin stayed at `035e2273`, and why it moved](#why-the-pin-stayed-at-035e2273-and-why-it-moved).
 
 Measured on 27 August 2026 from refs and objects, never from a working tree. The
 developer's local llama.cpp checkout is dirty and was deliberately not read. Every
@@ -59,7 +68,7 @@ project pins as its llama.cpp floor cannot name the architecture, so the floor
 oracle has nothing to say about this model, and a second scoped record is the only
 honest way to have a llama.cpp denominator here.
 
-## #2060 was STALE AT BIRTH, which is why a pin is a SHA
+## #2060 was STALE AT BIRTH, which is why a pin is a SHA (2026-08-27; superseded)
 
 [#2060](https://github.com/mudler/vllm.cpp/issues/2060) names `035e2273` as the
 head of #27742. It was not. `035e2273` had stopped being the head almost four
@@ -71,11 +80,14 @@ hours before the issue was written. Measured from the forge rather than recalled
 | when `6c5afc86` was committed | `gh api repos/ggml-org/llama.cpp/commits/6c5afc86 --jq .commit.committer.date` | `2026-08-27T03:58:12Z` |
 | when `035e2273` was committed | `gh api repos/ggml-org/llama.cpp/commits/035e2273 --jq .commit.committer.date` | `2026-08-26T15:09:53Z` |
 
-The branch reached `6c5afc86` **3 h 55 m before #2060 existed**, and it has not
-moved since: `gh api repos/ggml-org/llama.cpp/pulls/27742 --jq .head.sha` still
-returns `6c5afc86...`, open and unmerged. Nothing drifted while the issue sat.
+The branch reached `6c5afc86` **3 h 55 m before #2060 existed**, and it had not
+moved by the time this was written: `gh api repos/ggml-org/llama.cpp/pulls/27742
+--jq .head.sha` returned `6c5afc86...`, open and unmerged. Nothing drifted while
+the issue sat.
 The issue was written against a SHA that was read at some earlier moment, and by
-the time it was filed that SHA was thirteen commits behind.
+the time it was filed that SHA was thirteen commits behind. Nothing in this
+section has been re-checked against the forge since; the pin below is no longer
+that PR head in any case.
 
 The 12 h 48 m that separates the last two rows above is the span between the two
 COMMITS. It says nothing about how long the issue waited.
@@ -113,13 +125,14 @@ fbe1773 llama: give the qwen4exp indexer cache its own tensor names
 Those are subjects, not diffs, and one of them overstates: `24ea62d` ends "and
 the fatal-warning build" while its diff carries no such hunk. What that commit
 actually changes, and why the count of `-Werror` fixes below is one rather than
-two, is measured in [Why the pin stays at `035e2273`](#why-the-pin-stays-at-035e2273).
+two, is measured in [Why the pin stayed at `035e2273`, and why it moved](#why-the-pin-stayed-at-035e2273-and-why-it-moved).
 
 Read this section before quoting a number. A measurement taken against "the PR"
 with no head SHA is not reproducible, and at thirteen commits in under thirteen
-hours the name `#27742` on its own identifies nothing.
+hours the name `#27742` on its own identifies nothing. The same rule now applies
+to the name "qwen4exp master": the pin below is the only identifier.
 
-## Why the pin stays at `035e2273`
+## Why the pin stayed at `035e2273`, and why it moved
 
 The build evidence was measured at `035e2273`. That is the whole reason. The
 `git archive`, the 247 translation units, the 228 `qwen4exp` strings in
@@ -151,14 +164,48 @@ The `mem_size` line was already gone by then, three commits earlier:
 `git show <rev>:src/models/qwen4exp.cpp | grep -c mem_size` returns 1 at
 `6a69a0c~1` and 0 at `6a69a0c`.
 
-So the hold is a choice to keep the pin and its evidence pointing at one object.
-It is not a claim that advancing is unsafe. Advance the pin in a change that
-measures the build again at the new object, and this section's reason for
-`035e2273` goes away with the old evidence.
+So the hold was a choice to keep the pin and its evidence pointing at one object.
+It was not a claim that advancing was unsafe. **The pin moved on 2026-12-09**, in a
+change that re-measured the build and the run at the new object
+([the new evidence](../../docs/bench-evidence/oracle-llamacpp-qwen4exp-8e821c7-20261209.md)),
+and this section's reason for `035e2273` went away with the old evidence.
+
+The move was forced rather than taken for freshness. `035e2273` cannot load any
+complete local Qwen4 artifact: the GGUF declares `tokenizer.ggml.pre = qwen4` and
+that pin knows only `qwen35`, so it aborts with `unknown pre-tokenizer type:
+'qwen4'`, and the file stores the fused `blk.0.hc_attn_down_inject.weight` where
+the pin wants the separate `hc_attn_down.weight`. A pin that cannot open the
+artifact is not a denominator for it, whatever its evidence says.
+
+The new pin is `8e821c7292c94a291e9b8e8ae4b4bf0debcb0e5b`, a master commit whose
+tree carries both repairs. It was resolved from the developer's LOCAL object
+database, not fetched: the commit and its whole tree are present, `git status
+--porcelain` in a detached worktree of it is empty, and `74e7f4465` (`model:
+qwen4`, #33626) is an ancestor. The exact SHA is in the record because
+`origin/master` is a moving ref and would identify nothing tomorrow.
 
 ## Gateability
 
-**Both halves have now been attempted on every arm the gate will use, and the
+### At the current pin, `8e821c7` (2026-12-09, CPU)
+
+| Half | Result |
+|---|---|
+| BUILDS | **yes**, from the local object database: a detached worktree at the exact SHA with `git status --porcelain` 0 bytes, CPU Release `-DLLAMA_CURL=OFF -DGGML_NATIVE=ON -j 8`, and the four binaries' sha256 recorded |
+| RUNS | **yes**: `llama-completion` loaded `Qwen4-35B-A3B-APEX-I-Quality.gguf` (33,790.0 MiB, sha256 `9e69a092…4c06638`) and greedily generated 16 coherent tokens: `The capital of France is Paris. The capital of Germany is Berlin. The capital of Italy is Rome.` |
+| MEASURES | no: no timing claim, one prompt, one repetition, 32 threads |
+
+That is `gateable = yes` at the new pin, and the run half is recorded rather
+than assumed: the artifact loaded with no pre-tokenizer and no missing-tensor
+error, and the text is coherent. The file's MTP tail (`blk.40`) is reported
+unused by llama.cpp, and vllm.cpp subtracts the same tail
+(`num_hidden_layers = block_count - nextn_predict_layers`), so both sides run the
+same 40-layer text model. Full recipe and binary hashes:
+[the build/run evidence](../../docs/bench-evidence/oracle-llamacpp-qwen4exp-8e821c7-20261209.md).
+
+Everything below this line was measured at the PRIOR pin `035e2273` and is kept
+as history.
+
+**Both halves had been attempted on every arm the gate used at `035e2273`, and the
 build half is measured on CUDA and on HIP as well as on CPU.** The 27 August
 record below stands as the CPU-only measurement; the 29 August rows are the GB10
 arm; the 13 September rows are the `gfx1151` arm.
@@ -195,14 +242,15 @@ measured rather than assumed. `/workspace` inside an `rc` job is
 therefore copied to `/workspace/q4exp-bench/UD-IQ1_S/`. `orin` sees neither
 path.
 
-**`gateable = yes` as of 29 August 2026.** The run half is recorded rather than
-assumed. `llama-server` at this pin loaded the staged `UD-IQ1_S` GGUF on
+**At `035e2273`, `gateable = yes` as of 29 August 2026.** The run half is recorded rather than
+assumed. `llama-server` at `035e2273` loaded the staged `UD-IQ1_S` GGUF on
 `dgx:gpu0` with `-ngl 99`, answered `/health` after 990 s, and returned 64
 tokens to `/v1/completions` that begin " Paris." for the prompt "The capital of
 France is". `/props` reports `"build_info":"b1-035e227"` and
 `"model_ftype":"IQ1_S - 1.5625 bpw"`, so the server that answered is provably
 the binary built at the pinned object. [#2060](https://github.com/mudler/vllm.cpp/issues/2060)
-is discharged.
+is discharged. The flag in the pin block now rests on the `8e821c7` measurement
+above, not on this paragraph.
 
 **Gateable is not measured.** The flag says the oracle runs. It says nothing
 about any number, and this run deliberately produced none worth quoting: one
@@ -259,7 +307,7 @@ The build and the decode proof are `scripts/qwen4exp-llamacpp-build-cuda.sh` and
 `scripts/qwen4exp-llamacpp-decode-proof.sh`, in the tree rather than beside their
 own output.
 
-**One thing this pin does NOT print, and a harness must not assume.**
+**One thing `035e2273` does NOT print, and a harness must not assume.**
 `llama-server` at `035e2273` reports no KV cache size: the decode proof's server
 log is the complete unfiltered output and carries no `KV self size` line, no
 `llama_kv_cache:` sizing line and no allocation summary, and `/props` carries no
@@ -290,6 +338,9 @@ its graph produces coherent text. Only the verdict changed.
 
 ## The fidelity fact every comparison against this oracle must carry
 
+Recorded against the #27742 head. It has NOT been re-measured at `8e821c7`, so
+re-check it before reporting a long-context ratio at the new pin.
+
 #27742 is **mask-only**. ggml-org/llama.cpp#27739 records, with the mechanism
 named, that a sparse mask over a dense cache costs what dense attention costs
 under CUDA flash attention. `flash_attn_mask_to_KV_max` scans backwards and stops
@@ -311,9 +362,9 @@ id = llama-cpp-qwen4exp
 role = secondary
 upstream = https://github.com/ggml-org/llama.cpp
 scope = the qwen4exp architecture, its GGUF conversion, its graph, and the CPU and GGUF k-quant floors on a qwen4exp checkpoint, which no released llama.cpp defines
-pin = 035e22731a7fd70b9854b3a2d64ec68e9b1a45d3
-pin_label = pr-27742
-pinned_on = 2026-08-27
+pin = 8e821c7292c94a291e9b8e8ae4b4bf0debcb0e5b
+pin_label = master-8e821c7
+pinned_on = 2026-12-09
 gateable = yes
-evidence = docs/bench-evidence/qwen4exp-llamacpp-ladder-arm-20260829.md
+evidence = docs/bench-evidence/oracle-llamacpp-qwen4exp-8e821c7-20261209.md
 ```
