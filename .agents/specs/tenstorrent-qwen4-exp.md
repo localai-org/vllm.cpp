@@ -193,17 +193,19 @@ It prints 20 lines. Splitting them against the TT registrar:
   | sed -E 's/.*OpId::(k[A-Za-z0-9_]+).*/\1/' | sort -u
 ```
 
-16 of the 20 are registered and 4 are not (W1 through W3 landed nine arms).
+19 of the 20 are registered and 1 is not (W1 through W4 landed twelve arms).
 An earlier version of this spec said 23 direct calls: it counted table rows
 rather than distinct direct calls, and one of the rows (`ReshapeAndCache`) is a
 seam reach, not a direct call.
 
-**Four of the 22 are missing on Tenstorrent** (bold rows above), all of them in
-the QSA group: W1 landed `MulScalar`, `AttnGateSplit` and the shared-seam
-`VHeadPermute`; W2 landed the hyper-connection pair and `RmsNormGroup`; W3
-landed `BatchedMatmul`, `Qwen4ExpPleGate` and `Qwen4ExpPleConv`. The first one
-the forward reaches is `kQwen4ExpQsaCompress` in a QSA block
-(`qwen4_exp_qsa_block.cpp:306`); the PLE group no longer refuses.
+**One of the 22 is missing on Tenstorrent** (bold rows above): W1 landed
+`MulScalar`, `AttnGateSplit` and the shared-seam `VHeadPermute`; W2 landed the
+hyper-connection pair and `RmsNormGroup`; W3 landed `BatchedMatmul`,
+`Qwen4ExpPleGate` and `Qwen4ExpPleConv`; W4 landed `Qwen4ExpQsaCompress`,
+`DsaIndexerLogits` and `DsaTopkSelect`. The one left is the QSA gather consumer
+`kQwen4ExpQsaGatherAttention` (`qwen4_exp_qsa_block.cpp:484`), which W4
+returned NEEDS_DECISION on (see `## Outcome (W4)`); the PLE group no longer
+refuses.
 
 ## Design (W0 refusal)
 
@@ -441,9 +443,91 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
 - Measured on the P150 in the device lane (`flock` on the GPU lock, a device
   reset, `taskset`, `TT_METAL_RUNTIME_ROOT`). No speed claim.
 
+## Outcome (W4)
+
+- Three TT arms landed in `tenstorrent_ops.cpp` and registered on
+  `kTENSTORRENT`: `kQwen4ExpQsaCompress`, `kDsaIndexerLogits`,
+  `kDsaTopkSelect`. Two are composed from existing ttnn primitives; the third is
+  host-staged selection. No new device kernel and no shared-seam change was
+  made.
+- `kQwen4ExpQsaCompress` device arm composes the pool as one strided dim-0 row
+  window per tap accumulated in the reference's order (a non-last-dim reduction
+  of the [nb,CR,D] reshape is measurably wrong on this pin, ~0.6%, and is not
+  used), `DevGroupedRmsNorm` with group = D and `gemma = (1 + w)`, and the NeoX
+  half-split rope as slice/mul/sub/add/concat at position `CR*b`. The cos/sin
+  tables are staged FLOAT32 explicitly: `UploadRows` builds a BF16 spec through
+  `TileSpecOf`, and bf16 rope tables moved a result by 0.6%. The bf16
+  intermediate-rounding flag is reproduced by typecast round trips at the
+  reference's own rounding points. Shapes with a non-tile last extent or a
+  half-split off a tile boundary take the host arm (the registered CPU
+  reference).
+- `kDsaIndexerLogits` device arm is one transposed matmul (`[T*H,D] x [S,D]^T`),
+  the ReLU, the 3D fold broadcast, the head sum and the window mask as an
+  additive `[T,S]` of 0 / -inf (which reproduces the reference's pre-filled row
+  exactly). `q_scale`, when present, is folded in the reference's order.
+- `kDsaTopkSelect` is HOST-STAGED: the device logits are read back once and the
+  REGISTERED CPU reference decides. The selection is control flow with an
+  exact tie rule and an ascending emission, and the only device top-k at this
+  pin (`topk_large_indices`) needs a bf16 input and k a multiple of 16 and
+  leaves ties to the substrate, so it cannot reproduce an f32 selection. A
+  device selection is OWED.
+- `tests/vllm/models/test_qwen4_exp_tt_w4.cpp` compares every arm with the
+  REGISTERED CPU reference through the public `vt::` wrappers: 3 cases, 97
+  assertions, green in the device lane. The compress is BIT-EXACT on the device
+  arm for every subcase (f32 and bf16 out, the rounding flag, a leading-span
+  rope, and the host arm at a half-split off a tile boundary). The logits case
+  is within `1e-3` (a device matmul, not bit-exact) and checks that every
+  out-of-window entry is exactly `-inf`. The top-k case feeds the selection
+  from the landed logits arm, so it runs the production chain, and is exact.
+- Mutation, one op at a time: the `RegisterOp` removed and the kernel marked
+  `[[maybe_unused]]` (a literal removal does not build under
+  `-Werror=unused-function`), rebuilt. Each case goes red and the dispatch
+  refuses BY NAME -- `vt: no kernel for op Qwen4ExpQsaCompress (id 145)`,
+  `DsaIndexerLogits (id 35)`, `DsaTopkSelect (id 36)` -- then the restored tree
+  (sha256 `aa5b3fbe...1242`) is green again. The logits mutation also reds the
+  top-k case, because that case consumes the logits arm.
+- `Qwen4ExpTTRequiredOps` drops the three landed ops, so its QSA group now adds
+  only `kQwen4ExpQsaGatherAttention`. `test_qwen4_exp_tt_w0` (243 assertions),
+  `w1` (45), `w2` (44) and `w3` (48) stay green, as do the CPU QSA consumers
+  `test_qwen4_exp_qsa` (7263), `_qsa_device` (4697) and `_qsa_block` (5937).
+- **NEEDS_DECISION: `kQwen4ExpQsaGatherAttention`** (the QSA gather consumer,
+  the wave's exit blocker). What it must compute: for each query token t and
+  query head h, a two-pass softmax over the ascending attended set -- selected
+  block b expanded to raw tokens [CR*b, CR*b+CR) plus the always-attended
+  ragged tail [CR*complete, kv_len) -- over a flat or paged raw KV cache, with
+  the denominator accumulated SERIALLY ASCENDING, the optional softmax probe,
+  and `keys_visited` counted at the key-row read.
+  Which existing primitives cannot express it:
+  `ttnn::transformer::sparse_sdpa` gathers only through a MATERIALISED index
+  buffer over ONE shared K/V tensor (QSA keeps separate K and V caches and
+  hands over i32 block ids); `ttnn::experimental::indexer_score_dsa` scores a
+  causal token window, not a block selection, and returns bf16;
+  `paged_scaled_dot_product_attention_decode` attends whole pages (a page holds
+  several blocks, since the block size is a multiple of CR) and offers no
+  key-row counter; and a dense mask over the cache is the port the op's own
+  contract rejects, because it forfeits the long-context lever and cannot
+  report `keys_visited`. None of them reduces in the serial ascending order the
+  softmax probe exists to measure.
+  The smallest shared extension: a sparse-address mode on the attention seam
+  (`dense_attn::AttnBlock` / the paged attention path) that takes per-query
+  block ids plus the compress ratio, resolves each key row as an address,
+  reduces serially ascending with the probe hooks, and reports the read count
+  -- or, equivalently, one TT kernel for this op. That is a new kernel or a
+  shared-seam change, so this wave stops here rather than faking a mask.
+- Measured on the P150 in the device lane (`flock` on the GPU lock, a device
+  reset, `taskset`, `TT_METAL_RUNTIME_ROOT`). No speed claim.
+
 ## Owed
 
-- The Tenstorrent arm itself (waves W4-W6 above; W1 through W3 landed).
+- The Tenstorrent arm itself (waves W4-W6 above; W1 through W3 landed, W4
+  landed three of its four ops and returned NEEDS_DECISION on the gather).
+- The device top-k selection (W4): `kDsaTopkSelect` reads the device logits
+  back and selects on the host, because the only device top-k at this pin is
+  bf16 and tie-unspecified. An exact f32 selection with the tie rule and the
+  ascending emission would keep it resident.
+- The QSA gather consumer (W4, NEEDS_DECISION): `kQwen4ExpQsaGatherAttention`
+  has no TT arm; see the W4 Outcome for the evidence and the smallest
+  extension.
 - The PLE conv-state device shadow (W3): `kQwen4ExpPleConv`'s MAC runs on the
   device, but the `[N,C,S]` ring still crosses the host boundary once per
   sequence because its 9-wide last dim is not a device-servable window at this

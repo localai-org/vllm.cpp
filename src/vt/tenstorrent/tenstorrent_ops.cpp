@@ -3287,6 +3287,326 @@ void BatchedMatmulKernel(Queue& q, Tensor& out, const Tensor& a,
   CommitHost(out);
 }
 
+// ---- Qwen4-EXP QSA group (W4) ------------------------------------------------
+// The pooled-key compressor and the MQA block score. The gather consumer is not
+// here: see the note above the GDN section.
+//
+// One bf16 round trip, the `MaybeBf16` of the CPU references: typecast down and
+// back up. `round_intermediates_to_bf16` is the model-dtype rounding the bf16
+// oracle was dumped under, and it is load-bearing (spec .agents/specs/
+// qwen4-exp-flash-next.md), so the TT arm reproduces it at the SAME points
+// rather than rounding once on the store.
+ttnn::Tensor RoundViaBf16(ttnn::Tensor x) {
+  return ttnn::typecast(ttnn::typecast(std::move(x), ttnn::DataType::BFLOAT16),
+                       ttnn::DataType::FLOAT32);
+}
+
+// UploadRows stages through TileSpecOf, which is the BF16 staging dtype (the
+// PleConv comment above records the same). A table that must stay f32 -- the
+// rope cos/sin, whose rounding moved a result by 0.6% when it was staged bf16
+// -- needs the explicit FLOAT32 spec.
+ttnn::Tensor UploadF32Tile(const std::vector<float>& host, uint32_t rows,
+                           uint32_t cols, MeshDevice& device) {
+  return ttnn::Tensor::from_vector<float>(
+      host, SpecOf(tt::tt_metal::Shape({rows, cols}), ttnn::DataType::FLOAT32,
+                   ttnn::Layout::TILE),
+      &device);
+}
+
+// kQwen4ExpQsaCompress (qwen4_exp_qsa_block.cpp:306; cpu_qwen4_exp_qsa.cpp
+// Qwen4ExpQsaCompressKernel is the executable reference). Three stages, each
+// composed from primitives this TU already uses:
+//   pool   one strided dim-0 row window per tap, accumulated in the CPU
+//          reference's order, then / CR
+//   norm   DevGroupedRmsNorm with group = D and gemma = (1 + w)
+//   rope   NeoX half-split over the LEADING rot dims at position CR*b, from the
+//          f32 full tables, as slice/mul/add/concat
+// A non-tile last extent, or a half-split off a tile boundary, takes the host
+// arm (the registered CPU reference): this pin serves exact last-dim windows
+// only at tile boundaries.
+void Qwen4ExpQsaCompressKernel(Queue& q, Tensor& block_keys, const Tensor& raw_keys,
+                               const Tensor& k_norm_weight, const Tensor& cos,
+                               const Tensor& sin,
+                               const Qwen4ExpQsaCompressArgs& args) {
+  TT_OP_TRACE("Qwen4ExpQsaCompress");
+  VT_CHECK(raw_keys.rank == 2 && block_keys.rank == 2 && k_norm_weight.rank == 1,
+           "tenstorrent kQwen4ExpQsaCompress: raw_keys/block_keys rank-2, weight rank-1");
+  const int64_t num_keys = raw_keys.shape[0];
+  const int64_t d = raw_keys.shape[1];
+  const int64_t cr = args.compress_ratio;
+  const int64_t rot = args.rotary_dim;
+  const int64_t half = rot / 2;
+  VT_CHECK(cr > 1 && num_keys % cr == 0,
+           "tenstorrent kQwen4ExpQsaCompress: raw_keys must be whole COMPLETE blocks");
+  const int64_t nb = num_keys / cr;
+  VT_CHECK(block_keys.shape[0] == nb && block_keys.shape[1] == d,
+           "tenstorrent kQwen4ExpQsaCompress: block_keys must be [num_keys/CR, D]");
+  VT_CHECK(k_norm_weight.shape[0] == d,
+           "tenstorrent kQwen4ExpQsaCompress: k_norm weight must be [D]");
+  VT_CHECK(rot >= 0 && rot <= d && rot % 2 == 0,
+           "tenstorrent kQwen4ExpQsaCompress: rotary_dim must be even and fit D");
+  VT_CHECK(cos.rank == 2 && sin.rank == 2 && cos.shape[1] == rot &&
+               sin.shape[1] == rot && cos.shape[0] >= num_keys &&
+               sin.shape[0] >= num_keys,
+           "tenstorrent kQwen4ExpQsaCompress: cos/sin must be f32 [>= num_keys, rot]");
+  VT_CHECK(IsFloatDType(raw_keys.dtype) && IsFloatDType(k_norm_weight.dtype) &&
+               (block_keys.dtype == DType::kF32 || block_keys.dtype == DType::kBF16),
+           "tenstorrent kQwen4ExpQsaCompress: float in, f32/bf16 out");
+  VT_CHECK(raw_keys.IsContiguous() && block_keys.IsContiguous() &&
+               k_norm_weight.IsContiguous() && cos.IsContiguous() &&
+               sin.IsContiguous(),
+           "tenstorrent kQwen4ExpQsaCompress: contiguous required");
+  const bool tile_ok = (d % 32 == 0) && (rot == 0 || half % 32 == 0);
+  if (nb > 0 && tile_ok) {
+    MeshDevice& device = SharedMeshDevice();
+    const uint32_t du = static_cast<uint32_t>(d);
+    const uint32_t nbu = static_cast<uint32_t>(nb);
+    const uint32_t cru = static_cast<uint32_t>(cr);
+    const uint32_t rotu = static_cast<uint32_t>(rot);
+    const uint32_t halfu = static_cast<uint32_t>(half);
+    const bool round = args.round_intermediates_to_bf16;
+
+    ttnn::Tensor raw = NormalizeDevF32Tile(EnsureDevice2D(raw_keys, device),
+                                          static_cast<uint32_t>(num_keys), du);
+    // The pool is a strided row window per tap, accumulated in the CPU
+    // reference's own order: dim-0 slices are exact at this pin, and a
+    // non-last-dim reduction of the 3D reshape is not (it moved the result by
+    // ~0.6%, measured). Tap i is rows i, i+CR, ... in block order.
+    const auto tap = [&raw, num_keys, du, cru](int64_t i) {
+      return ttnn::slice(raw,
+                         ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(i), 0},
+                         ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(num_keys), du},
+                         ttsl::SmallVector<uint32_t>{cru, 1});
+    };
+    ttnn::Tensor pooled = tap(0);
+    for (int64_t i = 1; i < cr; ++i) pooled = ttnn::add(pooled, tap(i));
+    pooled = ttnn::divide(pooled, static_cast<float>(cr));
+    if (round) pooled = RoundViaBf16(std::move(pooled));
+
+    ttnn::Tensor out = DevGroupedRmsNorm(std::move(pooled), k_norm_weight, nbu, du,
+                                        du, /*gemma=*/true, args.eps, device);
+    if (round) out = RoundViaBf16(std::move(out));
+
+    if (rot > 0) {
+      EnsureHost(cos);
+      EnsureHost(sin);
+      std::vector<float> ch(static_cast<size_t>(nb * rot));
+      std::vector<float> sh(static_cast<size_t>(nb * rot));
+      for (int64_t b = 0; b < nb; ++b) {
+        for (int64_t i = 0; i < rot; ++i) {
+          ch[static_cast<size_t>(b * rot + i)] =
+              LoadElemF32(cos, (b * cr) * rot + i);
+          sh[static_cast<size_t>(b * rot + i)] =
+              LoadElemF32(sin, (b * cr) * rot + i);
+        }
+      }
+      ttnn::Tensor dev_cos = UploadF32Tile(ch, nbu, rotu, device);
+      ttnn::Tensor dev_sin = UploadF32Tile(sh, nbu, rotu, device);
+      const auto cut = [nbu](const ttnn::Tensor& t, uint32_t lo, uint32_t hi) {
+        return ttnn::slice(t, ttsl::SmallVector<uint32_t>{0, lo},
+                           ttsl::SmallVector<uint32_t>{nbu, hi},
+                           ttsl::SmallVector<uint32_t>{1, 1});
+      };
+      const ttnn::Tensor x1 = cut(out, 0, halfu);
+      const ttnn::Tensor x2 = cut(out, halfu, rotu);
+      const ttnn::Tensor c1 = cut(dev_cos, 0, halfu);
+      const ttnn::Tensor c2 = cut(dev_cos, halfu, rotu);
+      const ttnn::Tensor s1 = cut(dev_sin, 0, halfu);
+      const ttnn::Tensor s2 = cut(dev_sin, halfu, rotu);
+      const auto prod = [round](ttnn::Tensor a, ttnn::Tensor b) {
+        ttnn::Tensor p = ttnn::multiply(std::move(a), std::move(b));
+        return round ? RoundViaBf16(std::move(p)) : p;
+      };
+      const auto plus = [round](ttnn::Tensor a, ttnn::Tensor b) {
+        ttnn::Tensor s = ttnn::add(std::move(a), std::move(b));
+        return round ? RoundViaBf16(std::move(s)) : s;
+      };
+      const auto minus = [round](ttnn::Tensor a, ttnn::Tensor b) {
+        ttnn::Tensor s = ttnn::subtract(std::move(a), std::move(b));
+        return round ? RoundViaBf16(std::move(s)) : s;
+      };
+      // The CPU reference's per-element form, in its own order: the first half
+      // pairs with the second, the second with the first, and each product is
+      // rounded before the sum when the flag is set.
+      // NeoX rotate_half: the FIRST half subtracts its partner, the second
+      // half adds it (cpu_qwen4_exp_qsa.cpp `rot_src` is `-normed[d+half]` for
+      // d < half). The product is rounded before the sum on the round arm.
+      std::vector<ttnn::Tensor> parts{minus(prod(x1, c1), prod(x2, s1)),
+                                     plus(prod(x2, c2), prod(x1, s2))};
+      if (rot < d) parts.push_back(cut(out, rotu, du));
+      out = ttnn::concat(parts, /*dim=*/1);
+    }
+
+    out = ttnn::typecast(std::move(out), block_keys.dtype == DType::kBF16
+                                             ? ttnn::DataType::BFLOAT16
+                                             : ttnn::DataType::FLOAT32);
+    CommitDevice2D(block_keys, std::move(out));
+    return;
+  }
+
+  EnsureHost(raw_keys);
+  EnsureHost(k_norm_weight);
+  EnsureHost(cos);
+  EnsureHost(sin);
+  auto cpu_fn = reinterpret_cast<Qwen4ExpQsaCompressFn>(
+      GetOp(OpId::kQwen4ExpQsaCompress, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kQwen4ExpQsaCompress: the CPU reference is not registered");
+  cpu_fn(q, block_keys, raw_keys, k_norm_weight, cos, sin, args);
+  CommitHost(block_keys);
+}
+
+// kDsaIndexerLogits (cpu_dsa_indexer.cpp DsaIndexerLogitsKernel is the
+// executable reference): fold[t,h] = w*[q_scale]*softmax_scale*n_head_scale,
+// then logit[t,s] = sum_h fold[t,h] * ReLU(q[t,h,:] . k[s,:]) inside
+// [win_start[t], win_end[t]) and -inf outside. Composed as one transposed
+// matmul ([T*H,D] x [S,D]^T), ReLU, the 3D fold broadcast, a head sum, and the
+// window mask as an additive [T,S] of 0 / -inf (which reproduces the
+// reference's pre-filled row exactly: a finite value plus -inf is -inf).
+void DsaIndexerLogitsKernel(Queue& q, Tensor& logits, const Tensor& q_states,
+                            const Tensor& k, const Tensor& weights,
+                            const Tensor& win_start, const Tensor& win_end,
+                            const DsaIndexerLogitsArgs& args) {
+  TT_OP_TRACE("DsaIndexerLogits");
+  VT_CHECK(q_states.rank == 3 && k.rank == 2 && logits.rank == 2 &&
+               weights.rank == 2 && win_start.rank == 1 && win_end.rank == 1,
+           "tenstorrent kDsaIndexerLogits: q [T,H,D], k [S,D], logits [T,S], "
+           "weights [T,H], win_start/win_end [T]");
+  const int64_t t = q_states.shape[0];
+  const int64_t h = q_states.shape[1];
+  const int64_t d = q_states.shape[2];
+  const int64_t s = k.shape[0];
+  VT_CHECK(t > 0 && h > 0 && d > 0 && s > 0,
+           "tenstorrent kDsaIndexerLogits: dimensions must be > 0");
+  VT_CHECK(k.shape[1] == d && weights.shape[0] == t && weights.shape[1] == h &&
+               logits.shape[0] == t && logits.shape[1] == s &&
+               win_start.shape[0] == t && win_end.shape[0] == t,
+           "tenstorrent kDsaIndexerLogits: shape mismatch");
+  VT_CHECK(logits.dtype == DType::kF32 &&
+               win_start.dtype == DType::kI32 && win_end.dtype == DType::kI32,
+           "tenstorrent kDsaIndexerLogits: f32 logits, i32 windows");
+  VT_CHECK(IsFloatDType(q_states.dtype) && k.dtype == q_states.dtype &&
+               weights.dtype == q_states.dtype,
+           "tenstorrent kDsaIndexerLogits: q/k/weights share one float dtype");
+  VT_CHECK(args.softmax_scale > 0.0f && args.n_head_scale > 0.0f,
+           "tenstorrent kDsaIndexerLogits: softmax_scale and n_head_scale must be > 0");
+  const bool contiguous_ok =
+      q_states.IsContiguous() && k.IsContiguous() && weights.IsContiguous() &&
+      logits.IsContiguous() && win_start.IsContiguous() && win_end.IsContiguous() &&
+      (args.q_scale == nullptr || args.q_scale->IsContiguous());
+  if (contiguous_ok) {
+    MeshDevice& device = SharedMeshDevice();
+    const uint32_t tu = static_cast<uint32_t>(t);
+    const uint32_t hu = static_cast<uint32_t>(h);
+    const uint32_t du = static_cast<uint32_t>(d);
+    const uint32_t su = static_cast<uint32_t>(s);
+    const uint32_t thu = static_cast<uint32_t>(t * h);
+
+    ttnn::Tensor dev_q = NormalizeDevF32Tile(
+        EnsureDevice2D(q_states.View({t * h, d}), device), thu, du);
+    ttnn::Tensor dev_k =
+        NormalizeDevF32Tile(EnsureDevice2D(k, device), su, du);
+    ttnn::Tensor scores = ttnn::operations::matmul::matmul(
+        dev_q, dev_k, /*transpose_a=*/false, /*transpose_b=*/true,
+        /*memory_config=*/std::nullopt,
+        std::optional<ttnn::DataType>(ttnn::DataType::FLOAT32),
+        /*program_config=*/std::nullopt, /*activation=*/std::nullopt,
+        F32AccKernelConfig());
+    scores = ttnn::relu(scores);  // [T*H, S]
+
+    ttnn::Tensor dev_w =
+        NormalizeDevF32Tile(EnsureDevice2D(weights, device), tu, hu);
+    if (args.q_scale != nullptr) {
+      VT_CHECK(args.q_scale->rank == 2 && args.q_scale->shape[0] == t &&
+                   args.q_scale->shape[1] == h &&
+                   args.q_scale->dtype == DType::kF32,
+               "tenstorrent kDsaIndexerLogits: q_scale must be f32 [T,H]");
+      ttnn::Tensor dev_qs = NormalizeDevF32Tile(
+          EnsureDevice2D(*args.q_scale, device), tu, hu);
+      dev_w = ttnn::multiply(dev_w, dev_qs);
+    }
+    dev_w = ttnn::multiply(dev_w, args.softmax_scale * args.n_head_scale);
+
+    ttnn::Tensor s3 = ttnn::reshape(scores, ttnn::Shape({tu, hu, su}));
+    ttnn::Tensor f3 = ttnn::reshape(dev_w, ttnn::Shape({tu, hu, 1}));
+    ttnn::Tensor acc = ttnn::sum(ttnn::multiply(s3, f3),
+                                ttsl::SmallVector<int>{1}, /*keepdim=*/true);
+    acc = ttnn::reshape(acc, ttnn::Shape({tu, su}));
+
+    EnsureHost(win_start);
+    EnsureHost(win_end);
+    const int32_t* ws = win_start.Ptr<int32_t>();
+    const int32_t* we = win_end.Ptr<int32_t>();
+    std::vector<float> mask(static_cast<size_t>(t * s));
+    for (int64_t row = 0; row < t; ++row) {
+      const int64_t s0 = std::max<int64_t>(0, ws[row]);
+      const int64_t s1 = std::min<int64_t>(s, we[row]);
+      for (int64_t col = 0; col < s; ++col) {
+        mask[static_cast<size_t>(row * s + col)] =
+            (col >= s0 && col < s1) ? 0.0f
+                                   : -std::numeric_limits<float>::infinity();
+      }
+    }
+    ttnn::Tensor dev_mask = UploadF32Tile(mask, tu, su, device);
+    ttnn::Tensor res = ttnn::add(acc, dev_mask);
+    CommitDevice2D(logits, std::move(res));
+    return;
+  }
+
+  EnsureHost(q_states);
+  EnsureHost(k);
+  EnsureHost(weights);
+  EnsureHost(win_start);
+  EnsureHost(win_end);
+  if (args.q_scale != nullptr) EnsureHost(*args.q_scale);
+  auto cpu_fn = reinterpret_cast<DsaIndexerLogitsFn>(
+      GetOp(OpId::kDsaIndexerLogits, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kDsaIndexerLogits: the CPU reference is not registered");
+  cpu_fn(q, logits, q_states, k, weights, win_start, win_end, args);
+  CommitHost(logits);
+}
+
+// kDsaTopkSelect (cpu_dsa_indexer.cpp DsaTopkSelectKernel is the executable
+// reference). The SELECTION is control flow with an exact tie rule
+// (ties-to-lower-index) and an ascending emission, not a tensor expression: at
+// this pin the only device top-k is topk_large_indices, which requires a bf16
+// input and k a multiple of 16 and leaves ties to the substrate, so it cannot
+// reproduce an f32 selection. The arm therefore stages the selection on the
+// host: the device logits are read back once and the REGISTERED CPU reference
+// decides. A device selection is OWED, not silently claimed (spec Owed).
+void DsaTopkSelectKernel(Queue& q, Tensor& indices, Tensor& counts,
+                         const Tensor& logits, const Tensor& win_start,
+                         const Tensor& win_end) {
+  TT_OP_TRACE("DsaTopkSelect");
+  VT_CHECK(indices.rank == 2 && counts.rank == 1 && logits.rank == 2 &&
+               win_start.rank == 1 && win_end.rank == 1,
+           "tenstorrent kDsaTopkSelect: indices [T,K], counts [T], logits [T,S]");
+  VT_CHECK(indices.dtype == DType::kI32 && counts.dtype == DType::kI32 &&
+               win_start.dtype == DType::kI32 && win_end.dtype == DType::kI32 &&
+               logits.dtype == DType::kF32,
+           "tenstorrent kDsaTopkSelect: i32 indices/counts/windows, f32 logits");
+  EnsureHost(logits);
+  EnsureHost(win_start);
+  EnsureHost(win_end);
+  auto cpu_fn = reinterpret_cast<DsaTopkSelectFn>(
+      GetOp(OpId::kDsaTopkSelect, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kDsaTopkSelect: the CPU reference is not registered");
+  cpu_fn(q, indices, counts, logits, win_start, win_end);
+  CommitHost(indices);
+  CommitHost(counts);
+}
+
+// kQwen4ExpQsaGatherAttention is NOT registered. It is the row's gather
+// consumer, and no primitive at this pin expresses it: the attended set is a
+// per-query union of CR-aligned blocks plus a ragged tail, resolved as
+// ADDRESSES, reduced serially ascending (the denominator order the probe
+// exists to measure), with a key-row read counter. `sparse_sdpa` gathers only
+// through a materialised index buffer over ONE shared K/V tensor, and
+// `ttnn::experimental::indexer_score_dsa` scores a causal token window, not a
+// block selection. The spec's W4 Outcome records the NEEDS_DECISION.
+
 
 // ---- GDN prefill op set (BACKEND-TENSTORRENT-GDN W1) -------------------------
 // kL2Norm / kRmsNormGated / kCausalConv1dFwd / kGdnPrefill: the op chain the
@@ -3390,6 +3710,15 @@ struct Registrar {
     RegisterOp(OpId::kBatchedMatmul, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(
                    static_cast<BatchedMatmulFn>(&BatchedMatmulKernel)));
+    RegisterOp(OpId::kQwen4ExpQsaCompress, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<Qwen4ExpQsaCompressFn>(
+                   &Qwen4ExpQsaCompressKernel)));
+    RegisterOp(OpId::kDsaIndexerLogits, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<DsaIndexerLogitsFn>(
+                   &DsaIndexerLogitsKernel)));
+    RegisterOp(OpId::kDsaTopkSelect, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<DsaTopkSelectFn>(
+                   &DsaTopkSelectKernel)));
     RegisterOp(OpId::kReshapeAndCache, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<ReshapeAndCacheFn>(&ReshapeAndCacheKernel)));
     RegisterOp(OpId::kPagedAttention, DeviceType::kTENSTORRENT,

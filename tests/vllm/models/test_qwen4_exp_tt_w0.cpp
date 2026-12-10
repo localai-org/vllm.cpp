@@ -118,16 +118,19 @@ TEST_CASE("qwen4_exp TT W0: the first missing op is the first in forward order")
   const auto all = [](vt::OpId) { return true; };
   CHECK(vllm::Qwen4ExpFirstMissingTTOp(needs, all) == nullptr);
 
-  // The QSA compress is the first QSA-only op, and the PLE ops are no longer
-  // in the list ahead of it.
-  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpQsaCompress) >= 0);
-  const auto no_compress = [](vt::OpId op) {
-    return op != vt::OpId::kQwen4ExpQsaCompress;
+  // W4 landed the indexer's three ops; the gather consumer is the QSA group's
+  // remaining miss and the first one the block reaches that has no TT arm.
+  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpQsaCompress) < 0);
+  CHECK(IndexOf(needs, vt::OpId::kDsaIndexerLogits) < 0);
+  CHECK(IndexOf(needs, vt::OpId::kDsaTopkSelect) < 0);
+  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpQsaGatherAttention) >= 0);
+  const auto no_gather = [](vt::OpId op) {
+    return op != vt::OpId::kQwen4ExpQsaGatherAttention;
   };
   const Qwen4ExpTTOpNeed* first =
-      vllm::Qwen4ExpFirstMissingTTOp(needs, no_compress);
+      vllm::Qwen4ExpFirstMissingTTOp(needs, no_gather);
   REQUIRE(first != nullptr);
-  CHECK(first->op == vt::OpId::kQwen4ExpQsaCompress);
+  CHECK(first->op == vt::OpId::kQwen4ExpQsaGatherAttention);
 
   const auto none = [](vt::OpId) { return false; };
   first = vllm::Qwen4ExpFirstMissingTTOp(needs, none);

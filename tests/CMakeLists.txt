@@ -3413,6 +3413,8 @@ if(VLLM_CPP_TENSTORRENT)
   vllm_cpp_add_test(test_qwen4_exp_tt_w2 vllm/models/test_qwen4_exp_tt_w2.cpp)
   # Qwen4-EXP W3: kBatchedMatmul / kQwen4ExpPleGate / kQwen4ExpPleConv.
   vllm_cpp_add_test(test_qwen4_exp_tt_w3 vllm/models/test_qwen4_exp_tt_w3.cpp)
+  # Qwen4-EXP W4: kQwen4ExpQsaCompress / kDsaIndexerLogits / kDsaTopkSelect.
+  vllm_cpp_add_test(test_qwen4_exp_tt_w4 vllm/models/test_qwen4_exp_tt_w4.cpp)
 endif()
 vllm_cpp_add_test(test_tensor vt/test_tensor.cpp)
 # BACKEND-ACCEL-PROVIDER: the acceleration-provider seam (include/vt/op_provider.h)
