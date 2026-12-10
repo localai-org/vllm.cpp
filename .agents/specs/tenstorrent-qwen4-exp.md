@@ -134,34 +134,34 @@ through shared seams the same path enters. "TT" is the registration in
 
 | Op (`vt::`) | `OpId` | Qwen4 call site (first, non-comment) | TT | CPU arm | CUDA arm | ROCm arm |
 |---|---|---|---|---|---|---|
-| `MatmulBT` | `kMatmulBT` | `qwen4_exp_ple_block.cpp:510` (+8) | YES `tenstorrent_ops.cpp:2583` | `cpu_ops.cpp:4602` | `cuda_matmul.cu:1314` | shared |
-| `Add` | `kAdd` | `qwen4_exp_forward.cpp:599` (+1) | YES `:2585` | `cpu_layernorm.cpp:154` | `cuda_layernorm.cu:306` | shared |
-| `Embedding` | `kEmbedding` | `qwen4_exp_forward.cpp:494` (+1) | YES `:2589` | `cpu_ops.cpp:4655` | `cuda_ops.cu:4125` | shared |
-| `IndexSelect` | `kIndexSelect` | `qwen4_exp_forward.cpp:512` (+2) | YES `:2624` | `cpu_ops.cpp:4723` | `cuda_gdn.cu:6726` | shared |
-| `IndexCopy` | `kIndexCopy` | `qwen4_exp_qsa_block.cpp:616` | YES `:2626` | `cpu_ops.cpp:4726` | `cuda_gdn.cu:6729` | shared |
-| `RmsNorm` | `kRmsNorm` | `qwen4_exp_qsa_block.cpp:632` (+2) | YES `:2608` | `cpu_ops.cpp:4612` | `cuda_ops.cu:4109` | shared |
-| `RopeFromCache` | `kRopeFromCache` | `qwen4_exp_qsa_block.cpp:457` (+2) | YES `:2635` | `cpu_ops.cpp:4667` | `cuda_ops.cu:4149` | shared |
-| `ReshapeAndCache` | `kReshapeAndCache` | `dense_attn::WriteKvCache` at `qwen4_exp_qsa_block.cpp:492`, paged float arm `kv_cache_route.h:67` | YES `:2639` | `cpu_cache.cpp:320` | `cuda_cache.cu:312` | shared |
-| `SigmoidGateBf16` | `kSigmoidGateBf16` | `qwen4_exp_qsa_block.cpp:819` | YES `:2675` | `cpu_ops.cpp:4785` | `cuda_glue.cu:511` | shared |
+| `MatmulBT` | `kMatmulBT` | `qwen4_exp_ple_block.cpp:510` (+8) | YES `tenstorrent_ops.cpp:2789` | `cpu_ops.cpp:4602` | `cuda_matmul.cu:1314` | shared |
+| `Add` | `kAdd` | `qwen4_exp_forward.cpp:599` (+1) | YES `:2791` | `cpu_layernorm.cpp:154` | `cuda_layernorm.cu:306` | shared |
+| `Embedding` | `kEmbedding` | `qwen4_exp_forward.cpp:494` (+1) | YES `:2795` | `cpu_ops.cpp:4655` | `cuda_ops.cu:4125` | shared |
+| `IndexSelect` | `kIndexSelect` | `qwen4_exp_forward.cpp:512` (+2) | YES `:2830` | `cpu_ops.cpp:4723` | `cuda_gdn.cu:6726` | shared |
+| `IndexCopy` | `kIndexCopy` | `qwen4_exp_qsa_block.cpp:616` | YES `:2832` | `cpu_ops.cpp:4726` | `cuda_gdn.cu:6729` | shared |
+| `RmsNorm` | `kRmsNorm` | `qwen4_exp_qsa_block.cpp:632` (+2) | YES `:2814` | `cpu_ops.cpp:4612` | `cuda_ops.cu:4109` | shared |
+| `RopeFromCache` | `kRopeFromCache` | `qwen4_exp_qsa_block.cpp:457` (+2) | YES `:2841` | `cpu_ops.cpp:4667` | `cuda_ops.cu:4149` | shared |
+| `ReshapeAndCache` | `kReshapeAndCache` | `dense_attn::WriteKvCache` at `qwen4_exp_qsa_block.cpp:776`, paged float arm `kv_cache_route.h:66` | YES `:2853` | `cpu_cache.cpp:320` | `cuda_cache.cu:312` | shared |
+| `SigmoidGateBf16` | `kSigmoidGateBf16` | `qwen4_exp_qsa_block.cpp:819` | YES `:2889` | `cpu_ops.cpp:4785` | `cuda_glue.cu:511` | shared |
 | **`Qwen4ExpGatedResidual`** | `kQwen4ExpGatedResidual` | `qwen4_exp_forward.cpp:630` (+2) | **MISSING** | `cpu_qwen4_exp.cpp:317` | `cuda_qwen4_exp.cu:557` | `rocm_qwen4_exp.hip:556` |
 | **`Qwen4ExpGatedResidualWriteBack`** | `kQwen4ExpGatedResidualWriteBack` | `qwen4_exp_forward.cpp:681` (+1) | **MISSING** | `cpu_qwen4_exp.cpp:320` | `cuda_qwen4_exp.cu:560` | `rocm_qwen4_exp.hip:559` |
 | **`Qwen4ExpQsaCompress`** | `kQwen4ExpQsaCompress` | `qwen4_exp_qsa_block.cpp:306` (+1) | **MISSING** | `cpu_qwen4_exp_qsa.cpp:366` | `cuda_qwen4_exp_qsa.cu:749` | `rocm_qwen4_exp_qsa.hip:642` |
 | **`Qwen4ExpQsaGatherAttention`** | `kQwen4ExpQsaGatherAttention` | `qwen4_exp_qsa_block.cpp:484` (+1) | **MISSING** | `cpu_qwen4_exp_qsa.cpp:369` | `cuda_qwen4_exp_qsa.cu:752` | `rocm_qwen4_exp_qsa.hip:645` |
 | **`DsaIndexerLogits`** | `kDsaIndexerLogits` | `qwen4_exp_qsa_block.cpp:391` | **MISSING** | `cpu_dsa_indexer.cpp:184` | `cuda_dsa_indexer.cu:320` | `rocm_dsa_indexer.hip:463` |
 | **`DsaTopkSelect`** | `kDsaTopkSelect` | `qwen4_exp_qsa_block.cpp:403` | **MISSING** | `cpu_dsa_indexer.cpp:186` | `cuda_dsa_indexer.cu:322` | `rocm_dsa_indexer.hip:466` |
-| **`AttnGateSplit`** | `kAttnGateSplit` | `qwen4_exp_qsa_block.cpp:718` | **MISSING** | `cpu_ops.cpp:4783` | `cuda_glue.cu:508` | `rocm_ops.hip:369` |
-| **`MulScalar`** | `kMulScalar` | `qwen4_exp_ple_block.cpp:587` (+1) | **MISSING** | `cpu_ops.cpp:4634` | `cuda_ops.cu:4121` | `rocm_ops.hip:215` |
+| **`AttnGateSplit`** | `kAttnGateSplit` | `qwen4_exp_qsa_block.cpp:718` | YES `:2847` | `cpu_ops.cpp:4783` | `cuda_glue.cu:508` | `rocm_ops.hip:369` |
+| **`MulScalar`** | `kMulScalar` | `qwen4_exp_ple_block.cpp:587` (+1) | YES `:2845` | `cpu_ops.cpp:4634` | `cuda_ops.cu:4121` | `rocm_ops.hip:215` |
 | **`RmsNormGroup`** | `kRmsNormGroup` | `qwen4_exp_ple_block.cpp:518` (+2) | **MISSING** | `cpu_ops.cpp:4614` | `cuda_rms_norm_group.cu:210` | `rocm_rms_norm_group.hip:220` |
 | **`BatchedMatmul`** | `kBatchedMatmul` | `qwen4_exp_ple_block.cpp:549` | **MISSING** | `cpu_ops.cpp:4607` | `cuda_matmul.cu:1316` | `rocm_ops.hip:388` |
 | **`Qwen4ExpPleGate`** | `kQwen4ExpPleGate` | `qwen4_exp_ple_block.cpp:560` | **MISSING** | `cpu_qwen4_exp_ple.cpp:250` | `cuda_qwen4_exp_ple.cu:374` | `rocm_qwen4_exp_ple.hip:386` |
 | **`Qwen4ExpPleConv`** | `kQwen4ExpPleConv` | `qwen4_exp_ple_block.cpp:609` | **MISSING** | `cpu_qwen4_exp_ple.cpp:247` | `cuda_qwen4_exp_ple.cu:371` | `rocm_qwen4_exp_ple.hip:383` |
-| **`VHeadPermute`** | `kVHeadPermute` | `qwen3_5.cpp:3928` (shared GDN block) | **MISSING** | `cpu_ops.cpp:4729` | `cuda_gdn.cu:6732` | `rocm_gdn_state.hip:380` |
+| **`VHeadPermute`** | `kVHeadPermute` | `qwen3_5.cpp:3928` (shared GDN block) | YES `:2850` | `cpu_ops.cpp:4729` | `cuda_gdn.cu:6732` | `rocm_gdn_state.hip:380` |
 
 Reached through shared seams, not through the Qwen4 TUs: the MoE block
 (`RunMoeBlock`, `qwen3_5.cpp`) uses `Matmul`, `MatmulBT`,
 `MatmulBTQuantGrouped`, `MoeSiluMul`, `MoeCombine`, `SigmoidBiasTopK`,
 `CastBf16`, `CastF32`; the KV store is `dense_attn::WriteKvCache`, which is
-`vt::ReshapeAndCache` verbatim on the float cache (`kv_cache_route.h:67`) and
+`vt::ReshapeAndCache` verbatim on the float cache (`kv_cache_route.h:66`) and
 `vt::ReshapeAndCacheFp8` on the fp8 one; the GDN block (`GdnBlockPaged`) uses
 the registered GDN chain (`GdnPrefill`, `GdnDecode`, `GdnStateGather`,
 `GdnStateScatter`, `GdnPostConv`, `CausalConv1dFwd`, `CausalConv1dUpdate`,
@@ -193,13 +193,13 @@ It prints 20 lines. Splitting them against the TT registrar:
   | sed -E 's/.*OpId::(k[A-Za-z0-9_]+).*/\1/' | sort -u
 ```
 
-8 of the 20 are registered and 12 are not. An earlier version of this spec
+10 of the 20 are registered and 10 are not (W1 landed three arms). An earlier version of this spec
 said 23 direct calls: it counted table rows rather than distinct direct calls,
 and one of the rows (`ReshapeAndCache`) is a seam reach, not a direct call.
 
-**Thirteen of the 22 are missing on Tenstorrent** (bold rows above): the 12
-direct ones and `VHeadPermute` through the shared GDN block. The first one the
-forward reaches is `kQwen4ExpGatedResidual` (`qwen4_exp_forward.cpp:630`), the
+**Ten of the 22 are missing on Tenstorrent** (bold rows above), all of them
+direct calls: W1 landed `MulScalar`, `AttnGateSplit` and the shared-seam
+`VHeadPermute`. The first one the forward reaches is `kQwen4ExpGatedResidual` (`qwen4_exp_forward.cpp:630`), the
 attention hyper-connection mix, on the first layer; a PLE op can precede it
 only on a layer listed in `ple_layer_ids`.
 
@@ -311,9 +311,41 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
 - The device was opened by the TT backend's availability probe under the lane
   lock; no model ran, and no token or speed number is reported.
 
+## Outcome (W1)
+
+- Three TT arms landed in `tenstorrent_ops.cpp` and registered on
+  `kTENSTORRENT`: `kMulScalar`, `kAttnGateSplit`, `kVHeadPermute`. Each is
+  composed from existing ttnn primitives; no new kernel was needed.
+- `tests/vllm/models/test_qwen4_exp_tt_w1.cpp` compares every arm with the
+  REGISTERED CPU reference through the public `vt::` wrappers (never a copy of
+  the reference written in the test): 3 cases, 45 assertions, green in the
+  device lane. Host paths are bit-exact. Device paths prime the input with
+  `kRelu` so the op takes its device arm, and use bf16-grid input (a
+  power-of-two scalar for the multiply), so the bf16 device envelope is exact
+  there too.
+- `kMulScalar` device arm is `ttnn::multiply` on the resident shadow.
+  `kAttnGateSplit` reshapes to `[T,Hq,2,Dh]` and slices the HEAD plane, so it
+  never takes the sub-tile last-dim slice this pin refuses. `kVHeadPermute`
+  transposes to `[N,T]` and moves head blocks as dim-0 windows, because slice
+  and concat are exact on dim 0 only; that also covers a non-zero prefix.
+- Mutation, one op at a time: the `RegisterOp` replaced by a bare function
+  reference in a scratch copy, rebuilt. Each case goes red and the dispatch
+  refuses BY NAME -- `vt: no kernel for op MulScalar (id 105)`,
+  `AttnGateSplit (id 70)`, `VHeadPermute (id 95)` -- then the restored tree is
+  green again.
+- `Qwen4ExpTTRequiredOps` drops the three landed ops. The next missing op in
+  forward order is `kQwen4ExpGatedResidual` for a GDN or QSA config, and
+  `kRmsNormGroup` for a PLE layer. `test_qwen4_exp_tt_w0` stays green (357
+  assertions).
+- Finding, not a W1 regression: the shared `test_tenstorrent_backend` kAdd and
+  kQkvSplit device-path cases fail on this box both before and after the
+  change (verified by stashing it). They read a bf16 device shadow back through
+  an f32 host tensor, and `EnsureHostBytes` writes the SHADOW's dtype, so the
+  test sees bf16 bytes as f32. The focused kCast and kSigmoidGate cases pass.
+
 ## Owed
 
-- The Tenstorrent arm itself (all six waves above).
+- The Tenstorrent arm itself (waves W2-W6 above; W1 landed).
 - `docs/USAGE.md` weight pins for the arm, once one is reachable; the local
   IQ1_S pin is in this spec by path, size and sha256.
 - The device memory gate on UD-IQ1_S (W5): the fit above is computed against

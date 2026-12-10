@@ -2364,6 +2364,212 @@ void QkvSplitKernel(Queue&, Tensor& q_out, Tensor& k_out, Tensor& v_out, const T
   CommitHost(v_out);
 }
 
+// kMulScalar: out = x * scalar (cpu_ops.cpp MulScalarKernel). The device arm
+// multiplies a resident BF16 tile shadow by the scalar; the host arm is the CPU
+// f32 multiply with an out-dtype store, bit-exact. In-place is legal (the same
+// element is read and written), and the production PLE caller uses it that way
+// on a row view (qwen4_exp_ple_block.cpp:587).
+void MulScalarKernel(Queue&, Tensor& out, const Tensor& x, double scalar) {
+  TT_OP_TRACE("MulScalar");
+  VT_CHECK(out.rank == x.rank,
+           "tenstorrent kMulScalar: out rank must match x");
+  for (int i = 0; i < x.rank; ++i)
+    VT_CHECK(out.shape[i] == x.shape[i],
+             "tenstorrent kMulScalar: out shape must match x");
+  VT_CHECK(IsFloatDType(x.dtype) &&
+               (out.dtype == DType::kF32 || out.dtype == DType::kBF16),
+           "tenstorrent kMulScalar: float in, f32/bf16 out");
+  VT_CHECK(x.IsContiguous() && out.IsContiguous(),
+           "tenstorrent kMulScalar: contiguous required");
+  const float s = static_cast<float>(scalar);
+  if (x.rank == 2) {
+    const uint32_t rows = static_cast<uint32_t>(x.shape[0]);
+    const uint32_t cols = static_cast<uint32_t>(x.shape[1]);
+    if (DeviceShadowExact(x, rows, cols)) {
+      MeshDevice& device = SharedMeshDevice();
+      ttnn::Tensor dev_x = EnsureDevice2D(x, device);
+      ttnn::Tensor dev_y = ttnn::multiply(dev_x, s);
+      // The host readback writes the SHADOW's dtype (EnsureHostBytes), so an
+      // f32 destination needs an f32 shadow. The staging is bf16, so this is a
+      // widening, never a second rounding.
+      if (out.dtype == DType::kF32)
+        dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
+      CommitDevice2D(out, std::move(dev_y));
+      return;
+    }
+  }
+  EnsureHost(x);
+  const int64_t n = x.Numel();
+  for (int64_t i = 0; i < n; ++i) StoreElemF32(out, i, LoadElemF32(x, i) * s);
+  CommitHost(out);
+}
+
+// kAttnGateSplit: split a fused [T, Hq*2*Dh] q/gate projection into
+// q [T,Hq,Dh] and gate [T,Hq,Dh] (cpu_ops.cpp AttnGateSplitKernel). The device
+// arm reshapes a resident shadow to [T,Hq,2,Dh] and slices the two planes; the
+// host arm is the CPU loop.
+void AttnGateSplitKernel(Queue&, Tensor& q_out, Tensor& gate_out,
+                         const Tensor& qgate) {
+  TT_OP_TRACE("AttnGateSplit");
+  VT_CHECK(q_out.rank == 3 && gate_out.rank == 3,
+           "tenstorrent kAttnGateSplit: q_out/gate_out must be rank-3 [T,Hq,Dh]");
+  VT_CHECK(qgate.rank == 2,
+           "tenstorrent kAttnGateSplit: qgate must be rank-2 [T, Hq*2*Dh]");
+  const int64_t t = q_out.shape[0], hq = q_out.shape[1], dh = q_out.shape[2];
+  VT_CHECK(gate_out.shape[0] == t && gate_out.shape[1] == hq &&
+               gate_out.shape[2] == dh,
+           "tenstorrent kAttnGateSplit: gate_out must match q_out [T,Hq,Dh]");
+  VT_CHECK(qgate.shape[0] == t && qgate.shape[1] == hq * 2 * dh,
+           "tenstorrent kAttnGateSplit: qgate must be [T, Hq*2*Dh]");
+  VT_CHECK(q_out.dtype == DType::kF32 || q_out.dtype == DType::kBF16,
+           "tenstorrent kAttnGateSplit: q_out must be f32 or bf16");
+  VT_CHECK(gate_out.dtype == DType::kF32,
+           "tenstorrent kAttnGateSplit: gate_out must be f32");
+  VT_CHECK(IsFloatDType(qgate.dtype),
+           "tenstorrent kAttnGateSplit: qgate must be float");
+  VT_CHECK(q_out.IsContiguous() && gate_out.IsContiguous() &&
+               qgate.IsContiguous(),
+           "tenstorrent kAttnGateSplit: contiguous required");
+
+  const uint32_t tu = static_cast<uint32_t>(t);
+  const uint32_t hu = static_cast<uint32_t>(hq);
+  const uint32_t du = static_cast<uint32_t>(dh);
+  if (DeviceShadowExact(qgate, tu, hu * 2u * du)) {
+    MeshDevice& device = SharedMeshDevice();
+    ttnn::Tensor dev = EnsureDevice2D(qgate, device);
+    // Slice the head plane, not the last dim: [T,Hq,2,Dh] keeps Dh whole, so
+    // the sub-tile last-dim slice this pin refuses never runs.
+    ttnn::Tensor r4 = ttnn::reshape(dev, ttnn::Shape({tu, hu, 2u, du}));
+    ttnn::Tensor q4 =
+        ttnn::slice(r4, ttsl::SmallVector<uint32_t>{0, 0, 0, 0},
+                    ttsl::SmallVector<uint32_t>{tu, hu, 1, du},
+                    ttsl::SmallVector<uint32_t>{1, 1, 1, 1});
+    ttnn::Tensor g4 =
+        ttnn::slice(r4, ttsl::SmallVector<uint32_t>{0, 0, 1, 0},
+                    ttsl::SmallVector<uint32_t>{tu, hu, 2, du},
+                    ttsl::SmallVector<uint32_t>{1, 1, 1, 1});
+    ttnn::Tensor q3 = ttnn::reshape(q4, ttnn::Shape({tu, hu, du}));
+    ttnn::Tensor g3 = ttnn::reshape(g4, ttnn::Shape({tu, hu, du}));
+    q3 = ttnn::typecast(q3, q_out.dtype == DType::kBF16
+                                ? ttnn::DataType::BFLOAT16
+                                : ttnn::DataType::FLOAT32);
+    g3 = ttnn::typecast(g3, ttnn::DataType::FLOAT32);
+    CommitDeviceLogical2D(q_out, std::move(q3), tu * hu, du);
+    CommitDeviceLogical2D(gate_out, std::move(g3), tu * hu, du);
+    return;
+  }
+
+  EnsureHost(qgate);
+  for (int64_t i = 0; i < t; ++i) {
+    for (int64_t h = 0; h < hq; ++h) {
+      const int64_t base = i * (hq * 2 * dh) + h * 2 * dh;
+      const int64_t off = (i * hq + h) * dh;
+      for (int64_t d = 0; d < dh; ++d) {
+        StoreElemF32(q_out, off + d, LoadElemF32(qgate, base + d));
+        StoreElemF32(gate_out, off + d, LoadElemF32(qgate, base + dh + d));
+      }
+    }
+  }
+  CommitHost(q_out);
+  CommitHost(gate_out);
+}
+
+// kVHeadPermute: re-index whole V-head blocks from one head order to the other
+// (cpu_ops.cpp VHeadPermuteKernel is the executable reference). The map is the
+// K/R transpose: grouped g = k*R + r, tiled t = r*K + k. Reshaping the body to
+// [T, outer, inner, W] in the SOURCE's order and permuting to [T, inner, outer,
+// W] is exactly one direction, and the same transpose is its own inverse. The
+// device arm composes that from reshape/permute/reshape; the host arm is the
+// CPU memcpy gather.
+void VHeadPermuteKernel(Queue&, Tensor& out, const Tensor& in,
+                        const VHeadPermuteArgs& args) {
+  TT_OP_TRACE("VHeadPermute");
+  VT_CHECK(in.rank == 2 && out.rank == 2,
+           "tenstorrent kVHeadPermute: in/out must be rank-2 [T, N]");
+  VT_CHECK(in.dtype == out.dtype,
+           "tenstorrent kVHeadPermute: dtype mismatch");
+  VT_CHECK(in.shape[0] == out.shape[0] && in.shape[1] == out.shape[1],
+           "tenstorrent kVHeadPermute: in/out shape mismatch");
+  VT_CHECK(args.num_key_heads > 0 && args.heads_per_key > 0 &&
+               args.head_width > 0 && args.prefix_elems >= 0,
+           "tenstorrent kVHeadPermute: non-positive geometry");
+  const int64_t rows = in.shape[0];
+  const int64_t n = in.shape[1];
+  const int64_t kk = args.num_key_heads;
+  const int64_t rr = args.heads_per_key;
+  const int64_t w = args.head_width;
+  const int64_t heads = kk * rr;
+  const int64_t pre = args.prefix_elems;
+  VT_CHECK(pre + heads * w == n,
+           "tenstorrent kVHeadPermute: prefix + K*R*head_width != N");
+  VT_CHECK(in.IsContiguous() && out.IsContiguous(),
+           "tenstorrent kVHeadPermute: contiguous required");
+
+  const uint32_t ru = static_cast<uint32_t>(rows);
+  const uint32_t nu = static_cast<uint32_t>(n);
+  if (rows > 0 && DeviceShadowExact(in, ru, nu)) {
+    MeshDevice& device = SharedMeshDevice();
+    ttnn::Tensor dev = EnsureDevice2D(in, device);
+    // Work on the TRANSPOSE: head blocks are then ROWS, and at this pin slice
+    // and concat are exact on dim 0 only (sub-tile last-dim windows are not),
+    // so every block move below is a dim-0 window of a [N, T] tensor. This is
+    // also why the prefix needs no special case: it is one more row window.
+    ttnn::Tensor tr = ttnn::transpose(dev, 0, 1);  // [N, T]
+    std::vector<ttnn::Tensor> parts;
+    parts.reserve(static_cast<size_t>(heads) + (pre > 0 ? 1u : 0u));
+    if (pre > 0)
+      parts.push_back(ttnn::slice(
+          tr, ttsl::SmallVector<uint32_t>{0, 0},
+          ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(pre), ru},
+          ttsl::SmallVector<uint32_t>{1, 1}));
+    for (int64_t h = 0; h < heads; ++h) {
+      const int64_t sh = args.inverse ? (h % kk) * rr + (h / kk)
+                                      : (h % rr) * kk + (h / rr);
+      const uint32_t lo = static_cast<uint32_t>(pre + sh * w);
+      parts.push_back(ttnn::slice(
+          tr, ttsl::SmallVector<uint32_t>{lo, 0},
+          ttsl::SmallVector<uint32_t>{lo + static_cast<uint32_t>(w), ru},
+          ttsl::SmallVector<uint32_t>{1, 1}));
+    }
+    ttnn::Tensor cat = ttnn::concat(parts, /*dim=*/0);  // [N, T]
+    ttnn::Tensor res = ttnn::transpose(cat, 0, 1);
+    // Match the destination dtype: the readback writes the SHADOW's dtype.
+    res = ttnn::typecast(res, out.dtype == DType::kBF16
+                                 ? ttnn::DataType::BFLOAT16
+                                 : ttnn::DataType::FLOAT32);
+    CommitDevice2D(out, std::move(res));
+    return;
+  }
+  {
+    // Host fallback: legal mid-capture only while the bytes are already
+    // host-current (kCastBf16's discipline).
+    std::lock_guard<std::mutex> g(SlotMutex());
+    BufferSlot* cs = FindSlot(in.data);
+    VT_CHECK(!tt_capture_active() || cs == nullptr || cs->host_current,
+             "tenstorrent kVHeadPermute: the host gather mid-capture would "
+             "need a readback that capture forbids");
+  }
+  EnsureHost(in);
+  const size_t esz = SizeOf(out.dtype);
+  const auto* src = static_cast<const char*>(in.data);
+  auto* dst = static_cast<char*>(out.data);
+  for (int64_t row = 0; row < rows; ++row) {
+    const char* sr = src + static_cast<size_t>(row) *
+                               static_cast<size_t>(in.stride[0]) * esz;
+    char* dr = dst + static_cast<size_t>(row) *
+                         static_cast<size_t>(out.stride[0]) * esz;
+    if (pre > 0) std::memcpy(dr, sr, static_cast<size_t>(pre) * esz);
+    for (int64_t h = 0; h < heads; ++h) {
+      const int64_t sh = args.inverse ? (h % kk) * rr + (h / kk)
+                                      : (h % rr) * kk + (h / rr);
+      std::memcpy(dr + static_cast<size_t>(pre + h * w) * esz,
+                  sr + static_cast<size_t>(pre + sh * w) * esz,
+                  static_cast<size_t>(w) * esz);
+    }
+  }
+  CommitHost(out);
+}
+
 // kGreedyArgmax: per-row lowest-index max of f32 logits (cpu_sample.cpp).
 // OPT's lm_head produces F32 logits; host-staged, bit-exact with CPU.
 void GreedyArgmaxKernel(Queue&, Tensor& token_ids, const Tensor& logits) {
@@ -2636,6 +2842,14 @@ struct Registrar {
                reinterpret_cast<void*>(static_cast<RopeFromCacheFn>(&RopeFromCacheKernel)));
     RegisterOp(OpId::kQkvSplit, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<QkvSplitFn>(&QkvSplitKernel)));
+    RegisterOp(OpId::kMulScalar, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<MulScalarFn>(&MulScalarKernel)));
+    RegisterOp(OpId::kAttnGateSplit, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(
+                   static_cast<AttnGateSplitFn>(&AttnGateSplitKernel)));
+    RegisterOp(OpId::kVHeadPermute, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(
+                   static_cast<VHeadPermuteFn>(&VHeadPermuteKernel)));
     RegisterOp(OpId::kReshapeAndCache, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<ReshapeAndCacheFn>(&ReshapeAndCacheKernel)));
     RegisterOp(OpId::kPagedAttention, DeviceType::kTENSTORRENT,

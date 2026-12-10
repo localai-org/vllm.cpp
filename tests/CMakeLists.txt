@@ -3406,6 +3406,10 @@ if(VLLM_CPP_TENSTORRENT)
   # Each case SKIPS (not fails) when the build has the backend compiled in but
   # the box has no Blackhole card.
   vllm_cpp_add_test(test_tenstorrent_backend vt/test_tenstorrent_backend.cpp)
+  # Qwen4-EXP W1 (BACKEND-TENSTORRENT-QWEN4-EXP): kMulScalar / kAttnGateSplit /
+  # kVHeadPermute, TT arm vs the registered CPU reference through the public
+  # vt:: dispatch. Same skip-without-a-card contract as the case above.
+  vllm_cpp_add_test(test_qwen4_exp_tt_w1 vllm/models/test_qwen4_exp_tt_w1.cpp)
 endif()
 vllm_cpp_add_test(test_tensor vt/test_tensor.cpp)
 # BACKEND-ACCEL-PROVIDER: the acceleration-provider seam (include/vt/op_provider.h)
