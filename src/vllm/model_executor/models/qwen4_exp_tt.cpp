@@ -40,7 +40,7 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
                                il) != p.ple.layer_ids_zero_based.end();
     if (ple) {
       // qwen4_exp_ple_block.cpp, in call order.
-      add(vt::OpId::kRmsNormGroup, "PLE block: grouped RMSNorm (:518)");
+      // kRmsNormGroup (:518) is implemented on Tenstorrent (W2).
       add(vt::OpId::kBatchedMatmul, "PLE block: per-stream unflatten (:549)");
       add(vt::OpId::kQwen4ExpPleGate, "PLE block: score/value gate (:560)");
       // kMulScalar (:587) is implemented on Tenstorrent (W1), so it is no
@@ -49,8 +49,7 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
       add(vt::OpId::kAdd, "PLE block: residual add (qwen4_exp_forward.cpp:599)");
     }
 
-    add(vt::OpId::kQwen4ExpGatedResidual,
-        "layer: attention hyper-connection mix (qwen4_exp_forward.cpp:630)");
+    // kQwen4ExpGatedResidual (:630) is implemented on Tenstorrent (W2).
 
     if (p.layer_types[static_cast<size_t>(il)] ==
         Qwen4ExpLayerKind::kLinearAttention) {
@@ -83,19 +82,14 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
       add(vt::OpId::kSigmoidGateBf16, "QSA block: output gate (:819)");
     }
 
-    add(vt::OpId::kQwen4ExpGatedResidualWriteBack,
-        "layer: attention write-back (qwen4_exp_forward.cpp:681)");
+    // kQwen4ExpGatedResidualWriteBack (:681) is implemented on Tenstorrent (W2).
 
     // The MoE block, through the shared seam (qwen4_exp_forward.cpp:770).
     add(vt::OpId::kMoeSiluMul, "MoE block: expert SwiGLU");
     add(vt::OpId::kMoeCombine, "MoE block: expert combine");
     add(vt::OpId::kSigmoidBiasTopK, "MoE block: router top-k");
-    add(vt::OpId::kQwen4ExpGatedResidualWriteBack,
-        "layer: MLP write-back (qwen4_exp_forward.cpp:782)");
   }
 
-  add(vt::OpId::kQwen4ExpGatedResidual,
-      "model mixer: terminal collapse (qwen4_exp_forward.cpp:812)");
   return ops;
 }
 
