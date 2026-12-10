@@ -39,13 +39,9 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
                                p.ple.layer_ids_zero_based.end(),
                                il) != p.ple.layer_ids_zero_based.end();
     if (ple) {
-      // qwen4_exp_ple_block.cpp, in call order.
-      // kRmsNormGroup (:518) is implemented on Tenstorrent (W2).
-      add(vt::OpId::kBatchedMatmul, "PLE block: per-stream unflatten (:549)");
-      add(vt::OpId::kQwen4ExpPleGate, "PLE block: score/value gate (:560)");
-      // kMulScalar (:587) is implemented on Tenstorrent (W1), so it is no
-      // longer a refusal reason.
-      add(vt::OpId::kQwen4ExpPleConv, "PLE block: short convolution (:609)");
+      // qwen4_exp_ple_block.cpp, in call order. kRmsNormGroup (:518) landed in
+      // W2; kMulScalar (:587) in W1; kBatchedMatmul (:549), kQwen4ExpPleGate
+      // (:560) and kQwen4ExpPleConv (:609) in W3. All leave the refusal list.
       add(vt::OpId::kAdd, "PLE block: residual add (qwen4_exp_forward.cpp:599)");
     }
 
