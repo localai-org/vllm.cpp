@@ -60,6 +60,7 @@
 #include "vllm/model_executor/models/qwen4_exp.h"
 #include "vllm/model_executor/models/qwen4_exp_forward.h"  // W5f: the layer loop
 #include "vllm/model_executor/models/qwen4_exp_weights.h"
+#include "vllm/model_executor/models/qwen4_exp_tt.h"  // the Tenstorrent refusal
 #include "vt/ops.h"
 #include "vllm/v1/kv_cache_dtype.h"     // ResolveKvCacheDType
 #include "vllm/v1/kv_cache_interface.h"
@@ -317,6 +318,12 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
       ModelAs<Qwen4ExpLoadedModel>(model, "Qwen4ExpForConditionalGeneration");
   Qwen4ExpWeights& w = m.weights();
   const Qwen4ExpParams& p = w.params;
+
+  // BACKEND-TENSTORRENT-QWEN4-EXP W0: there is no Tenstorrent arm yet. Refuse
+  // a Tenstorrent queue BY NAME, before any cache or op is touched, naming the
+  // first op the forward would need. Every other device returns immediately, so
+  // CPU, CUDA and ROCm are byte-identical. No forward is faked.
+  Qwen4ExpRefuseUnlandedTenstorrent(input.queue.device.type, p);
 
   // ─── WHAT THIS HOOK STILL REFUSES, AND WHY IT IS NOT THE LOOP ──────────────
   //
