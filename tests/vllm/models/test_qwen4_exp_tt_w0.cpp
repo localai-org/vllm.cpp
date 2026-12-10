@@ -68,14 +68,11 @@ TEST_CASE("qwen4_exp TT W0: the required-op list is the forward's order") {
     }
   }
 
-  // The hyper-connection mix precedes both mixers and the write-back follows
-  // it. kVHeadPermute landed on TT in W1, so it left the refusal list.
-  const int64_t gated = IndexOf(needs, vt::OpId::kQwen4ExpGatedResidual);
-  const int64_t wb = IndexOf(needs, vt::OpId::kQwen4ExpGatedResidualWriteBack);
-  REQUIRE(gated >= 0);
-  REQUIRE(wb >= 0);
-  CHECK(gated < wb);
+  // kVHeadPermute landed on TT in W1; the hyper-connection pair in W2. All
+  // three left the refusal list.
   CHECK(IndexOf(needs, vt::OpId::kVHeadPermute) < 0);
+  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpGatedResidual) < 0);
+  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpGatedResidualWriteBack) < 0);
 
   // No PLE layer in this config => no PLE op in the list.
   CHECK(IndexOf(needs, vt::OpId::kRmsNormGroup) < 0);
@@ -93,39 +90,40 @@ TEST_CASE("qwen4_exp TT W0: PLE ops enter only with a PLE layer, in block order"
   const int64_t gate = IndexOf(needs, vt::OpId::kQwen4ExpPleGate);
   const int64_t conv = IndexOf(needs, vt::OpId::kQwen4ExpPleConv);
   const int64_t add = IndexOf(needs, vt::OpId::kAdd);
-  const int64_t gated = IndexOf(needs, vt::OpId::kQwen4ExpGatedResidual);
-  REQUIRE(group >= 0);
+  // kRmsNormGroup and the hyper-connection pair landed on TT in W2; kMulScalar
+  // in W1. All left the list, so the PLE block's first missing op is now the
+  // W3 BatchedMatmul.
+  CHECK(group < 0);
+  CHECK(IndexOf(needs, vt::OpId::kMulScalar) < 0);
+  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpGatedResidual) < 0);
   REQUIRE(bmm >= 0);
   REQUIRE(gate >= 0);
   REQUIRE(conv >= 0);
   REQUIRE(add >= 0);
-  REQUIRE(gated >= 0);
-  // kMulScalar landed on TT in W1 and left the list.
-  CHECK(IndexOf(needs, vt::OpId::kMulScalar) < 0);
   // qwen4_exp_ple_block.cpp's call order, then the forward's residual add
-  // (qwen4_exp_forward.cpp:599), and PLE runs before the layer's
-  // hyper-connection mix.
-  CHECK(group < bmm);
+  // (qwen4_exp_forward.cpp:599).
   CHECK(bmm < gate);
   CHECK(gate < conv);
   CHECK(conv < add);
-  CHECK(add < gated);
 }
 
 TEST_CASE("qwen4_exp TT W0: the first missing op is the first in forward order") {
-  const Qwen4ExpParams p = Params({Qwen4ExpLayerKind::kLinearAttention}, {});
+  // A PLE layer keeps a W3 op in the list: after W2 the hyper-connection pair
+  // and the grouped norm are implemented, so the first missing op is now
+  // kBatchedMatmul.
+  const Qwen4ExpParams p = Params({Qwen4ExpLayerKind::kLinearAttention}, {0});
   const std::vector<Qwen4ExpTTOpNeed> needs = vllm::Qwen4ExpTTRequiredOps(p);
 
   const auto all = [](vt::OpId) { return true; };
   CHECK(vllm::Qwen4ExpFirstMissingTTOp(needs, all) == nullptr);
 
-  const auto no_gated = [](vt::OpId op) {
-    return op != vt::OpId::kQwen4ExpGatedResidual;
+  const auto no_bmm = [](vt::OpId op) {
+    return op != vt::OpId::kBatchedMatmul;
   };
   const Qwen4ExpTTOpNeed* first =
-      vllm::Qwen4ExpFirstMissingTTOp(needs, no_gated);
+      vllm::Qwen4ExpFirstMissingTTOp(needs, no_bmm);
   REQUIRE(first != nullptr);
-  CHECK(first->op == vt::OpId::kQwen4ExpGatedResidual);
+  CHECK(first->op == vt::OpId::kBatchedMatmul);
 
   const auto none = [](vt::OpId) { return false; };
   first = vllm::Qwen4ExpFirstMissingTTOp(needs, none);

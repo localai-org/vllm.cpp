@@ -2767,6 +2767,250 @@ void SigmoidBiasTopKKernel(Queue&, Tensor& weights, Tensor& indices,
   CommitHost(indices);
 }
 
+// ---- Qwen4-EXP hyper-connection pair + grouped norm (W2) ---------------------
+// Composed from existing ttnn primitives; no new device kernel.
+//
+// DevGroupedRmsNorm: the exact f32 chain RmsNormKernel already runs
+// (x^2 -> mean -> +eps -> rsqrt -> 3D-broadcast scale), with the reduction
+// narrowed from the row to `group_size` consecutive elements by reshaping the
+// resident f32 tile to [rows*groups, group_size]. `weight` spans the whole row
+// (the flat index), so it is applied after the reshape back, exactly as the
+// CPU reference does. Both extents must be tile aligned: a non-aligned group
+// would reshape across padded columns, which this pin does not serve exactly.
+ttnn::Tensor DevGroupedRmsNorm(ttnn::Tensor x, const Tensor& weight,
+                              uint32_t rows, uint32_t cols,
+                              uint32_t group_size, bool gemma, float eps,
+                              MeshDevice& device) {
+  const uint32_t groups = cols / group_size;
+  const uint32_t rg = rows * groups;
+  ttnn::Tensor xf = NormalizeDevF32Tile(std::move(x), rows, cols);
+  ttnn::Tensor x3 = ttnn::reshape(xf, ttnn::Shape({rg, group_size}));
+  ttnn::Tensor sq = ttnn::multiply(x3, x3);
+  ttnn::Tensor ms = ttnn::mean(sq, ttsl::SmallVector<int>{1}, /*keep_dim=*/true);
+  ttnn::Tensor inv = ttnn::rsqrt(ttnn::add(ms, eps));
+  ttnn::Tensor y = ttnn::reshape(
+      ttnn::multiply(
+          ttnn::reshape(x3, ttnn::Shape({rg, 1, group_size})),
+          ttnn::reshape(inv, ttnn::Shape({rg, 1, 1}))),
+      ttnn::Shape({rg, group_size}));
+  y = ttnn::reshape(y, ttnn::Shape({rows, cols}));
+  ttnn::Tensor wf =
+      ttnn::typecast(EnsureAffine1D(weight, cols, device), ttnn::DataType::FLOAT32);
+  if (gemma) wf = ttnn::add(wf, 1.0f);
+  return ttnn::multiply(y, wf);
+}
+
+// kRmsNormGroup: grouped RMS norm (cpu_ops.cpp RmsNormGroupKernel is the
+// executable reference). Device arm = DevGroupedRmsNorm; the host arm reuses
+// the REGISTERED CPU kernel through GetOpFallback so the two cannot drift.
+void RmsNormGroupKernel(Queue& q, Tensor& out, const Tensor& x,
+                        const Tensor& weight, const RmsNormGroupArgs& args) {
+  TT_OP_TRACE("RmsNormGroup");
+  VT_CHECK(x.rank == 2 && out.rank == 2 && weight.rank == 1,
+           "tenstorrent kRmsNormGroup: x/out rank-2, w rank-1");
+  VT_CHECK(x.shape[0] == out.shape[0] && x.shape[1] == out.shape[1],
+           "tenstorrent kRmsNormGroup: out shape mismatch");
+  VT_CHECK(weight.shape[0] == x.shape[1],
+           "tenstorrent kRmsNormGroup: weight size mismatch");
+  VT_CHECK(args.group_size >= 1 && x.shape[1] % args.group_size == 0,
+           "tenstorrent kRmsNormGroup: group_size must divide the last dim");
+  VT_CHECK(IsFloatDType(x.dtype) && IsFloatDType(weight.dtype) &&
+               (out.dtype == DType::kF32 || out.dtype == DType::kBF16),
+           "tenstorrent kRmsNormGroup: float in, f32/bf16 out");
+  VT_CHECK(x.IsContiguous() && out.IsContiguous() && weight.IsContiguous(),
+           "tenstorrent kRmsNormGroup: contiguous required");
+  const int64_t rows = x.shape[0], d = x.shape[1];
+  const int64_t gs = args.group_size;
+  // The reshape [rows,d] -> [rows*groups,gs] is a metadata view only when both
+  // extents are whole tiles; otherwise the padded columns would be folded into
+  // a group. Those shapes take the host arm.
+  const bool tile_aligned = (d % 32 == 0) && (gs % 32 == 0);
+  if (rows > 0 && tile_aligned && DeviceShadowExact(x, static_cast<uint32_t>(rows),
+                                                  static_cast<uint32_t>(d))) {
+    MeshDevice& device = SharedMeshDevice();
+    ttnn::Tensor x_dev = EnsureDevice2D(x, device);
+    ttnn::Tensor y =
+        DevGroupedRmsNorm(std::move(x_dev), weight, static_cast<uint32_t>(rows),
+                          static_cast<uint32_t>(d), static_cast<uint32_t>(gs),
+                          args.gemma, args.eps, device);
+    if (out.dtype == DType::kBF16)
+      y = ttnn::typecast(std::move(y), ttnn::DataType::BFLOAT16);
+    CommitDevice2D(out, std::move(y));
+    return;
+  }
+  EnsureHost(x);
+  EnsureHost(weight);
+  auto cpu_fn = reinterpret_cast<RmsNormGroupFn>(
+      GetOp(OpId::kRmsNormGroup, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kRmsNormGroup: the CPU reference is not registered");
+  cpu_fn(q, out, x, weight, args);
+  CommitHost(out);
+}
+
+// kQwen4ExpGatedResidual: the attention hyper-connection mix
+// (qwen4_exp_forward.cpp:630; cpu_qwen4_exp.cpp Qwen4ExpGatedResidualKernel is
+// the executable reference). Device arm composes grouped norm, the two
+// low-rank projections as ttnn matmuls with fp32 accumulation, the SiLU and
+// sigmoid activations, the branch mean as hc tile-aligned column windows, and
+// the optional injection projection. Block-encoded mix weights (the released
+// checkpoint's Q8_0) are refused by name: that arm is owed, not silently
+// decoded.
+void Qwen4ExpGatedResidualKernel(Queue& q, Tensor& mixed, Tensor* injection,
+                                 const Tensor& hyper, const Tensor& hc_norm_w,
+                                 const Tensor& mix_down, const Tensor& mix_up,
+                                 const Tensor* block_inject,
+                                 const Qwen4ExpGatedResidualArgs& args) {
+  TT_OP_TRACE("Qwen4ExpGatedResidual");
+  const int64_t hc = args.hc_count, H = args.hidden_size;
+  const int64_t flat = hc * H;
+  const int64_t T = hyper.shape[0];
+  VT_CHECK(!IsBlockQuant(mix_down.dtype) && !IsBlockQuant(mix_up.dtype) &&
+               (block_inject == nullptr || !IsBlockQuant(block_inject->dtype)),
+           "tenstorrent kQwen4ExpGatedResidual: block-encoded hyper-connection "
+           "mix weights are not composed on Tenstorrent yet (the released "
+           "checkpoint stores them Q8_0); the float arm is implemented. Row "
+           "BACKEND-TENSTORRENT-QWEN4-EXP.");
+  VT_CHECK(IsFloatDType(hyper.dtype) && IsFloatDType(hc_norm_w.dtype) &&
+               IsFloatDType(mix_down.dtype) && IsFloatDType(mix_up.dtype) &&
+               (mixed.dtype == DType::kF32 || mixed.dtype == DType::kBF16),
+           "tenstorrent kQwen4ExpGatedResidual: float operands, f32/bf16 out");
+  if (T <= 0 || !DeviceShadowExact(hyper, static_cast<uint32_t>(T),
+                                  static_cast<uint32_t>(flat))) {
+    EnsureHost(hyper);
+    EnsureHost(hc_norm_w);
+    EnsureHost(mix_down);
+    EnsureHost(mix_up);
+    if (block_inject != nullptr) {
+      EnsureHost(*block_inject);
+      EnsureHost(*injection);
+    }
+    auto cpu_fn = reinterpret_cast<Qwen4ExpGatedResidualFn>(
+        GetOp(OpId::kQwen4ExpGatedResidual, DeviceType::kCPU));
+    VT_CHECK(cpu_fn != nullptr,
+             "tenstorrent kQwen4ExpGatedResidual: the CPU reference is not "
+             "registered");
+    cpu_fn(q, mixed, injection, hyper, hc_norm_w, mix_down, mix_up,
+           block_inject, args);
+    CommitHost(mixed);
+    if (injection != nullptr) CommitHost(*injection);
+    return;
+  }
+  VT_CHECK(H % 32 == 0,
+           "tenstorrent kQwen4ExpGatedResidual: hidden_size must be a whole "
+           "number of tiles for the grouped-norm reshape");
+  MeshDevice& device = SharedMeshDevice();
+  const uint32_t Tu = static_cast<uint32_t>(T);
+  const uint32_t Hu = static_cast<uint32_t>(H);
+  const uint32_t fu = static_cast<uint32_t>(flat);
+  const float hc_f = static_cast<float>(hc);
+
+  ttnn::Tensor normed =
+      DevGroupedRmsNorm(EnsureDevice2D(hyper, device), hc_norm_w, Tu, fu,
+                        Hu, /*gemma=*/true, args.eps, device);  // [T, flat] f32
+
+  const auto matmul_f32 = [](const ttnn::Tensor& a, const ttnn::Tensor& b) {
+    return ttnn::operations::matmul::matmul(
+        a, b, /*transpose_a=*/false, /*transpose_b=*/true,
+        /*memory_config=*/std::nullopt, std::optional(ttnn::DataType::FLOAT32),
+        /*program_config=*/std::nullopt, /*activation=*/std::nullopt,
+        F32AccKernelConfig());
+  };
+
+  // low = silu(down(x) / hc)
+  ttnn::Tensor wdown =
+      ttnn::typecast(EnsureDevice2D(mix_down, device), ttnn::DataType::FLOAT32);
+  ttnn::Tensor low = ttnn::silu(ttnn::divide(matmul_f32(normed, wdown), hc_f));
+
+  // gate = sigmoid(up(low))
+  ttnn::Tensor wup =
+      ttnn::typecast(EnsureDevice2D(mix_up, device), ttnn::DataType::FLOAT32);
+  ttnn::Tensor gate = ttnn::sigmoid(matmul_f32(low, wup));  // [T, flat]
+
+  // mixed = mean_j(gate_j * normed_j); the hc windows are tile aligned because
+  // H is, and each is a dim-1 column window of a 2D tile tensor.
+  ttnn::Tensor prod = ttnn::multiply(gate, normed);
+  auto col = [&](int64_t j) {
+    return ttnn::slice(prod, ttsl::SmallVector<uint32_t>{0, static_cast<uint32_t>(j * H)},
+                       ttsl::SmallVector<uint32_t>{Tu, static_cast<uint32_t>((j + 1) * H)},
+                       ttsl::SmallVector<uint32_t>{1, 1});
+  };
+  ttnn::Tensor acc = col(0);
+  for (int64_t j = 1; j < hc; ++j) acc = ttnn::add(acc, col(j));
+  ttnn::Tensor mixed_dev = ttnn::divide(acc, hc_f);
+  if (mixed.dtype == DType::kBF16)
+    mixed_dev = ttnn::typecast(std::move(mixed_dev), ttnn::DataType::BFLOAT16);
+  CommitDevice2D(mixed, std::move(mixed_dev));
+
+  if (block_inject != nullptr) {
+    ttnn::Tensor winj = ttnn::typecast(EnsureDevice2D(*block_inject, device),
+                                      ttnn::DataType::FLOAT32);
+    ttnn::Tensor ipre =
+        ttnn::multiply(ttnn::sigmoid(ttnn::divide(matmul_f32(normed, winj), hc_f)),
+                       2.0f);  // [T, hc]
+    CommitDeviceLogical2D(*injection, std::move(ipre), Tu,
+                          static_cast<uint32_t>(hc));
+  }
+}
+
+// kQwen4ExpGatedResidualWriteBack: in-place rank-1 update
+// hyper[t, j*H+h] += block_out[t,h] * injection[t,j]
+// (qwen4_exp_forward.cpp:681; cpu_qwen4_exp.cpp
+// Qwen4ExpGatedResidualWriteBackKernel is the executable reference). The device
+// arm builds the outer product per branch j: injection is transposed to [hc, T]
+// so each branch is a dim-0 row window (exact at this pin), then the [T,1]
+// coefficient is broadcast over H through the proven 3D form.
+void Qwen4ExpGatedResidualWriteBackKernel(
+    Queue& q, Tensor& hyper, const Tensor& block_out, const Tensor& injection,
+    const Qwen4ExpGatedResidualArgs& args) {
+  TT_OP_TRACE("Qwen4ExpGatedResidualWriteBack");
+  const int64_t hc = args.hc_count, H = args.hidden_size;
+  const int64_t flat = hc * H, T = hyper.shape[0];
+  VT_CHECK(IsFloatDType(hyper.dtype) && IsFloatDType(block_out.dtype) &&
+               IsFloatDType(injection.dtype),
+           "tenstorrent kQwen4ExpGatedResidualWriteBack: float operands");
+  if (T <= 0 ||
+      !DeviceShadowExact(hyper, static_cast<uint32_t>(T), static_cast<uint32_t>(flat)) ||
+      !DeviceShadowExact(block_out, static_cast<uint32_t>(T), static_cast<uint32_t>(H)) ||
+      !DeviceShadowExact(injection, static_cast<uint32_t>(T), static_cast<uint32_t>(hc))) {
+    EnsureHost(hyper);
+    EnsureHost(block_out);
+    EnsureHost(injection);
+    auto cpu_fn = reinterpret_cast<Qwen4ExpGatedResidualWriteBackFn>(
+        GetOp(OpId::kQwen4ExpGatedResidualWriteBack, DeviceType::kCPU));
+    VT_CHECK(cpu_fn != nullptr,
+             "tenstorrent kQwen4ExpGatedResidualWriteBack: the CPU reference is "
+             "not registered");
+    cpu_fn(q, hyper, block_out, injection, args);
+    CommitHost(hyper);
+    return;
+  }
+  MeshDevice& device = SharedMeshDevice();
+  const uint32_t Tu = static_cast<uint32_t>(T);
+  const uint32_t Hu = static_cast<uint32_t>(H);
+  const uint32_t hcu = static_cast<uint32_t>(hc);
+  const uint32_t fu = static_cast<uint32_t>(flat);
+
+  ttnn::Tensor dev_h =
+      NormalizeDevF32Tile(EnsureDevice2D(hyper, device), Tu, fu);
+  ttnn::Tensor dev_b =
+      NormalizeDevF32Tile(EnsureDevice2D(block_out, device), Tu, Hu);
+  ttnn::Tensor dev_i =
+      NormalizeDevF32Tile(EnsureDevice2D(injection, device), Tu, hcu);
+  // The outer product in one 3D broadcast: [T,1,H] against [T,hc,1] yields
+  // [T,hc,H] with no sub-tile last-dim window, then the reshape to [T,flat] is
+  // the same layout hyper uses.
+  ttnn::Tensor b3 = ttnn::reshape(dev_b, ttnn::Shape({Tu, 1, Hu}));
+  ttnn::Tensor i3 = ttnn::reshape(dev_i, ttnn::Shape({Tu, hcu, 1}));
+  ttnn::Tensor prod = ttnn::reshape(ttnn::multiply(b3, i3),
+                                   ttnn::Shape({Tu, fu}));
+  ttnn::Tensor res = ttnn::add(dev_h, prod);
+  if (hyper.dtype == DType::kBF16)
+    res = ttnn::typecast(std::move(res), ttnn::DataType::BFLOAT16);
+  CommitDevice2D(hyper, std::move(res));
+}
+
+
 // ---- GDN prefill op set (BACKEND-TENSTORRENT-GDN W1) -------------------------
 // kL2Norm / kRmsNormGated / kCausalConv1dFwd / kGdnPrefill: the op chain the
 // Qwen3.5-family GDN layer issues in prefill. The CPU f32 arm (cpu_ops.cpp
@@ -2850,6 +3094,16 @@ struct Registrar {
     RegisterOp(OpId::kVHeadPermute, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(
                    static_cast<VHeadPermuteFn>(&VHeadPermuteKernel)));
+    RegisterOp(OpId::kRmsNormGroup, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(
+                   static_cast<RmsNormGroupFn>(&RmsNormGroupKernel)));
+    RegisterOp(OpId::kQwen4ExpGatedResidual, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<Qwen4ExpGatedResidualFn>(
+                   &Qwen4ExpGatedResidualKernel)));
+    RegisterOp(OpId::kQwen4ExpGatedResidualWriteBack, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(
+                   static_cast<Qwen4ExpGatedResidualWriteBackFn>(
+                       &Qwen4ExpGatedResidualWriteBackKernel)));
     RegisterOp(OpId::kReshapeAndCache, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<ReshapeAndCacheFn>(&ReshapeAndCacheKernel)));
     RegisterOp(OpId::kPagedAttention, DeviceType::kTENSTORRENT,

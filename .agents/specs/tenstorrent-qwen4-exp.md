@@ -143,15 +143,15 @@ through shared seams the same path enters. "TT" is the registration in
 | `RopeFromCache` | `kRopeFromCache` | `qwen4_exp_qsa_block.cpp:457` (+2) | YES `:2841` | `cpu_ops.cpp:4667` | `cuda_ops.cu:4149` | shared |
 | `ReshapeAndCache` | `kReshapeAndCache` | `dense_attn::WriteKvCache` at `qwen4_exp_qsa_block.cpp:776`, paged float arm `kv_cache_route.h:66` | YES `:2853` | `cpu_cache.cpp:320` | `cuda_cache.cu:312` | shared |
 | `SigmoidGateBf16` | `kSigmoidGateBf16` | `qwen4_exp_qsa_block.cpp:819` | YES `:2889` | `cpu_ops.cpp:4785` | `cuda_glue.cu:511` | shared |
-| **`Qwen4ExpGatedResidual`** | `kQwen4ExpGatedResidual` | `qwen4_exp_forward.cpp:630` (+2) | **MISSING** | `cpu_qwen4_exp.cpp:317` | `cuda_qwen4_exp.cu:557` | `rocm_qwen4_exp.hip:556` |
-| **`Qwen4ExpGatedResidualWriteBack`** | `kQwen4ExpGatedResidualWriteBack` | `qwen4_exp_forward.cpp:681` (+1) | **MISSING** | `cpu_qwen4_exp.cpp:320` | `cuda_qwen4_exp.cu:560` | `rocm_qwen4_exp.hip:559` |
+| `Qwen4ExpGatedResidual` | `kQwen4ExpGatedResidual` | `qwen4_exp_forward.cpp:630` (+2) | YES `tenstorrent_ops.cpp:3100` | `cpu_qwen4_exp.cpp:317` | `cuda_qwen4_exp.cu:557` | `rocm_qwen4_exp.hip:556` |
+| `Qwen4ExpGatedResidualWriteBack` | `kQwen4ExpGatedResidualWriteBack` | `qwen4_exp_forward.cpp:681` (+1) | YES `tenstorrent_ops.cpp:3103` | `cpu_qwen4_exp.cpp:320` | `cuda_qwen4_exp.cu:560` | `rocm_qwen4_exp.hip:559` |
 | **`Qwen4ExpQsaCompress`** | `kQwen4ExpQsaCompress` | `qwen4_exp_qsa_block.cpp:306` (+1) | **MISSING** | `cpu_qwen4_exp_qsa.cpp:366` | `cuda_qwen4_exp_qsa.cu:749` | `rocm_qwen4_exp_qsa.hip:642` |
 | **`Qwen4ExpQsaGatherAttention`** | `kQwen4ExpQsaGatherAttention` | `qwen4_exp_qsa_block.cpp:484` (+1) | **MISSING** | `cpu_qwen4_exp_qsa.cpp:369` | `cuda_qwen4_exp_qsa.cu:752` | `rocm_qwen4_exp_qsa.hip:645` |
 | **`DsaIndexerLogits`** | `kDsaIndexerLogits` | `qwen4_exp_qsa_block.cpp:391` | **MISSING** | `cpu_dsa_indexer.cpp:184` | `cuda_dsa_indexer.cu:320` | `rocm_dsa_indexer.hip:463` |
 | **`DsaTopkSelect`** | `kDsaTopkSelect` | `qwen4_exp_qsa_block.cpp:403` | **MISSING** | `cpu_dsa_indexer.cpp:186` | `cuda_dsa_indexer.cu:322` | `rocm_dsa_indexer.hip:466` |
 | **`AttnGateSplit`** | `kAttnGateSplit` | `qwen4_exp_qsa_block.cpp:718` | YES `:2847` | `cpu_ops.cpp:4783` | `cuda_glue.cu:508` | `rocm_ops.hip:369` |
 | **`MulScalar`** | `kMulScalar` | `qwen4_exp_ple_block.cpp:587` (+1) | YES `:2845` | `cpu_ops.cpp:4634` | `cuda_ops.cu:4121` | `rocm_ops.hip:215` |
-| **`RmsNormGroup`** | `kRmsNormGroup` | `qwen4_exp_ple_block.cpp:518` (+2) | **MISSING** | `cpu_ops.cpp:4614` | `cuda_rms_norm_group.cu:210` | `rocm_rms_norm_group.hip:220` |
+| `RmsNormGroup` | `kRmsNormGroup` | `qwen4_exp_ple_block.cpp:518` (+2) | YES `tenstorrent_ops.cpp:3097` | `cpu_ops.cpp:4614` | `cuda_rms_norm_group.cu:210` | `rocm_rms_norm_group.hip:220` |
 | **`BatchedMatmul`** | `kBatchedMatmul` | `qwen4_exp_ple_block.cpp:549` | **MISSING** | `cpu_ops.cpp:4607` | `cuda_matmul.cu:1316` | `rocm_ops.hip:388` |
 | **`Qwen4ExpPleGate`** | `kQwen4ExpPleGate` | `qwen4_exp_ple_block.cpp:560` | **MISSING** | `cpu_qwen4_exp_ple.cpp:250` | `cuda_qwen4_exp_ple.cu:374` | `rocm_qwen4_exp_ple.hip:386` |
 | **`Qwen4ExpPleConv`** | `kQwen4ExpPleConv` | `qwen4_exp_ple_block.cpp:609` | **MISSING** | `cpu_qwen4_exp_ple.cpp:247` | `cuda_qwen4_exp_ple.cu:371` | `rocm_qwen4_exp_ple.hip:383` |
@@ -197,11 +197,12 @@ It prints 20 lines. Splitting them against the TT registrar:
 said 23 direct calls: it counted table rows rather than distinct direct calls,
 and one of the rows (`ReshapeAndCache`) is a seam reach, not a direct call.
 
-**Ten of the 22 are missing on Tenstorrent** (bold rows above), all of them
+**Seven of the 22 are missing on Tenstorrent** (bold rows above), all of them
 direct calls: W1 landed `MulScalar`, `AttnGateSplit` and the shared-seam
-`VHeadPermute`. The first one the forward reaches is `kQwen4ExpGatedResidual` (`qwen4_exp_forward.cpp:630`), the
-attention hyper-connection mix, on the first layer; a PLE op can precede it
-only on a layer listed in `ple_layer_ids`.
+`VHeadPermute`; W2 landed the hyper-connection pair and `RmsNormGroup`. The
+first one the forward reaches is `kBatchedMatmul` on a PLE layer
+(`qwen4_exp_ple_block.cpp:549`) or `kQwen4ExpQsaCompress` in a QSA block
+(`qwen4_exp_qsa_block.cpp:306`), whichever the step meets first.
 
 ## Design (W0 refusal)
 
@@ -342,10 +343,58 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
   change (verified by stashing it). They read a bf16 device shadow back through
   an f32 host tensor, and `EnsureHostBytes` writes the SHADOW's dtype, so the
   test sees bf16 bytes as f32. The focused kCast and kSigmoidGate cases pass.
+  The shared suite carries further pre-existing failures on this box,
+  byte-identical on base (kRelu, kEmbedding, kLayerNorm, kSiluAndMul,
+  kMoeSiluMul, the batched-decode RAC, kL2Norm, kRmsNormGated and the
+  row-strided EnsureDevice2D view), so kAdd/kQkvSplit are not its only red
+  cases and this branch changes none of their sources.
+  The bf16-shadow defect is filed as ISSUE-LOCAL-01M9GJ9HTN0WWRN8X7S07DAGJ2
+  under row BACKEND-TENSTORRENT (not fixed here).
+
+## Outcome (W2)
+
+- Three TT arms landed in `tenstorrent_ops.cpp` and registered on
+  `kTENSTORRENT`: `kRmsNormGroup`, `kQwen4ExpGatedResidual`,
+  `kQwen4ExpGatedResidualWriteBack`. Each is composed from existing ttnn
+  primitives; no new device kernel and no shared-seam change was needed.
+- `kRmsNormGroup` device arm reshapes the resident f32 tile to
+  `[T*groups, group_size]` and runs the same exact chain `kRmsNorm` already
+  uses (`x^2 -> mean -> +eps -> rsqrt -> 3D-broadcast scale`), then applies the
+  flat gamma. Both extents must be whole tiles; other shapes take the host arm.
+- `kQwen4ExpGatedResidual` device arm composes the grouped norm, the two
+  low-rank projections as fp32-accumulating ttnn matmuls, SiLU/sigmoid, the
+  `hc` branch mean as tile-aligned column windows and the optional injection
+  projection. `kQwen4ExpGatedResidualWriteBack` composes the outer product as
+  one `[T,1,H] x [T,hc,1]` 3D broadcast, reshapes to `[T,flat]` and adds it to
+  the stream in place.
+- A block-encoded mix weight is refused BY NAME (the released Q8_0 arm); it is
+  listed under `## Owed`.
+- `tests/vllm/models/test_qwen4_exp_tt_w2.cpp` compares every arm with the
+  REGISTERED CPU reference through the public `vt::` wrappers: 3 cases, 44
+  assertions, green in the device lane. Host paths are bit-exact; device paths
+  prime with `kRelu` and READ THE SHADOW BACK first (the W1 review finding), so
+  a host arm cannot pass the case. The grouped norm and the write-back are
+  exact; the hyper-connection mix is within 2e-3 because its matmuls are not
+  bit-exact.
+- Mutation: the three `RegisterOp` lines removed together in a scratch copy,
+  rebuilt. Every case goes red and the dispatch refuses BY NAME -- `vt: no
+  kernel for op RmsNormGroup`, `Qwen4ExpGatedResidual`,
+  `Qwen4ExpGatedResidualWriteBack` -- then the restored tree (sha256 verified)
+  is green again.
+- `Qwen4ExpTTRequiredOps` drops the three landed ops. The next missing op in
+  forward order is `kBatchedMatmul` for a PLE config (W3) and
+  `kQwen4ExpQsaCompress` for a QSA block (W4). `test_qwen4_exp_tt_w0` (305
+  assertions) and `test_qwen4_exp_tt_w1` (45) stay green, as do the CPU
+  `test_qwen4_exp_hc_device` (516), `test_qwen4_exp_ple` (395) and
+  `test_qwen4_exp_forward` (429) tests that consume the same ops.
 
 ## Owed
 
-- The Tenstorrent arm itself (waves W2-W6 above; W1 landed).
+- The Tenstorrent arm itself (waves W3-W6 above; W1 and W2 landed).
+- The BLOCK-ENCODED hyper-connection mix weights (the released checkpoint's
+  Q8_0): the W2 TT arm composes the float projections and refuses a
+  block-typed operand by name. It is the keep-quant path the released file
+  needs, owed to a later wave.
 - `docs/USAGE.md` weight pins for the arm, once one is reachable; the local
   IQ1_S pin is in this spec by path, size and sha256.
 - The device memory gate on UD-IQ1_S (W5): the fit above is computed against

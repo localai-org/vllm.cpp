@@ -3410,6 +3410,7 @@ if(VLLM_CPP_TENSTORRENT)
   # kVHeadPermute, TT arm vs the registered CPU reference through the public
   # vt:: dispatch. Same skip-without-a-card contract as the case above.
   vllm_cpp_add_test(test_qwen4_exp_tt_w1 vllm/models/test_qwen4_exp_tt_w1.cpp)
+  vllm_cpp_add_test(test_qwen4_exp_tt_w2 vllm/models/test_qwen4_exp_tt_w2.cpp)
 endif()
 vllm_cpp_add_test(test_tensor vt/test_tensor.cpp)
 # BACKEND-ACCEL-PROVIDER: the acceleration-provider seam (include/vt/op_provider.h)
