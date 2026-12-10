@@ -152,9 +152,9 @@ through shared seams the same path enters. "TT" is the registration in
 | **`AttnGateSplit`** | `kAttnGateSplit` | `qwen4_exp_qsa_block.cpp:718` | YES `:2847` | `cpu_ops.cpp:4783` | `cuda_glue.cu:508` | `rocm_ops.hip:369` |
 | **`MulScalar`** | `kMulScalar` | `qwen4_exp_ple_block.cpp:587` (+1) | YES `:2845` | `cpu_ops.cpp:4634` | `cuda_ops.cu:4121` | `rocm_ops.hip:215` |
 | `RmsNormGroup` | `kRmsNormGroup` | `qwen4_exp_ple_block.cpp:518` (+2) | YES `tenstorrent_ops.cpp:3097` | `cpu_ops.cpp:4614` | `cuda_rms_norm_group.cu:210` | `rocm_rms_norm_group.hip:220` |
-| **`BatchedMatmul`** | `kBatchedMatmul` | `qwen4_exp_ple_block.cpp:549` | **MISSING** | `cpu_ops.cpp:4607` | `cuda_matmul.cu:1316` | `rocm_ops.hip:388` |
-| **`Qwen4ExpPleGate`** | `kQwen4ExpPleGate` | `qwen4_exp_ple_block.cpp:560` | **MISSING** | `cpu_qwen4_exp_ple.cpp:250` | `cuda_qwen4_exp_ple.cu:374` | `rocm_qwen4_exp_ple.hip:386` |
-| **`Qwen4ExpPleConv`** | `kQwen4ExpPleConv` | `qwen4_exp_ple_block.cpp:609` | **MISSING** | `cpu_qwen4_exp_ple.cpp:247` | `cuda_qwen4_exp_ple.cu:371` | `rocm_qwen4_exp_ple.hip:383` |
+| `BatchedMatmul` | `kBatchedMatmul` | `qwen4_exp_ple_block.cpp:549` | YES `:3390` | `cpu_ops.cpp:4607` | `cuda_matmul.cu:1316` | `rocm_ops.hip:388` |
+| `Qwen4ExpPleGate` | `kQwen4ExpPleGate` | `qwen4_exp_ple_block.cpp:560` | YES `:3384` | `cpu_qwen4_exp_ple.cpp:250` | `cuda_qwen4_exp_ple.cu:374` | `rocm_qwen4_exp_ple.hip:386` |
+| `Qwen4ExpPleConv` | `kQwen4ExpPleConv` | `qwen4_exp_ple_block.cpp:609` | YES `:3387` | `cpu_qwen4_exp_ple.cpp:247` | `cuda_qwen4_exp_ple.cu:371` | `rocm_qwen4_exp_ple.hip:383` |
 | **`VHeadPermute`** | `kVHeadPermute` | `qwen3_5.cpp:3928` (shared GDN block) | YES `:2850` | `cpu_ops.cpp:4729` | `cuda_gdn.cu:6732` | `rocm_gdn_state.hip:380` |
 
 Reached through shared seams, not through the Qwen4 TUs: the MoE block
@@ -193,16 +193,17 @@ It prints 20 lines. Splitting them against the TT registrar:
   | sed -E 's/.*OpId::(k[A-Za-z0-9_]+).*/\1/' | sort -u
 ```
 
-10 of the 20 are registered and 10 are not (W1 landed three arms). An earlier version of this spec
-said 23 direct calls: it counted table rows rather than distinct direct calls,
-and one of the rows (`ReshapeAndCache`) is a seam reach, not a direct call.
+16 of the 20 are registered and 4 are not (W1 through W3 landed nine arms).
+An earlier version of this spec said 23 direct calls: it counted table rows
+rather than distinct direct calls, and one of the rows (`ReshapeAndCache`) is a
+seam reach, not a direct call.
 
-**Seven of the 22 are missing on Tenstorrent** (bold rows above), all of them
-direct calls: W1 landed `MulScalar`, `AttnGateSplit` and the shared-seam
-`VHeadPermute`; W2 landed the hyper-connection pair and `RmsNormGroup`. The
-first one the forward reaches is `kBatchedMatmul` on a PLE layer
-(`qwen4_exp_ple_block.cpp:549`) or `kQwen4ExpQsaCompress` in a QSA block
-(`qwen4_exp_qsa_block.cpp:306`), whichever the step meets first.
+**Four of the 22 are missing on Tenstorrent** (bold rows above), all of them in
+the QSA group: W1 landed `MulScalar`, `AttnGateSplit` and the shared-seam
+`VHeadPermute`; W2 landed the hyper-connection pair and `RmsNormGroup`; W3
+landed `BatchedMatmul`, `Qwen4ExpPleGate` and `Qwen4ExpPleConv`. The first one
+the forward reaches is `kQwen4ExpQsaCompress` in a QSA block
+(`qwen4_exp_qsa_block.cpp:306`); the PLE group no longer refuses.
 
 ## Design (W0 refusal)
 
@@ -377,10 +378,14 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
   exact; the hyper-connection mix is within 2e-3 because its matmuls are not
   bit-exact.
 - Mutation: the three `RegisterOp` lines removed together in a scratch copy,
-  rebuilt. Every case goes red and the dispatch refuses BY NAME -- `vt: no
-  kernel for op RmsNormGroup`, `Qwen4ExpGatedResidual`,
-  `Qwen4ExpGatedResidualWriteBack` -- then the restored tree (sha256 verified)
-  is green again.
+  with each kernel marked `[[maybe_unused]]`, rebuilt. Every case goes red and
+  the dispatch refuses BY NAME -- `vt: no kernel for op RmsNormGroup`,
+  `Qwen4ExpGatedResidual`, `Qwen4ExpGatedResidualWriteBack` -- then the
+  restored tree (sha256 verified) is green again. The `[[maybe_unused]]` is
+  required, not cosmetic: a literal removal leaves the kernel defined and
+  unused, which the build rejects under `-Werror=unused-function` (measured
+  again in W3). This paragraph was corrected in W3; the W2 commit message
+  states the mutation without that step.
 - `Qwen4ExpTTRequiredOps` drops the three landed ops. The next missing op in
   forward order is `kBatchedMatmul` for a PLE config (W3) and
   `kQwen4ExpQsaCompress` for a QSA block (W4). `test_qwen4_exp_tt_w0` (305
@@ -388,9 +393,64 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
   `test_qwen4_exp_hc_device` (516), `test_qwen4_exp_ple` (395) and
   `test_qwen4_exp_forward` (429) tests that consume the same ops.
 
+## Outcome (W3)
+
+- Three TT arms landed in `tenstorrent_ops.cpp` and registered on
+  `kTENSTORRENT`: `kBatchedMatmul`, `kQwen4ExpPleGate`, `kQwen4ExpPleConv`. Each
+  is composed from existing ttnn primitives; no new device kernel and no
+  shared-seam change was needed.
+- `kBatchedMatmul` device arm is the PLE dot, `[G,1,K] x [G,K,1] -> [G,1,1]`:
+  both contiguous operands are served as the `[G,K]` views the resident `[T,W]`
+  shadow reshapes to, normalized to f32, multiplied, and reduced over K. The
+  general bmm geometry (M > 1 or N > 1, the MLA absorption) has no device arm and
+  runs the registered CPU reference on host bytes; a device tiled bmm is owed.
+- `kQwen4ExpPleGate` device arm composes `score/divisor`, `|g|` floored at
+  `clamp_min` (`clamp_min + relu(|g| - clamp_min)`), `sqrt`, `sign`, `sigmoid`,
+  then the `[T,hc,1] x [T,1,H]` 3D broadcast and the `[T,hc*H]` flatten. H must
+  be a whole number of tiles; other shapes take the host arm. The NaN guard is
+  the host reference's; the device arm inherits the substrate's IEEE behavior.
+- `kQwen4ExpPleConv` device arm composes `hist = [state | x]` on dim 0 (concat
+  is exact there at this pin), the K dilated tap windows as dim-0 slices,
+  broadcast multiply by each tap column and accumulate, then SiLU. The ring
+  update is the last S rows of the same `hist`. The state ring crosses the host
+  boundary once per sequence: the caller's `[N,C,S]` keeps a 9-wide last dim
+  that this pin cannot serve as a device window, so a device conv-state shadow
+  is OWED, not silently skipped.
+- `tests/vllm/models/test_qwen4_exp_tt_w3.cpp` compares every arm with the
+  REGISTERED CPU reference through the public `vt::` wrappers: 3 cases, 48
+  assertions, green in the device lane. The gate and the conv probe their inputs
+  (the gate primes with an exact identity add rather than `kRelu`, which would
+  clamp the negative scores its sign branch must see), and the conv is checked
+  with one sequence and with two sequences sharing an indexed cache. The dot and
+  the gate are within a tight band (`1e-4`, `2e-3`); the conv state ring is host
+  arithmetic on both arms and is exact.
+- Mutation, one op at a time: the `RegisterOp` removed and the kernel marked
+  `[[maybe_unused]]` in a scratch copy, rebuilt. Each case goes red and the
+  dispatch refuses BY NAME -- `vt: no kernel for op BatchedMatmul (id 102)`,
+  `Qwen4ExpPleGate (id 148)`, `Qwen4ExpPleConv (id 142)` -- then the restored
+  tree (sha256 `9b558604...bdc0`) is green again. Without the
+  `[[maybe_unused]]` the same removal does not build:
+  `error: ... BatchedMatmulKernel ... defined but not used
+  [-Werror=unused-function]` at `tenstorrent_ops.cpp:3253`.
+- `Qwen4ExpTTRequiredOps` drops the three landed ops. The PLE block now adds only
+  its residual `kAdd`, so the next missing op is `kQwen4ExpQsaCompress` (W4).
+  `test_qwen4_exp_tt_w0` (306 assertions), `w1` (45) and `w2` (44) stay green, as
+  do the CPU consumers `test_qwen4_exp_ple` (395), `test_qwen4_exp_ple_device`
+  (887), `test_qwen4_exp_ple_gate` (176), `test_qwen4_exp_ple_block` (112),
+  `test_qwen4_exp_hc_device` (516) and `test_qwen4_exp_forward` (429).
+- Measured on the P150 in the device lane (`flock` on the GPU lock, a device
+  reset, `taskset`, `TT_METAL_RUNTIME_ROOT`). No speed claim.
+
 ## Owed
 
-- The Tenstorrent arm itself (waves W3-W6 above; W1 and W2 landed).
+- The Tenstorrent arm itself (waves W4-W6 above; W1 through W3 landed).
+- The PLE conv-state device shadow (W3): `kQwen4ExpPleConv`'s MAC runs on the
+  device, but the `[N,C,S]` ring still crosses the host boundary once per
+  sequence because its 9-wide last dim is not a device-servable window at this
+  pin. A time-major shadow would keep it resident.
+- The general device batched matmul (W3): `kBatchedMatmul` has a device arm only
+  for the PLE dot (`M == N == 1`); the MLA absorption geometry runs the CPU
+  reference on the host arm.
 - The BLOCK-ENCODED hyper-connection mix weights (the released checkpoint's
   Q8_0): the W2 TT arm composes the float projections and refuses a
   block-typed operand by name. It is the keep-quant path the released file
