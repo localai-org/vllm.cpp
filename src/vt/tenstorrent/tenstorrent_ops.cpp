@@ -2911,16 +2911,15 @@ void Qwen4ExpGatedResidualKernel(Queue& q, Tensor& mixed, Tensor* injection,
   const int64_t hc = args.hc_count, H = args.hidden_size;
   const int64_t flat = hc * H;
   const int64_t T = hyper.shape[0];
-  VT_CHECK(!IsBlockQuant(mix_down.dtype) && !IsBlockQuant(mix_up.dtype) &&
-               (block_inject == nullptr || !IsBlockQuant(block_inject->dtype)),
-           "tenstorrent kQwen4ExpGatedResidual: block-encoded hyper-connection "
-           "mix weights are not composed on Tenstorrent yet (the released "
-           "checkpoint stores them Q8_0); the float arm is implemented. Row "
-           "BACKEND-TENSTORRENT-QWEN4-EXP.");
   VT_CHECK(IsFloatDType(hyper.dtype) && IsFloatDType(hc_norm_w.dtype) &&
-               IsFloatDType(mix_down.dtype) && IsFloatDType(mix_up.dtype) &&
+               (IsFloatDType(mix_down.dtype) || IsBlockQuant(mix_down.dtype)) &&
+               (IsFloatDType(mix_up.dtype) || IsBlockQuant(mix_up.dtype)) &&
+               (block_inject == nullptr ||
+                IsFloatDType(block_inject->dtype) ||
+                IsBlockQuant(block_inject->dtype)) &&
                (mixed.dtype == DType::kF32 || mixed.dtype == DType::kBF16),
-           "tenstorrent kQwen4ExpGatedResidual: float operands, f32/bf16 out");
+           "tenstorrent kQwen4ExpGatedResidual: float or block-encoded mix "
+           "weights, float hyper/norm, f32/bf16 out");
   if (T <= 0 || !DeviceShadowExact(hyper, static_cast<uint32_t>(T),
                                   static_cast<uint32_t>(flat))) {
     EnsureHost(hyper);
@@ -2964,13 +2963,23 @@ void Qwen4ExpGatedResidualKernel(Queue& q, Tensor& mixed, Tensor* injection,
   };
 
   // low = silu(down(x) / hc)
-  ttnn::Tensor wdown =
-      ttnn::typecast(EnsureDevice2D(mix_down, device), ttnn::DataType::FLOAT32);
+  // A BLOCK-ENCODED mix weight is decoded on device to f32 through the existing
+  // keep-quant chain (the same DecodeKeepQuantWordsF32 the packed matmul slices)
+  // and then consumed by the same float matmul. The HC weights are small
+  // ([R, W] and [W, R] with R = lowrank, W = hc * hidden), so the decoded twin is
+  // a few MiB and the packed words stay the only full-size staging.
+  const auto weight_f32 = [&](const Tensor& w) {
+    if (!IsBlockQuant(w.dtype))
+      return ttnn::typecast(EnsureDevice2D(w, device), ttnn::DataType::FLOAT32);
+    return DecodeKeepQuantBlocksF32(
+        w, w.dtype, static_cast<int64_t>(w.shape[0]),
+        static_cast<int64_t>(w.shape[1]) / BlockElems(w.dtype), device);
+  };
+  ttnn::Tensor wdown = weight_f32(mix_down);
   ttnn::Tensor low = ttnn::silu(ttnn::divide(matmul_f32(normed, wdown), hc_f));
 
   // gate = sigmoid(up(low))
-  ttnn::Tensor wup =
-      ttnn::typecast(EnsureDevice2D(mix_up, device), ttnn::DataType::FLOAT32);
+  ttnn::Tensor wup = weight_f32(mix_up);
   ttnn::Tensor gate = ttnn::sigmoid(matmul_f32(low, wup));  // [T, flat]
 
   // mixed = mean_j(gate_j * normed_j); the hc windows are tile aligned because
@@ -2989,8 +2998,7 @@ void Qwen4ExpGatedResidualKernel(Queue& q, Tensor& mixed, Tensor* injection,
   CommitDevice2D(mixed, std::move(mixed_dev));
 
   if (block_inject != nullptr) {
-    ttnn::Tensor winj = ttnn::typecast(EnsureDevice2D(*block_inject, device),
-                                      ttnn::DataType::FLOAT32);
+    ttnn::Tensor winj = weight_f32(*block_inject);
     ttnn::Tensor ipre =
         ttnn::multiply(ttnn::sigmoid(ttnn::divide(matmul_f32(normed, winj), hc_f)),
                        2.0f);  // [T, hc]

@@ -16,6 +16,7 @@
 #include "vllm/model_executor/moe_placement_seam.h"
 #include "vt/dtype.h"
 #include "vt/ops.h"
+#include "vt/tenstorrent/tenstorrent_device.h"  // DeviceDramFreeBytes
 
 namespace vllm {
 
@@ -231,6 +232,30 @@ void LayerFpEndStep() {
                  static_cast<long long>(s.step), static_cast<long long>(s.taps));
   }
   ++s.step;
+}
+
+// ─── VT_Q4EXP_LAYER_DRAM (W6): the per-layer-boundary device DRAM sample ─────
+//
+// The full-model memory gate (BACKEND-TENSTORRENT-QWEN4-EXP, W6) needs the free
+// DRAM at every layer boundary, and the device exposes it only through a probe
+// (`GetMemoryView`), not a continuous counter. One sample per boundary is
+// recorded here and read back by the test, so nothing parses stderr. Off by
+// default; on a build without the Tenstorrent backend `DeviceDramFreeBytes()`
+// is the public header's zero stub, so the call is inert everywhere else.
+struct LayerDramState {
+  std::vector<int64_t> free_bytes;
+};
+LayerDramState& LayerDramS() {
+  static LayerDramState s;
+  return s;
+}
+void LayerDramSample() {
+  if (std::getenv("VT_Q4EXP_LAYER_DRAM") == nullptr) return;
+  const int64_t free_bytes = vt::tenstorrent::DeviceDramFreeBytes();
+  LayerDramS().free_bytes.push_back(free_bytes);
+  std::fprintf(stderr, "[Q4EXP-DRAM] sample=%lld free=%lld\n",
+               static_cast<long long>(LayerDramS().free_bytes.size() - 1),
+               static_cast<long long>(free_bytes));
 }
 
 }  // namespace
@@ -553,6 +578,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
 
   // ─── :1419  the layer loop ────────────────────────────────────────────────
   int64_t gdn_i = 0, qsa_i = 0;
+  LayerDramSample();  // the boundary before layer 0
   for (int64_t il = 0; il < L; ++il) {
     Qwen4ExpLayerWeights& lw = w.layers[static_cast<size_t>(il)];
     LayerFp(d, il, "in", stream.t());
@@ -783,6 +809,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
                                          args);
     }
     LayerFp(d, il, "s.mlp", stream.t());
+    LayerDramSample();  // the boundary after layer il
   }
 
   VT_CHECK(gdn_i == n_gdn && qsa_i == n_qsa,
@@ -817,6 +844,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
         /*block_inject=*/nullptr, args);
   }
   LayerFp(d, -1, "out", out.t());
+  LayerDramSample();  // the final boundary, after the model-level mixer
   LayerFpEndStep();
 
   Qwen4ExpTextModelOutput r;
@@ -835,6 +863,15 @@ void Qwen4ExpLayerFpResetForTest() {
 }
 
 int64_t Qwen4ExpLayerFpTapsForTest() { return LayerFpS().taps; }
+
+// VT_Q4EXP_LAYER_DRAM: drop the recorded per-boundary samples, and read them
+// back. L+2 samples for an L-layer forward (one before layer 0, one after each
+// layer, one after the model-level mixer).
+void Qwen4ExpLayerDramResetForTest() { LayerDramS().free_bytes.clear(); }
+
+const std::vector<int64_t>& Qwen4ExpLayerDramFreeForTest() {
+  return LayerDramS().free_bytes;
+}
 
 }  // namespace detail
 

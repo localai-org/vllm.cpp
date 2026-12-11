@@ -258,6 +258,13 @@ void Qwen4ExpLayerFpResetForTest();
 // gate asserts on, rather than grepping the process's stderr for a prefix.
 int64_t Qwen4ExpLayerFpTapsForTest();
 
+// VT_Q4EXP_LAYER_DRAM (W6, the full-model memory gate): clear the recorded
+// per-boundary free-DRAM samples, and read them back. A TT-only measurement;
+// on any other build every sample is the public header's zero stub, so a caller
+// must not treat a vector of zeros as a measurement.
+void Qwen4ExpLayerDramResetForTest();
+const std::vector<int64_t>& Qwen4ExpLayerDramFreeForTest();
+
 }  // namespace detail
 
 }  // namespace vllm

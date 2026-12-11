@@ -3422,6 +3422,10 @@ if(VLLM_CPP_TENSTORRENT)
   # acceptance and the measured device memory gate on UD-IQ1_S.
   vllm_cpp_add_test(test_qwen4_exp_tt_w5_layer vllm/models/test_qwen4_exp_tt_w5_layer.cpp)
   target_include_directories(test_qwen4_exp_tt_w5_layer PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  # Qwen4-EXP W6: the FULL 41-layer forward on UD-IQ1_S (TT vs CPU), the
+  # full-model device memory peak at every layer boundary, and the token gate.
+  vllm_cpp_add_test(test_qwen4_exp_tt_w6 vllm/models/test_qwen4_exp_tt_w6.cpp)
+  target_include_directories(test_qwen4_exp_tt_w6 PRIVATE ${CMAKE_SOURCE_DIR}/src)
 endif()
 vllm_cpp_add_test(test_tensor vt/test_tensor.cpp)
 # BACKEND-ACCEL-PROVIDER: the acceleration-provider seam (include/vt/op_provider.h)
