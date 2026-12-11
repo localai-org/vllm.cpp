@@ -3415,6 +3415,8 @@ if(VLLM_CPP_TENSTORRENT)
   vllm_cpp_add_test(test_qwen4_exp_tt_w3 vllm/models/test_qwen4_exp_tt_w3.cpp)
   # Qwen4-EXP W4: kQwen4ExpQsaCompress / kDsaIndexerLogits / kDsaTopkSelect.
   vllm_cpp_add_test(test_qwen4_exp_tt_w4 vllm/models/test_qwen4_exp_tt_w4.cpp)
+  # Qwen4-EXP W5: kQwen4ExpQsaGatherAttention (the QSA gather consumer).
+  vllm_cpp_add_test(test_qwen4_exp_tt_w5 vllm/models/test_qwen4_exp_tt_w5.cpp)
 endif()
 vllm_cpp_add_test(test_tensor vt/test_tensor.cpp)
 # BACKEND-ACCEL-PROVIDER: the acceleration-provider seam (include/vt/op_provider.h)

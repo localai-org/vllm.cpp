@@ -118,19 +118,21 @@ TEST_CASE("qwen4_exp TT W0: the first missing op is the first in forward order")
   const auto all = [](vt::OpId) { return true; };
   CHECK(vllm::Qwen4ExpFirstMissingTTOp(needs, all) == nullptr);
 
-  // W4 landed the indexer's three ops; the gather consumer is the QSA group's
-  // remaining miss and the first one the block reaches that has no TT arm.
+  // W4 and W5 landed the whole QSA group: the pooled-key compressor, the
+  // indexer's two ops and the gather consumer all have TT arms. The first
+  // entry the ordering can still name inside the group is the cache-write
+  // seam.
   CHECK(IndexOf(needs, vt::OpId::kQwen4ExpQsaCompress) < 0);
   CHECK(IndexOf(needs, vt::OpId::kDsaIndexerLogits) < 0);
   CHECK(IndexOf(needs, vt::OpId::kDsaTopkSelect) < 0);
-  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpQsaGatherAttention) >= 0);
-  const auto no_gather = [](vt::OpId op) {
-    return op != vt::OpId::kQwen4ExpQsaGatherAttention;
+  CHECK(IndexOf(needs, vt::OpId::kQwen4ExpQsaGatherAttention) < 0);
+  const auto no_rac = [](vt::OpId op) {
+    return op != vt::OpId::kReshapeAndCache;
   };
   const Qwen4ExpTTOpNeed* first =
-      vllm::Qwen4ExpFirstMissingTTOp(needs, no_gather);
+      vllm::Qwen4ExpFirstMissingTTOp(needs, no_rac);
   REQUIRE(first != nullptr);
-  CHECK(first->op == vt::OpId::kQwen4ExpQsaGatherAttention);
+  CHECK(first->op == vt::OpId::kReshapeAndCache);
 
   const auto none = [](vt::OpId) { return false; };
   first = vllm::Qwen4ExpFirstMissingTTOp(needs, none);
@@ -139,43 +141,33 @@ TEST_CASE("qwen4_exp TT W0: the first missing op is the first in forward order")
 }
 
 TEST_CASE(
-    "qwen4_exp TT W0: a Tenstorrent forward refuses by name through the registry") {
+    "qwen4_exp TT W0: the arm refusal is a no-op once every required op is registered") {
   using namespace qwen4_exp_fixture;  // NOLINT(build/namespaces)
 
   const gguf_test::TempFile f(BuildFixture());
   const vllm::GgufFile g = vllm::GgufFile::Open(f.path());
   const vllm::HfConfig config = vllm::Qwen4ExpHfConfigFromGguf(g);
-  std::unique_ptr<vllm::LoadedModel> model = LoadThroughRegistry(g);
-  REQUIRE(model != nullptr);
+  const vllm::Qwen4ExpParams p = vllm::ParseQwen4ExpParams(config);
 
-  // The refusal runs before any cache or op is touched, so an empty cache set
-  // and a null stream are enough to reach it. Without the wiring the same call
-  // fails somewhere else, with a message that does not name the arm.
-  std::vector<int32_t> ids{1};
-  std::vector<int32_t> positions{0};
-  std::vector<int32_t> logits_indices{0};
-  vllm::v1::CommonAttentionMetadata am;
-  am.num_reqs = 1;
-  am.num_actual_tokens = 1;
-  vllm::v1::GDNAttentionMetadata gm;
-  std::vector<vllm::PagedKvCache> attn_kv;
-  std::vector<vllm::GdnStateCache> gdn_state;
-  vt::Queue q{vt::Device{vt::DeviceType::kTENSTORRENT, 0}, nullptr};
-  vllm::ModelForwardInput in{ids,     positions, am,  gm, attn_kv,
-                             gdn_state, config,   q, logits_indices};
-  in.num_reqs = 1;
-
-  std::string what;
-  try {
-    vllm::ModelRegistry::Forward(*model, in);
-  } catch (const std::exception& e) {
-    what = e.what();
-  }
-  REQUIRE_MESSAGE(!what.empty(),
-                  "a Tenstorrent forward must refuse, not return or crash");
-  CHECK(what.find("Tenstorrent arm is not landed") != std::string::npos);
-  CHECK(what.find("tenstorrent-qwen4-exp.md") != std::string::npos);
-  if (!vt::OpRegistered(vt::OpId::kMatmul, vt::DeviceType::kTENSTORRENT)) {
-    CHECK(what.find("No Tenstorrent kernels are linked") != std::string::npos);
+  // W5 landed the gather consumer, the last entry the ordered list was missing,
+  // so the production forward's refusal call (qwen4_exp_registry.cpp:326) is a
+  // no-op on Tenstorrent now: the arm is REACHABLE, and the next barrier is
+  // W6's forward rather than an op refusal. That is what this case asserts --
+  // the forward-level case it replaces could only observe the refusal, and
+  // there is no refusal left to observe. A build without TT kernels still
+  // refuses and names the first op.
+  const auto registered = [](vt::OpId op) {
+    return vt::OpRegistered(op, vt::DeviceType::kTENSTORRENT);
+  };
+  const std::vector<Qwen4ExpTTOpNeed> needs = vllm::Qwen4ExpTTRequiredOps(p);
+  if (vt::OpRegistered(vt::OpId::kMatmul, vt::DeviceType::kTENSTORRENT)) {
+    CHECK(vllm::Qwen4ExpFirstMissingTTOp(needs, registered) == nullptr);
+    CHECK_NOTHROW(
+        vllm::Qwen4ExpRefuseUnlandedTenstorrent(vt::DeviceType::kTENSTORRENT, p));
+  } else {
+    REQUIRE(vllm::Qwen4ExpFirstMissingTTOp(needs, registered) != nullptr);
+    CHECK_THROWS_AS(
+        vllm::Qwen4ExpRefuseUnlandedTenstorrent(vt::DeviceType::kTENSTORRENT, p),
+        std::runtime_error);
   }
 }

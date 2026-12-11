@@ -3598,14 +3598,264 @@ void DsaTopkSelectKernel(Queue& q, Tensor& indices, Tensor& counts,
   CommitHost(counts);
 }
 
-// kQwen4ExpQsaGatherAttention is NOT registered. It is the row's gather
-// consumer, and no primitive at this pin expresses it: the attended set is a
-// per-query union of CR-aligned blocks plus a ragged tail, resolved as
-// ADDRESSES, reduced serially ascending (the denominator order the probe
-// exists to measure), with a key-row read counter. `sparse_sdpa` gathers only
-// through a materialised index buffer over ONE shared K/V tensor, and
-// `ttnn::experimental::indexer_score_dsa` scores a causal token window, not a
-// block selection. The spec's W4 Outcome records the NEEDS_DECISION.
+// ---- Qwen4-EXP QSA gather consumer (W5) -------------------------------------
+// kQwen4ExpQsaGatherAttention (qwen4_exp_qsa_block.cpp:484;
+// cpu_qwen4_exp_qsa.cpp Qwen4ExpQsaGatherAttentionKernel is the executable
+// reference): dense GQA over ONLY the gathered rows, batched over query
+// tokens, with the softmax denominator accumulated SERIALLY ASCENDING.
+//
+// WHAT RUNS ON THE DEVICE: THE ADDRESS GATHER. For each query token the block
+// ids expand to raw positions -- selected block b IS [CR*b, CR*b+CR), plus the
+// always-attended ragged tail -- and each position resolves to a row of the
+// cache. The union of those rows, and only they, is pulled off the device with
+// ONE ttnn::embedding over the cache flattened to [rows*HKV, DH], so the D2H
+// traffic is proportional to the attended set and not to kv_len. That is the
+// long-context lever the op exists for, and it is why a dense mask over the
+// cache was rejected (llama.cpp #27739: a sparse MASK costs what dense
+// attention costs).
+//
+// WHAT RUNS ON THE HOST: THE SERIAL FOLD. The denominator's ascending order is
+// the property the softmax probe exists to measure, and no ttnn reduction at
+// this pin preserves it (`ttnn::sum` is a tree; a reassociated fold passed
+// every committed suite before the probe landed). The gathered rows are
+// therefore folded in the reference's order on the host, exactly as the
+// reference does, and `keys_visited` counts that fold's key-row reads (two
+// softmax passes per query head) -- the reference's own number. A device fold
+// that keeps the reduction resident is OWED (spec `## Owed`).
+//
+// A PAGED cache (args.kv_block_table) is served by the host arm: its K/V are
+// strided rank-4 views with no flat 2D device shadow to gather from, so the
+// rows are read at the reference's addresses from the host-authoritative
+// cache. That device gather is OWED too.
+//
+// THE DEVICE GATHER IS EXACT ONLY WHERE THE SHADOW IS. At this pin a staged
+// f32 operand's device shadow is BF16 (EnsureDevice2D stages through
+// UploadRowsBf16), so a gathered value is the bf16 rounding of the host one.
+// The test feeds bf16-grid values, where that rounding is the identity, and
+// the fold is then bit-identical to the CPU arm.
+namespace {
+bool HasCurrentDeviceShadow(const Tensor& t) {
+  std::lock_guard<std::mutex> g(SlotMutex());
+  BufferSlot* s = FindSlot(t.data);
+  return s != nullptr && s->device_current && s->device.has_value();
+}
+
+// Pull `rows` (ascending, unique flat row indices) out of a device-resident
+// [rows_total, cols] view with one ttnn::embedding. Returns rows.size() * cols
+// host values in the same order, or empty when the view has no current device
+// shadow (the caller then reads the host bytes).
+std::vector<float> GatherRowsFromDevice(const Tensor& table2d,
+                                        const std::vector<uint32_t>& rows) {
+  if (rows.empty() || !HasCurrentDeviceShadow(table2d)) return {};
+  MeshDevice& device = SharedMeshDevice();
+  ttnn::Tensor dev_table = EnsureDevice2D(table2d, device);
+  if (dev_table.layout() != ttnn::Layout::TILE)
+    dev_table = ttnn::to_layout(dev_table, ttnn::Layout::TILE);
+  ttnn::Tensor dev_ids = ttnn::Tensor::from_vector<uint32_t>(
+      rows, SpecOf(tt::tt_metal::Shape({static_cast<uint32_t>(rows.size())}),
+                   ttnn::DataType::UINT32, ttnn::Layout::ROW_MAJOR),
+      &device);
+  ttnn::Tensor dev_out =
+      ttnn::embedding(dev_ids, dev_table, /*pad_token=*/std::nullopt,
+                      /*layout=*/ttnn::Layout::TILE);
+  ttnn::Tensor host = dev_out.cpu(/*blocking=*/true);
+  return host.to_vector<float>();
+}
+}  // namespace
+
+void Qwen4ExpQsaGatherAttentionKernel(Queue&, Tensor& out, const Tensor& query,
+                                      const Tensor& key, const Tensor& value,
+                                      const Tensor& block_ids,
+                                      const Tensor& kv_lens,
+                                      const Qwen4ExpQsaAttnArgs& args) {
+  TT_OP_TRACE("Qwen4ExpQsaGatherAttention");
+  VT_CHECK(args.scale > 0.0f,
+           "tenstorrent kQwen4ExpQsaGatherAttention: scale must be > 0");
+  VT_CHECK(args.compress_ratio > 0,
+           "tenstorrent kQwen4ExpQsaGatherAttention: compress_ratio must be > 0");
+  VT_CHECK(query.rank == 3 && out.rank == 3 && block_ids.rank == 2 &&
+               kv_lens.rank == 1,
+           "tenstorrent kQwen4ExpQsaGatherAttention: query/out rank-3, "
+           "block_ids rank-2, kv_lens rank-1");
+  const int64_t T = query.shape[0];
+  const int64_t HQ = query.shape[1];
+  const int64_t DH = query.shape[2];
+  VT_CHECK(out.shape[0] == T && out.shape[1] == HQ && out.shape[2] == DH &&
+               block_ids.shape[0] == T && kv_lens.shape[0] == T,
+           "tenstorrent kQwen4ExpQsaGatherAttention: shape mismatch");
+  VT_CHECK(block_ids.dtype == DType::kI32 && kv_lens.dtype == DType::kI32,
+           "tenstorrent kQwen4ExpQsaGatherAttention: block_ids/kv_lens must be i32");
+  const bool paged = args.kv_block_table != nullptr;
+  VT_CHECK(paged ? (key.rank == 4 && value.rank == 4)
+                 : (key.rank == 3 && value.rank == 3),
+           "tenstorrent kQwen4ExpQsaGatherAttention: contiguous K/V are rank-3, "
+           "paged K/V are rank-4");
+  const int64_t HKV = key.shape[paged ? 2 : 1];
+  VT_CHECK(HKV > 0 && HQ % HKV == 0,
+           "tenstorrent kQwen4ExpQsaGatherAttention: GQA ratio");
+  const int64_t page_size = args.kv_block_size;
+  const int32_t* pages =
+      paged ? args.kv_block_table->Ptr<int32_t>() : nullptr;
+  const int64_t num_pages_named =
+      paged ? args.kv_block_table->shape[1] : 0;
+  const int64_t max_kv = paged ? num_pages_named * page_size : key.shape[0];
+  const int64_t topk = block_ids.shape[1];
+  const int64_t CR = args.compress_ratio;
+  const int64_t groups = HQ / HKV;
+  constexpr float kNegInf = -std::numeric_limits<float>::infinity();
+
+  EnsureHost(query);
+  EnsureHost(block_ids);
+  EnsureHost(kv_lens);
+  if (paged) {
+    VT_CHECK(page_size > 0,
+             "tenstorrent kQwen4ExpQsaGatherAttention: kv_block_size must be > 0 "
+             "when kv_block_table is set");
+    EnsureHost(*args.kv_block_table);
+    EnsureHost(key);
+    EnsureHost(value);
+  }
+  const int32_t* ids = block_ids.Ptr<int32_t>();
+  const int32_t* lens = kv_lens.Ptr<int32_t>();
+
+  // The reference's one address, mirroring vLLM's paged read
+  // (block = block_table[j / block_size], offset = j % block_size).
+  auto RowBase = [&](const Tensor& c, int64_t p, int64_t kvh) -> int64_t {
+    if (!paged) return (p * HKV + kvh) * DH;
+    const int64_t page = pages[p / page_size];
+    VT_CHECK(page >= 0 && page < c.shape[0],
+             "tenstorrent kQwen4ExpQsaGatherAttention: kv_block_table names "
+             "physical page " + std::to_string(page) + ", outside the " +
+                 std::to_string(c.shape[0]) + " pages the cache holds");
+    return page * c.stride[0] + (p % page_size) * c.stride[1] + kvh * c.stride[2];
+  };
+
+  // THE EXPANSION, exactly the reference's: ascending block ids, each expanded
+  // to ADDRESSES, then the always-attended ragged tail.
+  std::vector<std::vector<int64_t>> sels(static_cast<size_t>(T));
+  for (int64_t t = 0; t < T; ++t) {
+    const int64_t kv_len = lens[t];
+    VT_CHECK(kv_len >= 0 && kv_len <= max_kv,
+             "tenstorrent kQwen4ExpQsaGatherAttention: kv_lens[" +
+                 std::to_string(t) + "] is " + std::to_string(kv_len) +
+                 ", past the " + std::to_string(max_kv) + " rows the cache holds");
+    const int64_t complete = kv_len / CR;
+    std::vector<int64_t>& sel = sels[static_cast<size_t>(t)];
+    int64_t prev = -1;
+    for (int64_t j = 0; j < topk; ++j) {
+      const int64_t b = ids[t * topk + j];
+      if (b < 0) break;
+      VT_CHECK(b > prev && b < complete,
+               "tenstorrent kQwen4ExpQsaGatherAttention: selected block " +
+                   std::to_string(b) + " for query token " + std::to_string(t) +
+                   " must be ASCENDING and inside the " + std::to_string(complete) +
+                   " COMPLETE blocks visible at kv_len " + std::to_string(kv_len));
+      prev = b;
+      for (int64_t i = 0; i < CR; ++i) sel.push_back(b * CR + i);
+    }
+    for (int64_t p = complete * CR; p < kv_len; ++p) sel.push_back(p);
+    VT_CHECK(!sel.empty() || kv_len == 0,
+             "tenstorrent kQwen4ExpQsaGatherAttention: a causal query attends at "
+             "least itself");
+  }
+
+  // THE DEVICE GATHER: the union of every (position, kv head) row any query
+  // needs, once per cache. Ascending and unique so the fold can binary-search
+  // its slot; the embedding preserves the requested order.
+  std::vector<uint32_t> rows;
+  std::vector<float> k_gathered, v_gathered;
+  if (!paged) {
+    for (const std::vector<int64_t>& sel : sels)
+      for (int64_t p : sel)
+        for (int64_t g = 0; g < HKV; ++g)
+          rows.push_back(static_cast<uint32_t>(p * HKV + g));
+    std::sort(rows.begin(), rows.end());
+    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    const Tensor k2 = key.View({max_kv * HKV, DH});
+    const Tensor v2 = value.View({max_kv * HKV, DH});
+    k_gathered = GatherRowsFromDevice(k2, rows);
+    v_gathered = GatherRowsFromDevice(v2, rows);
+    if (k_gathered.empty()) EnsureHost(key);
+    if (v_gathered.empty()) EnsureHost(value);
+  }
+  // The gathered slot of flat row `idx`, or -1 when that cache stayed on host.
+  auto SlotOf = [&rows](int64_t idx) -> int64_t {
+    const auto it = std::lower_bound(rows.begin(), rows.end(),
+                                    static_cast<uint32_t>(idx));
+    return (it != rows.end() && *it == static_cast<uint32_t>(idx))
+               ? static_cast<int64_t>(it - rows.begin())
+               : -1;
+  };
+  auto KAt = [&](int64_t p, int64_t kvh, int64_t d) -> float {
+    if (!k_gathered.empty()) {
+      const int64_t s = SlotOf(p * HKV + kvh);
+      VT_CHECK(s >= 0, "tenstorrent kQwen4ExpQsaGatherAttention: gathered K slot");
+      return k_gathered[static_cast<size_t>(s * DH + d)];
+    }
+    return LoadElemF32(key, RowBase(key, p, kvh) + d);
+  };
+  auto VAt = [&](int64_t p, int64_t kvh, int64_t d) -> float {
+    if (!v_gathered.empty()) {
+      const int64_t s = SlotOf(p * HKV + kvh);
+      VT_CHECK(s >= 0, "tenstorrent kQwen4ExpQsaGatherAttention: gathered V slot");
+      return v_gathered[static_cast<size_t>(s * DH + d)];
+    }
+    return LoadElemF32(value, RowBase(value, p, kvh) + d);
+  };
+
+  // THE KEY-ROW READ COUNT, taken AT the read: two softmax passes over the
+  // gathered rows, per query head. The reference's own number.
+  int64_t reads = 0;
+  std::vector<float> qrow(static_cast<size_t>(DH));
+  std::vector<float> acc(static_cast<size_t>(DH));
+  for (int64_t t = 0; t < T; ++t) {
+    const std::vector<int64_t>& sel = sels[static_cast<size_t>(t)];
+    for (int64_t h = 0; h < HQ; ++h) {
+      const int64_t kvh = h / groups;
+      for (int64_t d = 0; d < DH; ++d)
+        qrow[static_cast<size_t>(d)] = LoadElemF32(query, (t * HQ + h) * DH + d);
+      // Pass 1: the max over the gathered rows only.
+      float m = kNegInf;
+      for (int64_t p : sel) {
+        ++reads;
+        float dot = 0.0f;
+        for (int64_t d = 0; d < DH; ++d)
+          dot += qrow[static_cast<size_t>(d)] * KAt(p, kvh, d);
+        m = std::max(m, dot * args.scale);
+      }
+      // Pass 2: the weights and the value reduction, ascending. The probe
+      // stores `w` as produced and `denom` once finished: it changes no
+      // arithmetic, so the order a caller checks is the order this loop runs.
+      const int64_t probe_pair = t * HQ + h;
+      float denom = 0.0f;
+      std::fill(acc.begin(), acc.end(), 0.0f);
+      int64_t probe_s = 0;
+      for (int64_t p : sel) {
+        ++reads;
+        float dot = 0.0f;
+        for (int64_t d = 0; d < DH; ++d)
+          dot += qrow[static_cast<size_t>(d)] * KAt(p, kvh, d);
+        const float w = std::exp(dot * args.scale - m);
+        if (args.softmax_probe_weights != nullptr &&
+            probe_s < args.softmax_probe_stride) {
+          args.softmax_probe_weights[probe_pair * args.softmax_probe_stride +
+                                     probe_s] = w;
+        }
+        ++probe_s;
+        denom += w;
+        for (int64_t d = 0; d < DH; ++d)
+          acc[static_cast<size_t>(d)] += w * VAt(p, kvh, d);
+      }
+      if (args.softmax_probe_denom != nullptr)
+        args.softmax_probe_denom[probe_pair] = denom;
+      for (int64_t d = 0; d < DH; ++d)
+        StoreElemF32(out, (t * HQ + h) * DH + d,
+                     acc[static_cast<size_t>(d)] / denom);
+    }
+  }
+  if (args.keys_visited != nullptr) *args.keys_visited = reads;
+  CommitHost(out);
+}
 
 
 // ---- GDN prefill op set (BACKEND-TENSTORRENT-GDN W1) -------------------------
@@ -3719,6 +3969,9 @@ struct Registrar {
     RegisterOp(OpId::kDsaTopkSelect, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<DsaTopkSelectFn>(
                    &DsaTopkSelectKernel)));
+    RegisterOp(OpId::kQwen4ExpQsaGatherAttention, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<Qwen4ExpQsaGatherAttentionFn>(
+                   &Qwen4ExpQsaGatherAttentionKernel)));
     RegisterOp(OpId::kReshapeAndCache, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<ReshapeAndCacheFn>(&ReshapeAndCacheKernel)));
     RegisterOp(OpId::kPagedAttention, DeviceType::kTENSTORRENT,
