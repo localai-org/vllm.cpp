@@ -100,6 +100,20 @@ std::optional<ttnn::DeviceComputeKernelConfig> F32AccKernelConfig() {
   return cfg;
 }
 
+// ttnn::matmul requires TILE operands, but the staging layer legitimately
+// serves ROW_MAJOR shadows: the keep-quant int8-dot arm persists its activation
+// on the slot as a ROW_MAJOR tensor (tenstorrent_keepquant.cpp, the W4b-FLIP
+// persistence), and a later matmul reading the SAME live activation then got
+// `TT_FATAL Inputs to matmul must be tilized` (at T < 32 `per_core_M` fails
+// first, because a ROW_MAJOR tensor is not padded to a tile). A ROW_MAJOR
+// operand is legal input to this op, so normalize it here instead of throwing
+// from inside ttnn. The conversion is value-preserving: the persisted shadow is
+// byte-identical to the host master.
+ttnn::Tensor TilizeMatmulOperand(ttnn::Tensor t) {
+  if (t.layout() == ttnn::Layout::TILE) return t;
+  return ttnn::to_layout(std::move(t), ttnn::Layout::TILE);
+}
+
 void MatmulKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
   TT_OP_TRACE("Matmul");
   VT_CHECK(a.rank == 2 && b.rank == 2 && out.rank == 2,
@@ -116,8 +130,8 @@ void MatmulKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
            "tenstorrent kMatmul: strided (non-contiguous) tensors are not supported in W0");
 
   MeshDevice& device = SharedMeshDevice();
-  ttnn::Tensor dev_a = EnsureDevice2D(a, device);
-  ttnn::Tensor dev_b = EnsureMatmulWeightDevice(b, device);
+  ttnn::Tensor dev_a = TilizeMatmulOperand(EnsureDevice2D(a, device));
+  ttnn::Tensor dev_b = TilizeMatmulOperand(EnsureMatmulWeightDevice(b, device));
   if (dev_b.dtype() == ttnn::DataType::BFLOAT8_B) Bfp8MatmulUse();
   const std::optional<ttnn::DataType> out_dt =
       out.dtype == DType::kF32 ? std::optional(ttnn::DataType::FLOAT32)
@@ -153,8 +167,8 @@ void MatmulBTKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
            "tenstorrent kMatmulBT: strided (non-contiguous) tensors are not supported in W0");
 
   MeshDevice& device = SharedMeshDevice();
-  ttnn::Tensor dev_a = EnsureDevice2D(a, device);
-  ttnn::Tensor dev_b = EnsureMatmulWeightDevice(b, device);
+  ttnn::Tensor dev_a = TilizeMatmulOperand(EnsureDevice2D(a, device));
+  ttnn::Tensor dev_b = TilizeMatmulOperand(EnsureMatmulWeightDevice(b, device));
   // W20: the bf16 GEMM's operand ledger at the spec geometry — the z GEMM
   // (N=6144) committed garbage at the first spec step's l=9 while the mixed
   // GEMM (N=10240, same h) stayed clean. The weight's staged address per
@@ -2954,7 +2968,12 @@ void Qwen4ExpGatedResidualKernel(Queue& q, Tensor& mixed, Tensor* injection,
       DevGroupedRmsNorm(EnsureDevice2D(hyper, device), hc_norm_w, Tu, fu,
                         Hu, /*gemma=*/true, args.eps, device);  // [T, flat] f32
 
-  const auto matmul_f32 = [](const ttnn::Tensor& a, const ttnn::Tensor& b) {
+  const auto matmul_f32 = [](ttnn::Tensor a, ttnn::Tensor b) {
+    // The keep-quant weight decode (DecodeKeepQuantBlocksF32, below) returns a
+    // ROW_MAJOR f32 tensor for some encodings, and ttnn::matmul requires TILE.
+    // The VM6 memory-peak run stopped here on a [256,8192] ROW_MAJOR wdown.
+    a = TilizeMatmulOperand(std::move(a));
+    b = TilizeMatmulOperand(std::move(b));
     return ttnn::operations::matmul::matmul(
         a, b, /*transpose_a=*/false, /*transpose_b=*/true,
         /*memory_config=*/std::nullopt, std::optional(ttnn::DataType::FLOAT32),

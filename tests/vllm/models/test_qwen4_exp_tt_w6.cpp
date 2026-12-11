@@ -176,11 +176,18 @@ FullRun RunForward(const vllm::GgufFile& g, const vllm::HfConfig& config,
   T = n;
 
   constexpr int64_t kBlock = 16;  // a multiple of the compress ratio (4)
+  // The cache must name every prompt token: ceil(T / kBlock) blocks, not the
+  // one block that sufficed while the forward stopped in layer 0. The QSA
+  // block refuses a block table shorter than kv_len
+  // (qwen4_exp_qsa_block.cpp:508), and that refusal is the honest one.
+  const int64_t n_blocks = (T + kBlock - 1) / kBlock;
   vllm::v1::CommonAttentionMetadata am;
   am.num_reqs = 1;
   am.num_actual_tokens = static_cast<int>(T);
-  am.block_table_num_cols = 1;
-  am.block_table_tensor.assign(1, 0);
+  am.block_table_num_cols = static_cast<int>(n_blocks);
+  am.block_table_tensor.resize(static_cast<size_t>(n_blocks));
+  for (int64_t i = 0; i < n_blocks; ++i)
+    am.block_table_tensor[static_cast<size_t>(i)] = static_cast<int32_t>(i);
   am.seq_lens.assign(1, static_cast<int32_t>(T));
   am.query_start_loc = {0, static_cast<int32_t>(T)};
   am.slot_mapping.resize(static_cast<size_t>(T));
@@ -258,11 +265,11 @@ FullRun RunForward(const vllm::GgufFile& g, const vllm::HfConfig& config,
   std::vector<vllm::PagedKvCache> attn_kv(static_cast<size_t>(n_qsa));
   for (int64_t i = 0; i < n_qsa; ++i) {
     kv_host[static_cast<size_t>(i)].assign(
-        static_cast<size_t>(1 * kBlock * Hkv * Dh), 0);
+        static_cast<size_t>(n_blocks * kBlock * Hkv * Dh), 0);
     vllm::PagedKvCache& c = attn_kv[static_cast<size_t>(i)];
     c.data = kv_host[static_cast<size_t>(i)].data();
     c.dtype = DType::kBF16;
-    c.num_blocks = 1;
+    c.num_blocks = n_blocks;
     c.block_size = kBlock;
     c.num_kv_heads = Hkv;
     c.head_size = Dh;
