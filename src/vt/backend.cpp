@@ -83,6 +83,26 @@ void RegisterBackend(DeviceType type, Backend* backend) {
   Registry()[DeviceIndex(type)][0].backend = backend;
 }
 
+void NotifyHostRangeReleased(const void* p, size_t bytes) {
+  if (p == nullptr || bytes == 0) return;
+  // A backend can occupy several device-index slots of one type, so call each
+  // DISTINCT backend exactly once (the TT hook drains the device queue, which
+  // must not run twice for one range).
+  std::array<Backend*, kNumDeviceTypes * kMaxDevicesPerType> seen{};
+  size_t n = 0;
+  for (auto& row : Registry()) {
+    for (auto& entry : row) {
+      Backend* b = entry.backend;
+      if (b == nullptr) continue;
+      bool duplicate = false;
+      for (size_t i = 0; i < n; ++i) duplicate = duplicate || seen[i] == b;
+      if (duplicate) continue;
+      seen[n++] = b;
+      b->OnHostRangeReleased(p, bytes);
+    }
+  }
+}
+
 void RegisterDeviceResourceOps(DeviceType type, const DeviceResourceOps* ops) {
   VT_CHECK(ops != nullptr && ops->alloc != nullptr && ops->free != nullptr &&
                ops->create_queue != nullptr && ops->destroy_queue != nullptr,
