@@ -686,24 +686,76 @@ reaches them:
    ROW-MAJOR activation gives `per_core_M = M / 32 = 0` (`TT_FATAL per_core_M
    must be greater than 0`, `matmul_program_config.cpp:1171`); at T >= 32 it is
    `TT_FATAL @ matmul_device_operation.cpp:55: Inputs to matmul must be
-   tilized`, because the [H,1] gate weight is staged ROW-MAJOR and
-   `ttnn::matmul` requires TILE operands. Closing it is a change to a SHARED TT
-   matmul arm (tile the operands, or serve N = 1), so this is the spec's
-   NEEDS_DECISION stop condition, not a unilateral change.
+   tilized`. **RESOLVED in this wave.** The ROW-MAJOR operand is the
+   ACTIVATION, not the [H,1] weight: a per-matmul layout trace read the weight
+   TILE and the activation ROW_MAJOR at both T (the earlier note in this
+   Outcome that blamed the weight was wrong and is corrected here). A preceding
+   keep-quant shared projection (`MatmulF32D(d, h, w.shared_gate_proj)` on the
+   same `h`) runs the int8-dot arm, which persists its activation on the slot
+   as a ROW_MAJOR shadow (`tenstorrent_keepquant.cpp`); the next plain matmul
+   served that shadow and `ttnn::matmul` requires TILE operands. The semantics
+   are a genuine [T,H] x [H,1] reduction, so the matmul stays. The shared TT
+   matmul arm now tilizes a ROW_MAJOR operand (`TilizeMatmulOperand`,
+   `tenstorrent_ops.cpp`); see "The shared TT matmul arm" below for the change
+   and its blast radius.
 
 **MEMORY AND TOKEN GATE NOT MEASURED.** The per-boundary probe is landed and
 inert by default (`VT_Q4EXP_LAYER_DRAM`,
-`detail::Qwen4ExpLayerDramFreeForTest`). On the blocked run it recorded
-boundary 0 at 30.878 GiB free (total 31.831 GiB), i.e. the prologue's staged
-embedding table; a forward that throws in layer 0 has no full-model peak and no
-first token. Both are owed with the forward. The 3.221 GiB one-layer step is
-explicitly not the full-model peak.
+`detail::Qwen4ExpLayerDramFreeForTest`). After the shared-gate fix the forward
+clears layer 0 and reaches the QSA layers; it then aborts on a HOST-HEAP
+CORRUPTION in the keep-quant MoE path, not on a named TT refusal. Without gdb
+it is a SIGSEGV inside the output allocation of `ttnn::to_layout` from
+`MatmulBTQuantInt8DotKernel`, reached through `MoeBlock` -> `MatmulF32Slice`;
+under gdb, after boundary 8, `free(): invalid pointer` in
+`UntilizeWithUnpadding`. The samples recorded 30.883, 30.701, 30.454, 30.315
+GiB free over boundaries 0..3 (total 31.831 GiB), so weights are staged
+incrementally and no forward-wide peak exists while the forward aborts. Both
+the peak and the first token are owed with a completing forward. The 3.221 GiB
+one-layer step is explicitly not the full-model peak.
+
+Two more stops were cleared on the way, and neither is a semantics change.
+`Qwen4ExpGatedResidualKernel`'s own `matmul_f32` now tilizes its operands:
+`DecodeKeepQuantBlocksF32` returns a ROW_MAJOR f32 weight for the QSA layers'
+Q8_0 mix weights, and `ttnn::matmul` requires TILE. The W6 harness also sized
+ONE 16-token KV block for a 36-token prompt; the QSA block's own refusal
+(`qwen4_exp_qsa_block.cpp:508`, "the block table names fewer tokens than
+kv_len") caught it, and the harness now allocates `ceil(T / 16)` blocks with a
+matching block table and slot mapping.
 
 **THE W5b MINOR.** The one-layer-vs-full-model sentence is now in the W5b
 outcome above; the focused `kSharedExpertGate` synthetic case is in
 `test_qwen4_exp_tt_w5_layer.cpp` and is green on the P150 for both the device
 arm (H = 64) and the host fallback (H = 48), each with 0 differing bf16
 elements against the CPU reference.
+
+### The shared TT matmul arm
+
+`ttnn::matmul` requires TILE operands, and `MatmulKernel`/`MatmulBTKernel`
+(`tenstorrent_ops.cpp`) passed whatever `EnsureDevice2D`/`EnsureMatmulWeightDevice`
+served. The staging layer deliberately serves ROW_MAJOR shadows: the keep-quant
+int8-dot arm persists its activation on the slot as a ROW_MAJOR tensor
+(`tenstorrent_keepquant.cpp`, the W4b-FLIP persistence). The shared-expert gate
+GEMM is the first plain matmul to read an activation that a preceding keep-quant
+GEMM had persisted, and the [H,1] gate weight was measured TILE on both sides.
+
+The change: `TilizeMatmulOperand` converts a ROW_MAJOR operand with
+`ttnn::to_layout(TILE)` before the GEMM, applied to both operands in both
+`kMatmul` and `kMatmulBT`. It is a change to a SHARED TT arm rather than the call
+site because the hazard is not specific to `SharedExpertUngated`: any plain
+matmul that reads a live activation after a keep-quant op on the same buffer is
+served the same ROW_MAJOR shadow, and the call site has no op that can express
+the reduction otherwise (there is no elementwise-multiply-plus-reduce seam).
+
+Blast radius: only inputs that previously threw. `ttnn::matmul` accepts nothing
+but TILE operands, so no working matmul changes; the conversion is
+value-preserving because the persisted shadow is byte-identical to the host
+master. The eager pass warms the `to_layout` program, so a captured replay is a
+program-cache hit. Gated by
+`test_qwen4_exp_tt_w5_layer.cpp` "qwen4_exp TT W6: the shared-expert gate GEMM at
+T < 32 and T >= 32": at the parent commit the case throws `per_core_M must be
+greater than 0` at T = 8 and `Inputs to matmul must be tilized` at T = 36; with
+the fix both rows are green, rel_rms 0.0199 at T = 8 and 0.0152 at T = 36 against
+the CPU arm.
 
 ## Owed
 
@@ -737,10 +789,6 @@ elements against the CPU reference.
   registers only kQ4_K/kQ5_K/kQ6_K/kQ8_0/kQ8_K, so UD-IQ1_S refuses by name
   there while the dense arm serves it. `VT_QWEN35_GROUPED_MOE=0` is the
   recorded workaround the W6 suite uses.
-- The N = 1 matmul arm on Tenstorrent (W6): `ttnn::matmul` needs TILE operands,
-  and the shared-expert gate's [H,1] weight is staged ROW-MAJOR, so that GEMM
-  throws `Inputs to matmul must be tilized` (at T < 32, `per_core_M > 0`
-  first). A shared TT matmul change, not made unilaterally.
 - The row itself: `BACKEND-TENSTORRENT-QWEN4-EXP` is not in the backend matrix.
 - ISSUE-LOCAL-01M9FVZV5J4X912W7MFV06GB0C owns the arm and is listed here as its
   single `_owed` spec.
