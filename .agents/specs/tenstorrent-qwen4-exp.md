@@ -640,9 +640,9 @@ sum is a projection, and the measured rows above are the gate.
 
 The 3.221 GiB above is the ONE-LAYER step and it is NOT the full-model peak: a
 full forward stages every layer's weights and state together, which is the W6
-measurement (the per-boundary probe in `## Outcome (W6)`). W6 is currently
-blocked before layer 0 completes, so no full-model peak exists yet, and this
-one-layer number must never be quoted as one.
+measurement (the per-boundary probe in `## Outcome (W6)`). The full-model peak
+is now measured there: 6.320 GiB used at boundary 41 of 42, 25.512 GiB
+headroom. This one-layer number must never be quoted as one.
 
 **NOT RUN.** A PLE layer: the artifact has one, and the loader serves layers
 `[0, L)`, so a config reaching it would run every layer before it. The PLE
@@ -656,8 +656,9 @@ cases).
 
 ## Outcome (W6)
 
-W6 is **PARTIAL**: the HC block arm landed and is gated, while the full forward
-is blocked by two named gaps and this wave does not close them. The harness is
+W6 is **PARTIAL**: the HC block arm landed and is gated, the full 41-layer
+forward now completes and its first token matches the CPU arm, and the logits
+band is still RED. The harness is
 `tests/vllm/models/test_qwen4_exp_tt_w6.cpp`: the FULL config (41 layers), the
 full artifact, keep-quant ON, a 36-token prompt, 30 GDN state slots and 11 paged
 QSA caches, run through `ModelRegistry::Forward` on a TT queue with the
@@ -672,8 +673,8 @@ a few MiB and the packed words remain the only full-size staging. Gated in
 `test_qwen4_exp_tt_w2.cpp` on EXACT Q8_0 blocks against the CPU arm: mixed and
 injection both `max|d| = 0` (bit-exact), 186 assertions green.
 
-**THE FULL FORWARD DOES NOT COMPLETE.** The stops, in the order the forward
-reaches them:
+**THE NAMED STOPS ON THE WAY.** The shared-gate stop is resolved (2) and the
+grouped-MoE stop still needs its recorded workaround (1):
 
 1. Grouped MoE, keep-quant ON: `tenstorrent kMatmulBTQuantGrouped: kIq1_s has
    no GROUPED keep-quant decode on TENSTORRENT; the registered set is
@@ -699,19 +700,44 @@ reaches them:
    `tenstorrent_ops.cpp`); see "The shared TT matmul arm" below for the change
    and its blast radius.
 
-**MEMORY AND TOKEN GATE NOT MEASURED.** The per-boundary probe is landed and
-inert by default (`VT_Q4EXP_LAYER_DRAM`,
-`detail::Qwen4ExpLayerDramFreeForTest`). After the shared-gate fix the forward
-clears layer 0 and reaches the QSA layers; it then aborts on a HOST-HEAP
-CORRUPTION in the keep-quant MoE path, not on a named TT refusal. Without gdb
-it is a SIGSEGV inside the output allocation of `ttnn::to_layout` from
-`MatmulBTQuantInt8DotKernel`, reached through `MoeBlock` -> `MatmulF32Slice`;
-under gdb, after boundary 8, `free(): invalid pointer` in
-`UntilizeWithUnpadding`. The samples recorded 30.883, 30.701, 30.454, 30.315
-GiB free over boundaries 0..3 (total 31.831 GiB), so weights are staged
-incrementally and no forward-wide peak exists while the forward aborts. Both
-the peak and the first token are owed with a completing forward. The 3.221 GiB
-one-layer step is explicitly not the full-model peak.
+**MEMORY GATE AND TOKEN GATE MEASURED; THE BAND IS RED.** The per-boundary
+probe is landed and inert by default (`VT_Q4EXP_LAYER_DRAM`,
+`detail::Qwen4ExpLayerDramFreeForTest`), and the forward now runs all 41 layers
+to the last token on both arms.
+
+| Quantity | Measured |
+|---|---|
+| DRAM total | 31.831 GiB |
+| Full-model peak, 42 boundaries | 6.320 GiB used at boundary 41, 25.512 GiB headroom |
+| Full step allocation | 6.705 GiB after the forward; load-time staging 0 (the weights stage lazily per operand) |
+| Token 0 | CPU id 760, margin 0.784313; TT id 760, margin 0.592995 -- MATCH |
+| Logits band | `max|CPU-TT|` 1.32248 on `max|CPU|` 16.895, `rel_rms` 0.125648 |
+
+The token gate passes: the greedy first token is identical on both arms. The two
+band CHECKs (`rel_rms <= 0.10`, `diff <= 1.0`) are RED and stay recorded as an
+open W6 gap rather than waived. The error is accumulation-sized (the one-layer
+T = 36 gate is `rel_rms` 0.0152, and sqrt(41) x 0.0152 = 0.097) and no op has
+been shown wrong, but "plausibly accumulation" is not a justification for a
+wider band. An A/B with the `BACKEND-TENSTORRENT-KEEPQUANT-OUT-SLICE` bound
+applied (the int8dot out write limited to `ceil(rowc/4)` groups) reproduced both
+numbers to every printed digit, so that known device write defect is not the
+source either.
+
+**THE HOST-HEAP CORRUPTION WAS THE HARNESS'S KV CACHE SIZE.** Before the fix
+the forward aborted with SIGSEGV in a plain run and `free(): invalid pointer` in
+a `HostTensor` destructor under gdb, after boundary 3. An ASan build of the same
+case named the write: a 1024-byte heap-buffer-overflow in `ReshapeAndCacheKernel`
+(`tenstorrent_paged.cpp:1117`, the V `memcpy`), 0 bytes past a 49152-byte region
+allocated at `test_qwen4_exp_tt_w6.cpp:267`. The harness allocated
+`n_blocks * kBlock * Hkv * Dh` uint16 for the fused
+`[num_blocks, K|V, block_size, Hkv, Dh]` cache that `dense_attn::KvSlice` slices,
+while the engine sizes the same group through `FullAttentionSpec`
+(`kv_cache_interface.cpp:112-121`: `block_size * heads * (head_size +
+head_size_v) * elem`). The V scatter therefore wrote a whole page past the
+vector and corrupted the heap; the crash surfaced later, in an unrelated free.
+The harness now allocates both regions and sets `page_size_bytes` to the full
+K+V page (ISSUE-LOCAL-01M9K3F5JDV1G400TFRVAPBSD7). Under ASan the same case
+completes with no further report.
 
 Two more stops were cleared on the way, and neither is a semantics change.
 `Qwen4ExpGatedResidualKernel`'s own `matmul_f32` now tilizes its operands:
@@ -760,7 +786,8 @@ the CPU arm.
 ## Owed
 
 - The Tenstorrent arm itself (waves W4-W6 above; W1 through W5b landed, and
-  W6's forward and token gate are open).
+  W6's logits band is open: the forward completes and the first token matches,
+  while `rel_rms` 0.125648 exceeds the 0.10 band).
 - The device top-k selection (W4): `kDsaTopkSelect` reads the device logits
   back and selects on the host, because the only device top-k at this pin is
   bf16 and tie-unspecified. An exact f32 selection with the tie rule and the
