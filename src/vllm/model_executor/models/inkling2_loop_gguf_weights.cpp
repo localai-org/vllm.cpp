@@ -270,7 +270,7 @@ Inkling2LoopParams ParseInkling2LoopParams(const HfConfig& c) {
   q.log_alpha = RawFloat(c, (p + "attention.log_scale_alpha").c_str());
   q.qk_clip = RawFloat(c, (p + "attention.qk_clip").c_str());
   q.rel_clip = RawFloat(c, (p + "attention.relative_clip").c_str());
-  q.eps = c.rms_norm_eps;
+  q.eps = static_cast<float>(c.rms_norm_eps);
   q.situ_beta = RawFloat(c, (p + "activation.situ_beta").c_str());
   q.situ_linear_beta = RawFloat(c, (p + "activation.situ_linear_beta").c_str());
   q.softcap = RawFloat(c, (p + "final_logit_softcapping").c_str());

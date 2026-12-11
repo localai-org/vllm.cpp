@@ -570,11 +570,30 @@ class WindowsPortabilityCheckerTest(unittest.TestCase):
             "src/vllm/model_executor/models/minimax_h3_video_vae.cpp": (
                 "float* v = target->data()"
             ),
+            "src/vllm/model_executor/models/olala_paged.cpp": (
+                "int64_t v_group = -1"
+            ),
+            "src/vllm/model_executor/models/inkling2_loop_gguf_weights.cpp": (
+                "q.eps = c.rms_norm_eps;"
+            ),
+            "src/vllm/model_executor/models/inkling2_loop_paged.cpp": (
+                "int64_t kv_group = -1"
+            ),
         }
         for relative, token in forbidden.items():
             with self.subTest(relative=relative):
                 source = (REPO / relative).read_text(encoding="utf-8")
                 self.assertNotIn(token, source)
+
+        inkling2_paged = (
+            REPO / "src/vllm/model_executor/models/inkling2_loop_paged.cpp"
+        ).read_text(encoding="utf-8")
+        for token in (
+            "for (const float* p : keys)",
+            "for (const float* p : vals)",
+        ):
+            with self.subTest(token=token):
+                self.assertNotIn(token, inkling2_paged)
 
         threadpool = (REPO / "src/vt/cpu/cpu_threadpool.h").read_text(
             encoding="utf-8"

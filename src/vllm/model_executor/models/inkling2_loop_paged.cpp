@@ -171,7 +171,7 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
                mk->layer_names != nullptr,
            "inkling2_loop paged forward: no by-name cache channel — this model "
            "publishes two groups and cannot address its pages without it");
-  int64_t kv_group = -1, conv_group = -1;
+  int kv_group = -1, conv_group = -1;
   for (size_t i = 0; i < mk->layer_names->size(); ++i) {
     const std::string name((*mk->layer_names)[i]);
     if (kv_group < 0 && name == Inkling2LoopKvName(0))
@@ -573,8 +573,10 @@ ForwardLogits Inkling2LoopPagedForward(const Inkling2LoopWeights& w,
           TapWrite("kv_k", ip, kvk);
           TapWrite("kv_v", ip, kvv);
           std::vector<float> allk, allv;
-          for (const float* p : keys) allk.insert(allk.end(), p, p + kvheads * dh);
-          for (const float* p : vals) allv.insert(allv.end(), p, p + kvheads * dh);
+          for (const float* key_ptr : keys)
+            allk.insert(allk.end(), key_ptr, key_ptr + kvheads * dh);
+          for (const float* val_ptr : vals)
+            allv.insert(allv.end(), val_ptr, val_ptr + kvheads * dh);
           TapWrite("all_k", ip, allk);
           TapWrite("all_v", ip, allv);
         }
