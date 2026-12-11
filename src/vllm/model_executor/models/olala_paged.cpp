@@ -141,7 +141,7 @@ ForwardLogits OlalaPagedForward(const OlalaWeights& w, const OlalaParams& p,
            "(multi_kv). This model publishes two KV-cache groups; a step "
            "without the channel cannot address its pages. Direct paged-cache "
            "callers (scaffolds) are not a supported path.");
-  int64_t v_group = -1, m_group = -1;
+  int v_group = -1, m_group = -1;
   if (mk->group_ids != nullptr && mk->layer_names != nullptr) {
     for (size_t i = 0; i < mk->layer_names->size(); ++i) {
       const std::string name((*mk->layer_names)[i]);
