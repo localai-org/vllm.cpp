@@ -76,8 +76,15 @@ the case fails.
 1. The new case red before / green after.
 2. `test_tenstorrent_backend` TT unit suites that consume the keep-quant path.
 3. The W0-W6 Qwen4 TT suites.
-4. P150 memory probe: retained GiB after a full forward plus unmap drops from
-   ~3.3 to ~0 (before/after).
+4. Gate 4 PENDING (2026-12-11): P150 memory probe — retained GiB after a full
+   forward plus unmap drops from ~3.3 to ~0 (before/after). The probe needs a
+   27B checkpoint that is not on this host, so the device-scale run was not
+   rerun for this PR. What was verified instead, at unit scale on the P150: the
+   case stages from two real mappings and counts 2 -> 1 -> 0 entries (768 B ->
+   0 per mapping, 1536 -> 768 -> 0 for two mappings) with no doubling across
+   mappings, and the release path is static refcount reasoning — the last
+   borrower's destruction is the `munmap`, and the hook drains the queue before
+   dropping every key in the released range.
 5. `scripts/agent-preflight.sh`, `check-agent-record.py`, commit style and
    trailers, `agent-pr-body.py`.
 
