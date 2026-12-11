@@ -92,6 +92,65 @@ void DropKeepQuantWordShadow(void* host) {
   KeepQuantRowShadows().erase(host);
 }
 
+// The borrowed-mmap release path (OnHostRangeReleased). Unlike the free-path
+// hook above this is NOT an address-recycle notification: the bytes are gone,
+// so every shadow keyed inside the range is dead AND the device queue may
+// still hold a queued reader of the tensors. Drain before dropping; a tensor
+// destroyed under a live op is a device use-after-free.
+//
+// Capture is the one state in which the shadows may legitimately outlive the
+// host bytes: a captured graph pins capture-time tensors. Dropping them there
+// is the #2812 class, so this leaves them (a leak, never a UAF) and a caller
+// that released a mapping mid-capture is already a lifecycle bug.
+void DropKeepQuantShadowsInRange(const void* host, size_t bytes) {
+  if (host == nullptr || bytes == 0) return;
+  const uintptr_t lo = reinterpret_cast<uintptr_t>(host);
+  const uintptr_t hi = lo + bytes;
+  std::vector<const void*> dead;
+  {
+    std::lock_guard<std::mutex> g(KeepQuantWordMutex());
+    for (auto it = KeepQuantWordShadows().lower_bound(
+             reinterpret_cast<const void*>(lo));
+         it != KeepQuantWordShadows().end() &&
+         reinterpret_cast<uintptr_t>(it->first) < hi;
+         ++it)
+      dead.push_back(it->first);
+    for (auto it = KeepQuantRowShadows().lower_bound(
+             reinterpret_cast<const void*>(lo));
+         it != KeepQuantRowShadows().end() &&
+         reinterpret_cast<uintptr_t>(it->first) < hi;
+         ++it)
+      dead.push_back(it->first);
+  }
+  if (dead.empty()) return;
+  if (tt_capture_active()) return;
+  // Same drain DropWeightViewShadowsInRange performs for a pool re-hand: no
+  // queued op may still read a tensor this call is about to destroy.
+  SharedMeshDevice().mesh_command_queue().finish();
+  std::lock_guard<std::mutex> g(KeepQuantWordMutex());
+  for (const void* k : dead) {
+    KeepQuantWordShadows().erase(k);
+    KeepQuantRowShadows().erase(k);
+  }
+}
+
+// Retained-bytes probe for the borrowed-mapping release test: the staged word
+// bytes still held by both keep-quant shadow maps (zero after a release).
+int64_t KeepQuantShadowBytesForTest() {
+  std::lock_guard<std::mutex> g(KeepQuantWordMutex());
+  int64_t bytes = 0;
+  for (const auto& kv : KeepQuantWordShadows())
+    bytes += kv.second.rows * kv.second.nb * kv.second.wpb * 4;
+  for (const auto& kv : KeepQuantRowShadows())
+    bytes += kv.second.rows * kv.second.nb * kv.second.row_words * 4;
+  return bytes;
+}
+int64_t KeepQuantShadowCountForTest() {
+  std::lock_guard<std::mutex> g(KeepQuantWordMutex());
+  return static_cast<int64_t>(KeepQuantWordShadows().size() +
+                              KeepQuantRowShadows().size());
+}
+
 // ---- TT-STAGING-FOOTPRINT: the row-page staging geometry --------------------
 // The legacy grid pads EVERY block to a 64-B row (Q8_0 34 -> 64 B = x1.88,
 // Q6_K 210 -> 256 B = x1.22), which staged UD-Q6_K_XL to ~36.9 GiB against

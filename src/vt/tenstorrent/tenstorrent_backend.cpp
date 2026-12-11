@@ -58,6 +58,11 @@ class TenstorrentBackend final : public Backend {
   // the garbage; the pending op establishes the content by writing the buffer
   // it is served (#1715).
   void OnScratchBlockAcquired(void* p) override { MarkScratchAcquired(p); }
+  // A borrowed host mapping is dying: drop the keep-quant word shadows keyed
+  // inside it after draining the queue (tenstorrent_keepquant.cpp).
+  void OnHostRangeReleased(const void* p, size_t bytes) override {
+    DropKeepQuantShadowsInRange(p, bytes);
+  }
   void Memset(Queue&, void* p, int value, size_t bytes) override {
     // HOST-FREE-FORWARD R3: on-device zero-fill when capturing.
     if (MemsetDeviceIfCapture(p, value, bytes)) return;

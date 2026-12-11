@@ -18,18 +18,22 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <random>
 #include <string>
 #include <vector>
 
+#include "vllm/model_executor/model_loader/read_only_file_mapping.h"
 #include "vllm/platforms/interface.h"
 #include "vt/backend.h"
 #include "vt/breakable_graph.h"  // tt-27b-region-capture: the region seam
@@ -14802,6 +14806,87 @@ TEST_CASE("kTENSTORRENT Q8_K keep-quant staging: 80 padded words, byte-exact") {
   }
   backend.Free(mem_b);
   MESSAGE("Q8_K staging: 80 words/block, byte-exact incl. f32 d and zero pad");
+}
+
+// The borrowed-mmap release: KeepQuantWordShadows is keyed by the HOST base
+// pointer of a packed weight. A mmap-borrowed weight never passes through
+// Backend::Free, so before this case's fix the only dropper
+// (UnregisterHostBuffer) never ran and every entry lived for the process
+// lifetime (measured: 9273 entries / 3.321 GiB after one 27B forward; a
+// second mapping at a different address DOUBLED it to 18546 / 6.643 GiB).
+// The mapping is refcounted (GgufMapping -> ReadOnlyFileMapping), so its
+// destructor is the exact "last borrower is gone" point: the shadows keyed
+// inside it must be gone with it, and two live mappings must count twice,
+// not four times. RED-BEFORE: dropping the NotifyHostRangeReleased call in
+// ReadOnlyFileMapping::~ReadOnlyFileMapping leaves both entries after the
+// reset and this case fails on the post-release count/bytes.
+TEST_CASE("kTENSTORRENT keep-quant word shadows die with the borrowed mmap") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  static std::atomic<int> seq{0};
+  auto map_file = [](size_t bytes) {
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("tt-kq-shadow-" + std::to_string(++seq) + "-" +
+                       std::to_string(reinterpret_cast<uintptr_t>(&seq)) +
+                       ".bin");
+    std::vector<uint8_t> data(bytes);
+    for (size_t i = 0; i < bytes; ++i)
+      data[i] = static_cast<uint8_t>((i * 37u + 11u) & 0xffu);
+    {
+      std::ofstream out(path, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(data.data()),
+                static_cast<std::streamsize>(data.size()));
+    }
+    auto mapping = vllm::detail::ReadOnlyFileMapping::Open(path);
+    std::filesystem::remove(path);  // the mapping keeps the bytes alive
+    return mapping;
+  };
+
+  const int64_t base_count = vt::tenstorrent::KeepQuantShadowCountForTest();
+  const int64_t base_bytes = vt::tenstorrent::KeepQuantShadowBytesForTest();
+
+  // kQ4_K: 256 elems / 144 B per block, padded to the 64-B grid = 192 B =
+  // 48 words per block. rows=2, K=512 (nb=2) => 576 host bytes and
+  // 2*2*48*4 = 768 staged word bytes.
+  constexpr int64_t kRows = 2, kK = 512;
+  constexpr size_t kHostBytes = 2 * 2 * 144;
+  const Device dev{vt::DeviceType::kTENSTORRENT, 0};
+
+  auto first = map_file(kHostBytes);
+  Tensor w1 = Tensor::Contiguous(const_cast<uint8_t*>(first->data()),
+                                 vt::DType::kQ4_K, dev, {kRows, kK});
+  vt::tenstorrent::StageKeepQuantWordsFor(w1);
+  REQUIRE(vt::tenstorrent::KeepQuantWordShadowPresentForTest(w1.data));
+  CHECK(vt::tenstorrent::KeepQuantShadowCountForTest() == base_count + 1);
+  CHECK(vt::tenstorrent::KeepQuantShadowBytesForTest() == base_bytes + 768);
+
+  // A SECOND mapping at a different address stages its own shadow. Both are
+  // alive, so the map holds exactly two mappings' worth.
+  auto second = map_file(kHostBytes);
+  REQUIRE(first->data() != second->data());
+  Tensor w2 = Tensor::Contiguous(const_cast<uint8_t*>(second->data()),
+                                 vt::DType::kQ4_K, dev, {kRows, kK});
+  vt::tenstorrent::StageKeepQuantWordsFor(w2);
+  REQUIRE(vt::tenstorrent::KeepQuantWordShadowPresentForTest(w2.data));
+  CHECK(vt::tenstorrent::KeepQuantShadowCountForTest() == base_count + 2);
+  CHECK(vt::tenstorrent::KeepQuantShadowBytesForTest() == base_bytes + 1536);
+
+  // Release the first mapping: its shadow must be dropped, the second kept,
+  // and the total must NOT stay doubled.
+  first.reset();
+  CHECK_FALSE(vt::tenstorrent::KeepQuantWordShadowPresentForTest(w1.data));
+  CHECK(vt::tenstorrent::KeepQuantShadowCountForTest() == base_count + 1);
+  CHECK(vt::tenstorrent::KeepQuantShadowBytesForTest() == base_bytes + 768);
+  CHECK(vt::tenstorrent::KeepQuantWordShadowPresentForTest(w2.data));
+
+  // Release the last mapping: retained entries and bytes return to baseline
+  // (zero on a clean run).
+  second.reset();
+  CHECK_FALSE(vt::tenstorrent::KeepQuantWordShadowPresentForTest(w2.data));
+  CHECK(vt::tenstorrent::KeepQuantShadowCountForTest() == base_count);
+  CHECK(vt::tenstorrent::KeepQuantShadowBytesForTest() == base_bytes);
 }
 
 // TT-KEEPQUANT-Q8K-WEIGHTS W2, test 2: the composite correctness arm. Q8_K
