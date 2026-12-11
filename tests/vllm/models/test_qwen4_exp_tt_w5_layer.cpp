@@ -478,3 +478,66 @@ TEST_CASE("qwen4_exp TT W5b MINOR: kSharedExpertGate device arm and host fallbac
     }
   }
 }
+
+// ─── the shared-expert gate GEMM at both T ranges (W6 blocker repro) ─────────
+// `SharedExpertUngated` computes the shared-expert gate logit as
+// `MatmulF32D(d, h, w.shared_gate)` = [T,H] x [H,1] -> [T,1] (qwen3_5.cpp): a
+// genuine reduction over H, NOT a per-hidden-unit scale, so the matmul stays
+// and the fix belongs on its staging. With keep-quant ON the shared projections
+// are block-encoded, so `MatmulF32D(d, h, w.shared_gate_proj)` runs the
+// keep-quant int8-dot arm, which persists its activation on the slot as a
+// ROW_MAJOR shadow (tenstorrent_keepquant.cpp). The [H,1] gate GEMM then reads
+// that SAME live activation through `ttnn::matmul`, which requires TILE: at
+// T < 32 the ROW_MAJOR tensor is unpadded and `per_core_M = M/32 = 0`
+// (`TT_FATAL per_core_M must be greater than 0`), at T >= 32 it reaches
+// `TT_FATAL Inputs to matmul must be tilized`. This case drives ONE decoder
+// layer through the production `ModelRegistry::Forward` on a TT queue and on
+// the CPU queue at a T below the tile height and one above it, so both TT_FATAL
+// paths are reached by the same case. Red at the parent of the fix.
+TEST_CASE("qwen4_exp TT W6: the shared-expert gate GEMM at T < 32 and T >= 32") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("Tenstorrent backend not present: skipping the device arm");
+    return;
+  }
+  if (!ArtifactPresent()) {
+    MESSAGE("artifact absent at " << GgufPath() << ": skipping the T sweep");
+    return;
+  }
+
+  // VT_QWEN35_GROUPED_MOE=0, the recorded deviation the W6 suite also makes:
+  // the grouped keep-quant MoE arm refuses IQ1_S by name, while the per-expert
+  // arm's dense kMatmulBTQuant serves it. This keeps the grouped gap out of
+  // this case's measurement. The switch is a process-wide latch, so it is set
+  // for the whole case and deliberately not restored.
+  ::setenv("VT_QWEN35_GROUPED_MOE", "0", 1);
+
+  const vllm::GgufFile g = vllm::GgufFile::Open(GgufPath());
+  const vllm::HfConfig config = OneLayer(vllm::Qwen4ExpHfConfigFromGguf(g));
+
+  for (const int64_t T : {static_cast<int64_t>(8), static_cast<int64_t>(36)}) {
+    CAPTURE(T);
+    const LayerRun cpu = RunForward(g, config, DeviceType::kCPU, T, true);
+    const LayerRun tt = RunForward(g, config, kTT, T, true);
+    REQUIRE(cpu.rows == tt.rows);
+    REQUIRE(cpu.vocab == tt.vocab);
+    CHECK(CountNonFinite(tt.logits) == 0);
+    const double diff = MaxAbsDiff(cpu.logits, tt.logits);
+    const double scale = MaxAbs(cpu.logits);
+    double sum_diff_sq = 0.0, sum_cpu_sq = 0.0;
+    for (size_t i = 0; i < cpu.logits.size(); ++i) {
+      const double dd = static_cast<double>(cpu.logits[i]) -
+                        static_cast<double>(tt.logits[i]);
+      sum_diff_sq += dd * dd;
+      sum_cpu_sq += static_cast<double>(cpu.logits[i]) * cpu.logits[i];
+    }
+    const double rel_rms = std::sqrt(sum_diff_sq / std::max(1e-30, sum_cpu_sq));
+    MESSAGE("W6 shared-gate layer, T=" << T << " (UD-IQ1_S, keep-quant): max|CPU-TT| = "
+            << diff << " on max|CPU| = " << scale << ", rel_rms = " << rel_rms);
+    // The band is the W5b bf16 arm's 0.02 composition class widened for the
+    // keep-quant expert towers (IQ1_S decode on both arms): the measured worst
+    // is 0.0199 at T = 8 and 0.0152 at T = 36, so 0.05 leaves 2.5x margin and
+    // still reds on a routing flip. max_abs bounds the worst element.
+    CHECK(rel_rms <= 0.05);
+    CHECK(diff <= 0.5);
+  }
+}
