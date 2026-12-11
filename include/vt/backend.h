@@ -42,6 +42,18 @@ class Backend {
   // shadow would otherwise be downloaded into (or committed over) an
   // unrelated tensor.
   virtual void OnScratchBlockAcquired(void* p) { (void)p; }
+  // A host range that a weight BORROWED is being released: the mmap behind it
+  // is about to be unmapped (or a shared expansion dropped), so no device
+  // residency keyed by a pointer inside [p, p+bytes) can ever be served again.
+  // Backends that key device shadows by host pointer override this to drop
+  // them. Unlike OnScratchBlockAcquired this is NOT a reuse notification: the
+  // range is dying, so the backend must also make sure no queued device op can
+  // still read a dropped shadow (drain) before it destroys the tensors.
+  // Called once per range, before the bytes become invalid.
+  virtual void OnHostRangeReleased(const void* p, size_t bytes) {
+    (void)p;
+    (void)bytes;
+  }
   virtual void Memset(Queue& q, void* p, int value, size_t bytes) = 0;
   // Same-device or host<->device transfer; on CPU this is memcpy.
   virtual void Copy(Queue& q, void* dst, const void* src, size_t bytes) = 0;
@@ -300,6 +312,11 @@ Backend* TryGetBackend(DeviceType type);
 // (backends register via static initializers). After that, GetBackend is
 // lock-free reads only; no synchronization is performed.
 void RegisterBackend(DeviceType type, Backend* backend);
+// Tell every registered backend that the borrowed host range [p, p+bytes) is
+// being released. Called by the owner of the mapping (ReadOnlyFileMapping's
+// destructor) so a backend shadow keyed inside it cannot outlive the bytes.
+// Backends that keep no pointer-keyed residency ignore it (the base hook).
+void NotifyHostRangeReleased(const void* p, size_t bytes);
 // Static-initializer contract matches RegisterBackend. A backend-neutral
 // fallback serves index 0 when no device-specific table is registered.
 void RegisterDeviceResourceOps(DeviceType type, const DeviceResourceOps* ops);
