@@ -67,6 +67,7 @@ using vt::Device;
 using vt::DeviceType;
 using vt::DType;
 using vt::Queue;
+using vt::Tensor;
 
 constexpr vt::DeviceType kTT = vt::DeviceType::kTENSTORRENT;
 
@@ -400,4 +401,80 @@ TEST_CASE("qwen4_exp TT W5b: one GDN decoder layer on UD-IQ1_S, TT vs CPU") {
   // constant-shifted arm cannot pass on rel_rms alone.
   CHECK(rel_rms <= 0.02);
   CHECK(diff <= 0.5);
+}
+
+// ─── kSharedExpertGate (the W5b MINOR) ───────────────────────────────────────
+// `out[t,c] = bf16(sigmoid(gl[t]) * sd[t,c])`. The device arm needs H tile
+// aligned; a non-aligned H takes the registered CPU reference through the same
+// TT kernel. Both are compared with the CPU queue's result for the SAME inputs,
+// so the case measures the TT arm and not a copy of the reference written here.
+TEST_CASE("qwen4_exp TT W5b MINOR: kSharedExpertGate device arm and host fallback") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("Tenstorrent backend not present: skipping the device arm");
+    return;
+  }
+  CHECK(vt::OpRegistered(vt::OpId::kSharedExpertGate, DeviceType::kTENSTORRENT));
+  vt::Backend& backend = vt::GetBackend(kTT);
+  Queue q = backend.CreateQueue();
+  Queue qcpu{Device{DeviceType::kCPU, 0}, nullptr};
+  constexpr int64_t Rows = 4;
+  for (const int64_t H : {static_cast<int64_t>(64), static_cast<int64_t>(48)}) {
+    const bool device_arm = H % 32 == 0;
+    std::vector<float> sd(static_cast<size_t>(Rows * H));
+    std::vector<float> gl(static_cast<size_t>(Rows));
+    for (size_t i = 0; i < sd.size(); ++i)
+      sd[i] = vt::BF16ToF32(
+          vt::F32ToBF16(static_cast<float>(static_cast<int>(i % 13) - 6) * 0.125f));
+    for (int64_t r = 0; r < Rows; ++r)
+      gl[static_cast<size_t>(r)] = static_cast<float>(r) * 0.75f - 1.0f;
+
+    std::vector<uint16_t> ref(static_cast<size_t>(Rows * H), 0);
+    {
+      Tensor csd = Tensor::Contiguous(sd.data(), DType::kF32,
+                                      Device{DeviceType::kCPU, 0}, {Rows, H});
+      Tensor cgl = Tensor::Contiguous(gl.data(), DType::kF32,
+                                      Device{DeviceType::kCPU, 0}, {Rows, 1});
+      Tensor co = Tensor::Contiguous(ref.data(), DType::kBF16,
+                                     Device{DeviceType::kCPU, 0}, {Rows, H});
+      vt::SharedExpertGate(qcpu, co, csd, cgl);
+    }
+
+    void* mem_sd = backend.Alloc(sd.size() * sizeof(float));
+    void* mem_gl = backend.Alloc(gl.size() * sizeof(float));
+    void* mem_o = backend.Alloc(ref.size() * sizeof(uint16_t));
+    backend.Copy(q, mem_sd, sd.data(), sd.size() * sizeof(float));
+    backend.Copy(q, mem_gl, gl.data(), gl.size() * sizeof(float));
+    Tensor tsd = Tensor::Contiguous(mem_sd, DType::kF32,
+                                    Device{DeviceType::kTENSTORRENT, 0}, {Rows, H});
+    Tensor tgl = Tensor::Contiguous(mem_gl, DType::kF32,
+                                    Device{DeviceType::kTENSTORRENT, 0}, {Rows, 1});
+    Tensor to = Tensor::Contiguous(mem_o, DType::kBF16,
+                                   Device{DeviceType::kTENSTORRENT, 0}, {Rows, H});
+    vt::SharedExpertGate(q, to, tsd, tgl);
+    std::vector<uint16_t> got(ref.size(), 0);
+    backend.Copy(q, got.data(), mem_o, got.size() * sizeof(uint16_t));
+    backend.Free(mem_sd);
+    backend.Free(mem_gl);
+    backend.Free(mem_o);
+
+    double maxd = 0.0;
+    int ndiff = 0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+      maxd = std::max(maxd, std::fabs(static_cast<double>(vt::BF16ToF32(ref[i])) -
+                                     static_cast<double>(vt::BF16ToF32(got[i]))));
+      ndiff += ref[i] != got[i] ? 1 : 0;
+    }
+    MESSAGE("kSharedExpertGate H=" << H
+            << (device_arm ? " (device arm)" : " (host fallback)")
+            << ": differing bf16 elements=" << ndiff << ", max abs=" << maxd);
+    if (device_arm) {
+      // The device sigmoid is ttnn's f32 approximation and the store is one
+      // bf16 rounding, so ONE bf16 ulp (2^-8 at |x| <= 1) is the envelope.
+      CHECK(maxd <= 0.0078125);
+      CHECK(ndiff < static_cast<int>(ref.size()));
+    } else {
+      // The fallback runs the CPU kernel verbatim: bit-identical.
+      CHECK(ndiff == 0);
+    }
+  }
 }
