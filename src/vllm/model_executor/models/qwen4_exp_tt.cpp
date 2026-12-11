@@ -68,12 +68,10 @@ std::vector<Qwen4ExpTTOpNeed> Qwen4ExpTTRequiredOps(const Qwen4ExpParams& p) {
       add(vt::OpId::kMatmulBT, "QSA block: projections (qwen4_exp_qsa_block.cpp:593)");
       add(vt::OpId::kRmsNorm, "QSA block: q/k norm (:632)");
       add(vt::OpId::kRopeFromCache, "QSA block: RoPE (:457)");
-      // kQwen4ExpQsaCompress (:306), kDsaIndexerLogits (:391) and
-      // kDsaTopkSelect (:403) landed on Tenstorrent in W4. The gather consumer
-      // (:484) is the QSA group's remaining miss: no primitive at this pin
-      // expresses a per-query block gather with an ascending serial softmax and
-      // a key-row read counter (see the W4 Outcome in the spec).
-      add(vt::OpId::kQwen4ExpQsaGatherAttention, "QSA block: sparse attention (:484)");
+      // kQwen4ExpQsaCompress (:306), kDsaIndexerLogits (:391),
+      // kDsaTopkSelect (:403) and the gather consumer (:484) all have a
+      // Tenstorrent arm now (W4 and W5). The QSA group adds no miss here; the
+      // entries below are the shared seams the block still enters.
       add(vt::OpId::kReshapeAndCache, "QSA block: cache write (:492)");
       add(vt::OpId::kIndexCopy, "QSA block: cache index copy (:616)");
       // kAttnGateSplit (:718) is implemented on Tenstorrent (W1).

@@ -517,17 +517,67 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
 - Measured on the P150 in the device lane (`flock` on the GPU lock, a device
   reset, `taskset`, `TT_METAL_RUNTIME_ROOT`). No speed claim.
 
+## Outcome (W5a)
+
+- The QSA gather consumer landed: `Qwen4ExpQsaGatherAttentionKernel` in
+  `src/vt/tenstorrent/tenstorrent_ops.cpp`, registered on `kTENSTORRENT`. The
+  developer's 2026-12-11 decision chose a TT kernel arm for the existing op
+  (option a), not a shared-seam extension, and no shared seam was changed.
+- What runs on the device is the ADDRESS GATHER: the block ids expand per query
+  token to raw positions (selected block `b` is `[CR*b, CR*b+CR)` plus the ragged
+  tail), each position resolves to a row of the flat cache, and ONE
+  `ttnn::embedding` over the flattened cache pulls back the union of those rows
+  -- and only them -- as a D2H read. A paged cache has no flat 2D device shadow,
+  so its rows are read at the reference's addresses from the host-authoritative
+  cache.
+- What runs on the host is the SERIAL FOLD, in the reference's ascending order,
+  with the running max, the denominator update, the probe writes and
+  `keys_visited` incremented at the read. No ttnn reduction at this pin
+  preserves the ascending order (`ttnn::sum` is a tree), and the probe exists
+  precisely to measure that order. A device fold is owed below.
+- `tests/vllm/models/test_qwen4_exp_tt_w5.cpp` compares the TT arm with the
+  REGISTERED CPU reference through the public `vt::` wrappers on a
+  multi-query, multi-block geometry with NON-CONTIGUOUS block ids and a ragged
+  tail: host path, device path, and the paged address mode on the host arm.
+  Inputs are bf16-grid values because at this pin a staged f32 operand's device
+  shadow is bf16. The cache is larger than the attended set and the unselected
+  rows are NaN-poisoned, so a mask-shaped port returns NaN. Measured: 59
+  assertions green, the output and the denominator BIT-exact, the probe weights
+  bit-exact and their ascending host refold bit-equal to the denominator, and
+  `keys_visited` equal to the reference's `sum_t |sel(t)| * HQ * 2`.
+- Mutation: the `RegisterOp` removed and the kernel marked `[[maybe_unused]]`
+  (a literal removal does not build under `-Werror=unused-function`), rebuilt.
+  The dispatch refuses BY NAME -- `vt: no kernel for op
+  Qwen4ExpQsaGatherAttention (id 146) on device tenstorrent` -- and the
+  registration assertion is red. The restored tree (sha256
+  `0c3f12bfdbfa7cec54b3807604b8658cfa8b5e928d52a8f885739ad4ca4d4559`) is green
+  again.
+- `Qwen4ExpTTRequiredOps` no longer lists the gather, so the ordered list is
+  now fully registered on Tenstorrent (verified by the W0 case against the
+  actual registry). The W0 forward-level refusal case was rewritten honestly:
+  with every required op registered the refusal is a no-op, so it asserts the
+  reachable path instead of a message that no longer exists.
+- `test_qwen4_exp_tt_w0` (221 assertions), `w1` (45), `w2` (44), `w3` (48),
+  `w4` (97) and `w5` (59) stay green, as do the CPU QSA consumers
+  `test_qwen4_exp_qsa` (7263), `_qsa_device` (4697) and `_qsa_block` (5937).
+- Measured on the P150 in the device lane (`flock` on the GPU lock, a device
+  reset, `taskset`, `TT_METAL_RUNTIME_ROOT`). No speed claim.
+
 ## Owed
 
-- The Tenstorrent arm itself (waves W4-W6 above; W1 through W3 landed, W4
-  landed three of its four ops and returned NEEDS_DECISION on the gather).
+- The Tenstorrent arm itself (waves W4-W6 above; W1 through W5a landed, and
+  W5's full-decoder-layer and memory gates and W6's forward are open).
 - The device top-k selection (W4): `kDsaTopkSelect` reads the device logits
   back and selects on the host, because the only device top-k at this pin is
   bf16 and tie-unspecified. An exact f32 selection with the tie rule and the
   ascending emission would keep it resident.
-- The QSA gather consumer (W4, NEEDS_DECISION): `kQwen4ExpQsaGatherAttention`
-  has no TT arm; see the W4 Outcome for the evidence and the smallest
-  extension.
+- The device softmax fold of the QSA gather (W5a): the address gather runs on
+  the device, but the ascending denominator fold runs on the host because no
+  ttnn reduction at this pin preserves the serial order the probe measures. A
+  device fold with the ascending order would keep the reduction resident.
+- The paged device gather of the QSA gather (W5a): a paged K/V is a strided
+  rank-4 view with no flat 2D device shadow, so the paged address mode reads the
+  host-authoritative cache. A strided device gather is owed.
 - The PLE conv-state device shadow (W3): `kQwen4ExpPleConv`'s MAC runs on the
   device, but the `[N,C,S]` ring still crosses the host boundary once per
   sequence because its 9-wide last dim is not a device-servable window at this
