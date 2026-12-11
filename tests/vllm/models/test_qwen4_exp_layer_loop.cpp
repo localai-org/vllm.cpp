@@ -48,6 +48,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -3918,6 +3919,44 @@ TEST_CASE("qwen4_exp: VT_Q4EXP_LAYER_FP taps every layer of ModelRegistry::Forwa
     REQUIRE_NOTHROW(fl = vllm::ModelRegistry::Forward(*model, in));
   }
   CHECK(vllm::detail::Qwen4ExpLayerFpTapsForTest() == after_one);
+
+  // ─── THE DUMP: the same tap bytes on disk, one file per tap.
+  //
+  // SETTING THE DUMP ALONE ARMS THE INSTRUMENT (budget 1), because a dump that
+  // writes only when a second variable is also set is an instrument that
+  // silently does nothing, and its empty directory reads exactly like two
+  // agreeing arms. The counted property is the FILE COUNT, not the presence of
+  // a directory: a redirect that never happened leaves a directory too.
+  const std::filesystem::path dump =
+      gguf_test::UniqueTempPath("vllm_q4dump_", "");
+  std::filesystem::create_directories(dump);
+  ::setenv("VT_Q4EXP_LAYER_DUMP", dump.c_str(), 1);
+  ::unsetenv("VT_Q4EXP_LAYER_FP");
+  vllm::detail::Qwen4ExpLayerFpResetForTest();
+  {
+    vllm::ForwardLogits fl;
+    REQUIRE_NOTHROW(fl = vllm::ModelRegistry::Forward(*model, in));
+  }
+  int64_t dumped = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(dump)) {
+    if (entry.is_regular_file()) ++dumped;
+  }
+  INFO("dump files: ", dumped, " expected ", kExpectedTaps);
+  CHECK(dumped == kExpectedTaps);
+
+  // A DUMP THAT CANNOT WRITE IS A REFUSAL, not a silence: the directory that
+  // does not exist is the case an instrument used to skip without a word.
+  ::setenv("VT_Q4EXP_LAYER_DUMP", (dump / "does-not-exist").c_str(), 1);
+  vllm::detail::Qwen4ExpLayerFpResetForTest();
+  {
+    vllm::ForwardLogits fl;
+    CHECK_THROWS(fl = vllm::ModelRegistry::Forward(*model, in));
+  }
+  ::unsetenv("VT_Q4EXP_LAYER_DUMP");
+  {
+    std::error_code ignored;
+    std::filesystem::remove_all(dump, ignored);
+  }
 
   // Leave the process as this case found it: another case in this binary that
   // runs a forward must not inherit an armed instrument.

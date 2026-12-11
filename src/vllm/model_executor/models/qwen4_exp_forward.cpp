@@ -90,6 +90,10 @@ struct LayerFpState {
   int64_t budget = 0;  // forward calls to fingerprint; 0 == the instrument is off
   int64_t step = 0;    // the forward call this process is on
   int64_t taps = 0;    // lines printed, the counted property
+  // VT_Q4EXP_LAYER_DUMP: when non-empty, every tap is also written to this
+  // directory in its own dtype, for an exact cross-arm comparison. Empty means
+  // no dump and no cost.
+  std::string dump_dir;
 };
 
 int64_t LayerFpBudgetFromEnv() {
@@ -99,12 +103,29 @@ int64_t LayerFpBudgetFromEnv() {
   return parsed > 0 ? static_cast<int64_t>(parsed) : 0;
 }
 
+std::string LayerFpDumpDirFromEnv() {
+  const char* e = std::getenv("VT_Q4EXP_LAYER_DUMP");
+  return e == nullptr ? std::string() : std::string(e);
+}
+
+// One configuration read, shared by the process-lifetime instance and by the
+// test reset, so a run that changes the environment between two forwards reads
+// the same values a fresh process would.
+LayerFpState LayerFpFromEnv() {
+  LayerFpState t;
+  t.budget = LayerFpBudgetFromEnv();
+  t.dump_dir = LayerFpDumpDirFromEnv();
+  // THE DUMP ARMS THE INSTRUMENT ITSELF. A dump that only writes when a second
+  // variable is also set is an instrument that silently does nothing, and its
+  // empty directory reads exactly like two agreeing arms. One forward is the
+  // budget: a per-layer trajectory needs one forward, and a decode loop must
+  // not write a file per tap forever.
+  if (!t.dump_dir.empty() && t.budget == 0) t.budget = 1;
+  return t;
+}
+
 LayerFpState& LayerFpS() {
-  static LayerFpState s = [] {
-    LayerFpState t;
-    t.budget = LayerFpBudgetFromEnv();
-    return t;
-  }();
+  static LayerFpState s = LayerFpFromEnv();
   return s;
 }
 
@@ -167,6 +188,35 @@ void LayerFp(Dev d, int64_t il, const char* tag, const Tensor& t) {
   std::vector<uint8_t> host(bytes);
   d.b.Copy(d.q, host.data(), t.data, bytes);
   d.b.Synchronize(d.q);
+
+  // VT_Q4EXP_LAYER_DUMP: the same bytes the fingerprint reads, on disk, so two
+  // arms can be compared elementwise instead of through summary statistics.
+  // The name carries the key AND the dtype AND the element count, because a
+  // join that infers the element width from the file size is how two dumps of
+  // different dtypes compare as garbage without either side saying so.
+  if (!s.dump_dir.empty()) {
+    char name[512];
+    const int written = std::snprintf(
+        name, sizeof(name), "%s/step%lld_L%+03lld_%s_%s_n%lld.bin",
+        s.dump_dir.c_str(), static_cast<long long>(s.step),
+        static_cast<long long>(il), tag, vt::Name(t.dtype),
+        static_cast<long long>(n));
+    VT_CHECK(written > 0 && static_cast<size_t>(written) < sizeof(name),
+             "qwen4_exp forward: the VT_Q4EXP_LAYER_DUMP file name for tap " +
+                 std::string(tag) + " does not fit");
+    std::FILE* f = std::fopen(name, "wb");
+    VT_CHECK(f != nullptr,
+             std::string("qwen4_exp forward: VT_Q4EXP_LAYER_DUMP cannot open '") +
+                 name + "': " + std::strerror(errno) +
+                 ". The dump directory must exist and be writable; a dump that "
+                 "writes nothing is indistinguishable from a dump that is off");
+    const size_t w = std::fwrite(host.data(), 1, bytes, f);
+    const int rc = std::fclose(f);
+    VT_CHECK(w == bytes && rc == 0,
+             std::string("qwen4_exp forward: VT_Q4EXP_LAYER_DUMP short write on '") +
+                 name + "' (" + std::to_string(w) + " of " +
+                 std::to_string(bytes) + " bytes)");
+  }
 
   double sumabs = 0.0;
   double maxabs = 0.0;
@@ -857,7 +907,9 @@ namespace detail {
 
 void Qwen4ExpLayerFpResetForTest() {
   LayerFpState& s = LayerFpS();
-  s.budget = LayerFpBudgetFromEnv();
+  const LayerFpState fresh = LayerFpFromEnv();
+  s.budget = fresh.budget;
+  s.dump_dir = fresh.dump_dir;
   s.step = 0;
   s.taps = 0;
 }
