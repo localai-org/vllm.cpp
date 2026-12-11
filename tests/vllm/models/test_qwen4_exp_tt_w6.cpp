@@ -259,13 +259,23 @@ FullRun RunForward(const vllm::GgufFile& g, const vllm::HfConfig& config,
   // the TT address gather reads the host-authoritative cache (spec W5a outcome),
   // and the TT `kReshapeAndCache` scatters into it after `EnsureHost`. Keeping
   // the storage in this frame outlives the forward call below.
+  //
+  // THE ALLOCATION HOLDS BOTH REGIONS. The cache is the fused FlashAttention
+  // page `[num_blocks, K|V, block_size, Hkv, Dh]` that `dense_attn::KvSlice`
+  // slices (block stride `bs*h*dd_k + bs*h*dd_v`, the V region one K region
+  // in), and the engine sizes it through `FullAttentionSpec`, whose page is
+  // `block_size * heads * (head_size + head_size_v) * elem`
+  // (kv_cache_interface.cpp:112-121). Sizing it for K alone left the V
+  // scatter writing one whole page past the end of this vector, which is the
+  // host-heap corruption the W6 forward aborted on.
   const int64_t Hkv = config.num_key_value_heads;
   const int64_t Dh = config.head_dim;
+  const int64_t kv_page_elems = 2 * kBlock * Hkv * Dh;  // K region + V region
   std::vector<std::vector<uint16_t>> kv_host(static_cast<size_t>(n_qsa));
   std::vector<vllm::PagedKvCache> attn_kv(static_cast<size_t>(n_qsa));
   for (int64_t i = 0; i < n_qsa; ++i) {
     kv_host[static_cast<size_t>(i)].assign(
-        static_cast<size_t>(n_blocks * kBlock * Hkv * Dh), 0);
+        static_cast<size_t>(n_blocks) * static_cast<size_t>(kv_page_elems), 0);
     vllm::PagedKvCache& c = attn_kv[static_cast<size_t>(i)];
     c.data = kv_host[static_cast<size_t>(i)].data();
     c.dtype = DType::kBF16;
@@ -273,7 +283,7 @@ FullRun RunForward(const vllm::GgufFile& g, const vllm::HfConfig& config,
     c.block_size = kBlock;
     c.num_kv_heads = Hkv;
     c.head_size = Dh;
-    c.page_size_bytes = kBlock * Hkv * Dh * 2;
+    c.page_size_bytes = kv_page_elems * 2;  // bf16 K region + V region
   }
 
   const std::vector<int32_t> logits_indices{static_cast<int32_t>(T - 1)};
