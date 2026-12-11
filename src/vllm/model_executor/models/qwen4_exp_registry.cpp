@@ -768,7 +768,17 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
   int64_t idx_page = 0;
   int64_t idx_pages = 0;
   if (mk == nullptr) {
-    idx_page = input.attn_kv[0].block_size > 0 ? input.attn_kv[0].block_size : T;
+    // A GDN-ONLY CONFIG CARRIES NO PAGED CACHE, so `attn_kv[0]` does not exist:
+    // `ParseQwen4ExpParams` validates the QSA group only when a QSA layer is
+    // present, and the positional arm above already requires
+    // `attn_kv.size() == n_qsa`. Reading element 0 unconditionally was a
+    // segfault on any stack with zero sparse-attention layers
+    // (ISSUE-LOCAL-01M9J1MW1G22ENM3QB1ZTMJRCH, found by the W5b one-layer GDN
+    // gate). `T` is the same fallback the zero-`block_size` case takes, and the
+    // table below is consumed only inside the `n_qsa` loop.
+    idx_page = n_qsa > 0 && input.attn_kv[0].block_size > 0
+                   ? input.attn_kv[0].block_size
+                   : T;
     idx_pages = (T + idx_page - 1) / idx_page;
     idx_bt.assign(static_cast<size_t>(idx_pages), 0);
     for (int64_t k = 0; k < idx_pages; ++k)

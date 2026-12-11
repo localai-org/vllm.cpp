@@ -1239,6 +1239,52 @@ void MoeSiluMulKernel(Queue&, Tensor& out, const Tensor& gate, const Tensor& up)
   CommitDevice2D(out, std::move(dev_y));
 }
 
+// kSharedExpertGate: out[t,c] = bf16(sigmoid(gl[t]) * sd[t,c]) (ops.cpp
+// SharedExpertGate -> id 75; cpu_ops.cpp SharedExpertGateKernel is the
+// executable reference). Elementwise, so it composes natively: the gate is
+// broadcast over the value axis through the same 3D form
+// kQwen4ExpPleGate runs, and the bf16 store is the reference's own rounding.
+// `H` must be a whole number of tiles, or the reshape across padded columns is
+// not exact and the registered CPU kernel serves instead.
+void SharedExpertGateTenstorrent(Queue& q, Tensor& out, const Tensor& sd,
+                                 const Tensor& gl) {
+  TT_OP_TRACE("SharedExpertGate");
+  VT_CHECK(out.rank == 2 && sd.rank == 2 && gl.rank == 2,
+           "tenstorrent kSharedExpertGate: out/sd [T,H], gl [T,1]");
+  const int64_t t = out.shape[0], h = out.shape[1];
+  VT_CHECK(sd.shape[0] == t && sd.shape[1] == h && gl.shape[0] == t &&
+               gl.shape[1] == 1,
+           "tenstorrent kSharedExpertGate: shape mismatch");
+  VT_CHECK(out.dtype == DType::kBF16 &&
+               (sd.dtype == DType::kF32 || sd.dtype == DType::kBF16) &&
+               gl.dtype == DType::kF32,
+           "tenstorrent kSharedExpertGate: bf16 out, f32/bf16 sd, f32 gl");
+  VT_CHECK(out.IsContiguous() && sd.IsContiguous() && gl.IsContiguous(),
+           "tenstorrent kSharedExpertGate: contiguous required");
+  if (t > 0 && h % 32 == 0) {
+    MeshDevice& device = SharedMeshDevice();
+    const uint32_t tu = static_cast<uint32_t>(t);
+    const uint32_t hu = static_cast<uint32_t>(h);
+    ttnn::Tensor s = NormalizeDevF32Tile(EnsureDevice2D(sd, device), tu, hu);
+    ttnn::Tensor g = NormalizeDevF32Tile(EnsureDevice2D(gl, device), tu, 1);
+    ttnn::Tensor prod = ttnn::multiply(
+        ttnn::reshape(ttnn::sigmoid(g), ttnn::Shape({tu, 1, 1})),
+        ttnn::reshape(s, ttnn::Shape({tu, 1, hu})));
+    ttnn::Tensor y = ttnn::typecast(
+        ttnn::reshape(prod, ttnn::Shape({tu, hu})), ttnn::DataType::BFLOAT16);
+    CommitDevice2D(out, std::move(y));
+    return;
+  }
+  EnsureHost(sd);
+  EnsureHost(gl);
+  auto cpu_fn = reinterpret_cast<SharedExpertGateFn>(
+      GetOp(OpId::kSharedExpertGate, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kSharedExpertGate: the CPU reference is not registered");
+  cpu_fn(q, out, sd, gl);
+  CommitHost(out);
+}
+
 // kMoeCombine: the routed-expert weighted sum — gather the per-slot expert
 // outputs, scale each by its router weight, accumulate in f32 in slot order,
 // apply the routed scale once on the finished accumulator, add the optional
@@ -3598,6 +3644,30 @@ void DsaTopkSelectKernel(Queue& q, Tensor& indices, Tensor& counts,
   CommitHost(counts);
 }
 
+// kMoeRouterTopK: the MoE router's top-k, renormalization and (optional) expert
+// bias correction, reached through the shared MoE seam (`qwen3_5.cpp:6849` and
+// seven more sites). The device arm is the HOST SELECTION, for the same reason
+// kDsaTopkSelect above takes it: the only device top-k at this pin is bf16 and
+// tie-unspecified, while the router's emission order and its tie rule are part
+// of the output the experts are scattered by. The CPU reference is the
+// registered kernel, so the two arms cannot drift. An exact f32 device
+// selection is owed (the same debt the W4 top-k carries).
+void MoeRouterTopKTenstorrent(Queue& q, Tensor& weights, Tensor& indices,
+                              const Tensor& logits,
+                              const MoeRouterTopKArgs& args,
+                              const Tensor* bias) {
+  TT_OP_TRACE("MoeRouterTopK");
+  EnsureHost(logits);
+  if (bias != nullptr) EnsureHost(*bias);
+  auto cpu_fn = reinterpret_cast<MoeRouterTopKFn>(
+      GetOp(OpId::kMoeRouterTopK, DeviceType::kCPU));
+  VT_CHECK(cpu_fn != nullptr,
+           "tenstorrent kMoeRouterTopK: the CPU reference is not registered");
+  cpu_fn(q, weights, indices, logits, args, bias);
+  CommitHost(weights);
+  CommitHost(indices);
+}
+
 // ---- Qwen4-EXP QSA gather consumer (W5) -------------------------------------
 // kQwen4ExpQsaGatherAttention (qwen4_exp_qsa_block.cpp:484;
 // cpu_qwen4_exp_qsa.cpp Qwen4ExpQsaGatherAttentionKernel is the executable
@@ -3911,9 +3981,15 @@ struct Registrar {
     RegisterOp(OpId::kMoeCombine, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(
                    static_cast<MoeCombineFn>(&MoeCombineKernel)));
+    RegisterOp(OpId::kSharedExpertGate, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<SharedExpertGateFn>(
+                   &SharedExpertGateTenstorrent)));
     RegisterOp(OpId::kSigmoidBiasTopK, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(
                    static_cast<SigmoidBiasTopKFn>(&SigmoidBiasTopKKernel)));
+    RegisterOp(OpId::kMoeRouterTopK, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(
+                   static_cast<MoeRouterTopKFn>(&MoeRouterTopKTenstorrent)));
     RegisterOp(OpId::kCastBf16, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<CastBf16Fn>(&CastBf16Kernel)));
     RegisterOp(OpId::kCastF32, DeviceType::kTENSTORRENT,

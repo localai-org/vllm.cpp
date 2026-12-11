@@ -3417,6 +3417,11 @@ if(VLLM_CPP_TENSTORRENT)
   vllm_cpp_add_test(test_qwen4_exp_tt_w4 vllm/models/test_qwen4_exp_tt_w4.cpp)
   # Qwen4-EXP W5: kQwen4ExpQsaGatherAttention (the QSA gather consumer).
   vllm_cpp_add_test(test_qwen4_exp_tt_w5 vllm/models/test_qwen4_exp_tt_w5.cpp)
+  # Qwen4-EXP W5b: ONE full decoder layer through ModelRegistry::Forward on
+  # device vs the CPU arm on the same weights and inputs, plus the loader
+  # acceptance and the measured device memory gate on UD-IQ1_S.
+  vllm_cpp_add_test(test_qwen4_exp_tt_w5_layer vllm/models/test_qwen4_exp_tt_w5_layer.cpp)
+  target_include_directories(test_qwen4_exp_tt_w5_layer PRIVATE ${CMAKE_SOURCE_DIR}/src)
 endif()
 vllm_cpp_add_test(test_tensor vt/test_tensor.cpp)
 # BACKEND-ACCEL-PROVIDER: the acceleration-provider seam (include/vt/op_provider.h)

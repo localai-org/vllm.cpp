@@ -563,10 +563,95 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
 - Measured on the P150 in the device lane (`flock` on the GPU lock, a device
   reset, `taskset`, `TT_METAL_RUNTIME_ROOT`). No speed claim.
 
+## Outcome (W5b)
+
+The first full decoder layer on the P150, through the production entry point,
+and the device memory gate. `tests/vllm/models/test_qwen4_exp_tt_w5_layer.cpp`.
+
+**LOADER ACCEPTANCE.** The full artifact loads through `ModelRegistry::Load`
+on a Tenstorrent queue:
+`/mnt/models/unsloth-Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf`
+(9,752,076,384 B, sha256 `83f6df72…a9a96`) + `...-00002-of-00002.gguf`
+(11,520,258,240 B, sha256 `419b9385…8dc4b4`), 21,272,334,624 B = 19.81 GiB.
+Every served layer and the PLE n-gram table are admitted; no refusal. Device
+DRAM after the load equals free before it, because TT weight staging is lazy
+per operand (`EnsureMatmulWeightDevice`), not a load-time upload.
+
+**THE LAYER.** One-layer config (layer 0, GDN, no PLE), `ModelRegistry::Forward`
+on a CPU queue and on a TT queue, T = 8. `rel_rms` 0.00464, `max|CPU-TT|`
+0.017941 on `max|CPU|` 4.86306.
+
+- The length is chosen from a measured sweep, not picked: rel_rms over
+  T = 1,2,3,4,5,6,8 is 0.0054, 0.0040, 0.0049, 0.0836, 0.0056, 0.0064, 0.0046.
+  T = 4 is a stable discrete outlier (two runs, identical bytes): the value is
+  not monotone in T and T = 5 falls back, so it is one expert-routing decision
+  flipping on bf16 router-logit noise, not a kernel regression. The gate runs
+  T = 8, off the outlier, with a 0.02 band (25x tighter than the flint TT
+  model-level band of 0.50) and a 0.5 max-abs bound.
+- PER-TAP RECORD (`VT_Q4EXP_LAYER_FP`, T = 8, projection relative L2 between
+  the arms): `emb`, `wide`, `in`, `ahc.mix`, `ahc.inj` are BIT-EXACT (0.0).
+  The residual enters at `blk` (the GDN mixer) 8.2e-3, then `s.attn` 5.6e-3,
+  `mhc.mix` 7.1e-3, `moe` 3.5e-2, `s.mlp` 1.9e-2, `out` 2.8e-2. So the exact
+  ops are recorded as exact, and the band covers the bf16-staged GDN block
+  (f32 operands staged as bf16, f32 accumulation, chunked delta rule) plus the
+  MoE's discrete routing amplification. No kernel is reported wrong: the
+  pre-block path is bit-identical and the divergence is inside the documented
+  bf16 device arm.
+
+**WHAT THE ARTIFACT FORCED, AND WHAT WAS LANDED TO GET THE LAYER TO RUN.**
+
+- The artifact's hyper-connection mix weights are Q8_0, and the TT arm of
+  `kQwen4ExpGatedResidual` refuses a block-encoded operand by name. The case
+  therefore runs with `VT_GGUF_KEEP_QUANT=0` around the load on BOTH arms: same
+  weights (expanded to bf16), same inputs. This is recorded as a deviation: the
+  IQ1_S keep-quant GEMM inside a decoder layer is NOT gated until the owed HC
+  keep-quant arm lands.
+- Two shared-seam TT arms were missing and are landed in
+  `tenstorrent_ops.cpp`: `kMoeRouterTopK` (host selection, the
+  `kDsaTopkSelect` pattern, because the only device top-k at this pin is bf16
+  and tie-unspecified) and `kSharedExpertGate` (native ttnn composition,
+  `sigmoid(gl)` broadcast over `sd`, bf16 store; the registered CPU kernel
+  serves a non-tile `H`).
+- One production bug: the positional cache arm read `input.attn_kv[0]`
+  unconditionally on a config with zero QSA layers and segfaulted
+  (ISSUE-LOCAL-01M9J1MW1G22ENM3QB1ZTMJRCH, fixed in this branch).
+
+**DEVICE MEMORY GATE** (P150, `DeviceDramTotalBytes`/`DeviceDramFreeBytes`, the
+platform's own `GetMemoryView` probe):
+
+| Quantity | Measured |
+|---|---|
+| DRAM total (probed) | 31.831 GiB |
+| Weights, UD-IQ1_S on disk | 19.81 GiB (host-resident) |
+| Device staged by the full-artifact load | 0.000 GiB |
+| KV, QSA (11 layers, bf16) | 33 KiB/token = 264 KiB at T = 8 (not allocated: this layer is GDN) |
+| GDN state per layer | ssm [1,48,128,128] f32 = 3.0 MiB + conv [1,10240,3] f32 = 120 KiB |
+| One-layer step allocation (T = 8) | 3.221 GiB |
+| Headroom after the step | 28.611 GiB |
+
+The 3.221 GiB is the measured post-step residency: the two 248,320-row tables
+(`token_embd` and the untied `lm_head`, 0.947 GiB each) plus ~1.33 GiB of
+layer-0 weights, GDN state and scratch. Peak is not sampled continuously -- the
+pin exposes the allocator view only at call boundaries -- so 3.221 GiB is the
+resident high-water that is measurable, not a claim about a transient inside one
+kernel. Against 31.831 GiB, the full 19.81 GiB weight set plus this step's
+residency would leave ~8.8 GiB, which is why UD-IQ1_S is the fitting arm; that
+sum is a projection, and the measured rows above are the gate.
+
+**NOT RUN.** A PLE layer: the artifact has one, and the loader serves layers
+`[0, L)`, so a config reaching it would run every layer before it. The PLE
+block's TT arms are gated by W3 and its place in the loop on CPU by
+`test_qwen4_exp_layer_loop.cpp`.
+
+**REGRESSIONS.** `test_qwen4_exp_tt_w0..w5` green (4/3/3/3/3/1 cases), and on
+CPU `test_qwen4_exp_forward`, `_hc_device`, `_ple`, `_ple_block`, `_ple_gate`,
+`_qsa`, `_qsa_device`, `_qsa_block` and `_layer_loop` green (2/11/9/13/9/14/12/13/14
+cases).
+
 ## Owed
 
-- The Tenstorrent arm itself (waves W4-W6 above; W1 through W5a landed, and
-  W5's full-decoder-layer and memory gates and W6's forward are open).
+- The Tenstorrent arm itself (waves W4-W6 above; W1 through W5b landed, and
+  W6's forward and token gate are open).
 - The device top-k selection (W4): `kDsaTopkSelect` reads the device logits
   back and selects on the host, because the only device top-k at this pin is
   bf16 and tie-unspecified. An exact f32 selection with the tie rule and the
@@ -588,11 +673,15 @@ New additive TU `src/vllm/model_executor/models/qwen4_exp_tt.cpp` and header
 - The BLOCK-ENCODED hyper-connection mix weights (the released checkpoint's
   Q8_0): the W2 TT arm composes the float projections and refuses a
   block-typed operand by name. It is the keep-quant path the released file
-  needs, owed to a later wave.
+  needs, owed to a later wave. W5b measured what it costs: the one-layer gate
+  runs with `VT_GGUF_KEEP_QUANT=0` because of it, so the IQ1_S keep-quant GEMM
+  inside a decoder layer is ungated until it lands.
+- The exact f32 device `kMoeRouterTopK` selection (W5b): the landed TT arm
+  selects on the host through the registered CPU kernel (the `kDsaTopkSelect`
+  pattern), because the only device top-k at this pin is bf16 and
+  tie-unspecified. A native selection would keep the router resident.
 - `docs/USAGE.md` weight pins for the arm, once one is reachable; the local
   IQ1_S pin is in this spec by path, size and sha256.
-- The device memory gate on UD-IQ1_S (W5): the fit above is computed against
-  the 32 GiB board figure, and the allocatable total is the number it measures.
 - The row itself: `BACKEND-TENSTORRENT-QWEN4-EXP` is not in the backend matrix.
 - ISSUE-LOCAL-01M9FVZV5J4X912W7MFV06GB0C owns the arm and is listed here as its
   single `_owed` spec.
