@@ -183,6 +183,10 @@ inline void TrustDump(Queue&, const char*, const char*, const Tensor&) {}
 #ifdef VLLM_CPP_TENSTORRENT
 void RegisterHostBuffer(void* host, size_t bytes);
 void UnregisterHostBuffer(void* host);
+// A borrowed host mapping is dying: drop every keep-quant shadow keyed inside
+// [host, host+bytes) after draining the device queue. The Tenstorrent
+// backend's OnHostRangeReleased hook (tenstorrent_keepquant.cpp).
+void DropKeepQuantShadowsInRange(const void* host, size_t bytes);
 // Host bytes at `host` (or any interior pointer into that allocation) were
 // written by a host-side path (Backend::Copy, Memset, host op). Invalidates
 // any device shadow so the next EnsureDevice re-uploads.
@@ -233,6 +237,7 @@ bool CopyDeviceDeviceIfResident(void* dst, const void* src, size_t bytes);
 #else
 inline void RegisterHostBuffer(void*, size_t) {}
 inline void UnregisterHostBuffer(void*) {}
+inline void DropKeepQuantShadowsInRange(const void*, size_t) {}
 inline void MarkHostWritten(void*) {}
 inline void MarkScratchAcquired(void*) {}
 inline void EnsureHostBytes(void*) {}
@@ -315,6 +320,12 @@ int64_t KeepQuantRowWordsRowWordsForTest(const void* host);
 std::vector<int32_t> KeepQuantRowWordsReadBackForTest(const void* host);
 int64_t KeepQuantWordWpbForTest(const void* host);
 std::vector<int32_t> KeepQuantWordReadBackForTest(const void* host);
+// The borrowed-mapping release probe: total staged word BYTES and entry COUNT
+// held by both keep-quant shadow maps. A mapping's release must return both
+// to zero; a second mapping at a different address must add exactly one
+// mapping's worth, never double.
+int64_t KeepQuantShadowBytesForTest();
+int64_t KeepQuantShadowCountForTest();
 bool DecodedWeightShadowPresentForTest(const void* host);
 bool EmbedTableShadowPresentForTest(const void* host);
 // W4d W0 (#3042): device-side allocation trace — interleaves
@@ -412,6 +423,8 @@ inline int64_t KeepQuantWordWpbForTest(const void*) { return 0; }
 inline std::vector<int32_t> KeepQuantWordReadBackForTest(const void*) {
   return {};
 }
+inline int64_t KeepQuantShadowBytesForTest() { return 0; }
+inline int64_t KeepQuantShadowCountForTest() { return 0; }
 inline bool DecodedWeightShadowPresentForTest(const void*) { return false; }
 inline bool EmbedTableShadowPresentForTest(const void*) { return false; }
 inline void AllocTraceSnapshot(MeshDevice&, const char*) {}

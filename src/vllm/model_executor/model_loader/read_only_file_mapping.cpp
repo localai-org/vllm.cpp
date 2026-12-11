@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "vt/backend.h"  // NotifyHostRangeReleased: borrowed bytes are dying
+
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -94,6 +96,12 @@ std::shared_ptr<ReadOnlyFileMapping> ReadOnlyFileMapping::Open(
 }
 
 ReadOnlyFileMapping::~ReadOnlyFileMapping() noexcept {
+  // The bytes are about to die: tell every registered backend so a device
+  // shadow keyed by a pointer inside this mapping cannot outlive it. This is
+  // the release point of the refcounted borrow model (GgufMapping holds this
+  // mapping; a kept-quant weight holds the GgufMapping), so it runs exactly
+  // when the LAST borrower is gone.
+  vt::NotifyHostRangeReleased(data_, size_);
 #if defined(_WIN32)
   if (data_ != nullptr) ::UnmapViewOfFile(data_);
   if (mapping_handle_ != nullptr)
