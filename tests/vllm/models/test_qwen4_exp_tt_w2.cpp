@@ -375,3 +375,155 @@ TEST_CASE("kTENSTORRENT kQwen4ExpGatedResidualWriteBack matches the CPU referenc
   SUBCASE("host path") { RunWriteBack(false); }
   SUBCASE("device path, in place") { RunWriteBack(true); }
 }
+
+// ─── kQwen4ExpGatedResidual, BLOCK-ENCODED mix weights ──────────────────────
+// The W6 arm: a block-encoded mix weight is decoded on device through the
+// existing keep-quant chain and consumed by the same float matmul. The weights
+// are EXACT Q8_0 (a f16-exact power-of-two scale times an integer code), so the
+// logical f32 values are known bit-for-bit and the only difference between the
+// arms is accumulation order, not quantization error. Same shape as the CPU
+// case in test_qwen4_exp_hc_device.cpp, on a TT queue.
+namespace {
+
+struct Lcg {
+  uint32_t s;
+  uint32_t Next() {
+    s = s * 1664525u + 1013904223u;
+    return s;
+  }
+  int Code() { return static_cast<int>(Next() % 255u) - 127; }
+};
+
+struct ExactQ8_0 {
+  std::vector<float> f32;
+  std::vector<uint8_t> blocks;
+};
+
+ExactQ8_0 MakeExactQ8_0(int64_t n, int64_t k, uint32_t seed) {
+  REQUIRE(k % 32 == 0);
+  static const float kScales[4] = {1.0f / 256.0f, 1.0f / 512.0f, 1.0f / 1024.0f,
+                                   1.0f / 2048.0f};
+  const int64_t nblocks = n * (k / 32);
+  ExactQ8_0 out;
+  out.f32.resize(static_cast<size_t>(n * k));
+  out.blocks.assign(static_cast<size_t>(nblocks) * 34, 0);
+  Lcg rng{seed};
+  for (int64_t b = 0; b < nblocks; ++b) {
+    const float d = kScales[b % 4];
+    const uint16_t half = vt::F32ToF16(d);
+    REQUIRE(vt::F16ToF32(half) == d);
+    std::memcpy(out.blocks.data() + static_cast<size_t>(b) * 34, &half, 2);
+    for (int64_t i = 0; i < 32; ++i) {
+      const int code = rng.Code();
+      out.blocks[static_cast<size_t>(b) * 34 + 2 + static_cast<size_t>(i)] =
+          static_cast<uint8_t>(static_cast<int8_t>(code));
+      out.f32[static_cast<size_t>(b * 32 + i)] = d * static_cast<float>(code);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("kTENSTORRENT kQwen4ExpGatedResidual runs Q8_0 mix weights") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  CHECK(vt::OpRegistered(vt::OpId::kQwen4ExpGatedResidual,
+                         DeviceType::kTENSTORRENT));
+  Backend& backend = vt::GetBackend(DeviceType::kTENSTORRENT);
+  Queue q = backend.CreateQueue();
+  Queue qcpu{Device{DeviceType::kCPU, 0}, nullptr};
+
+  // T = 32 so every matmul is at least one whole tile: the HC device arm's
+  // ttnn matmuls have no sub-tile M arm (the full-forward finding).
+  constexpr int64_t H = 32, HC = 2, R = 32, T = 32;
+  constexpr int64_t kFlat = HC * H;  // 64
+  constexpr float kEps = 1e-6f;
+
+  ExactQ8_0 down = MakeExactQ8_0(R, kFlat, 0x1234u);
+  ExactQ8_0 up = MakeExactQ8_0(kFlat, R, 0x5678u);
+  ExactQ8_0 inject = MakeExactQ8_0(HC, kFlat, 0x9abcu);
+
+  std::vector<float> hyper(static_cast<size_t>(T * kFlat));
+  std::vector<float> gamma(static_cast<size_t>(kFlat));
+  {
+    Lcg rng{0xdeadbeefu};
+    for (auto& v : hyper)
+      v = 1.7f * (static_cast<float>(rng.Next() % 2001u) / 1000.0f - 1.0f);
+    for (auto& v : gamma)
+      v = 0.25f * (static_cast<float>(rng.Next() % 2001u) / 1000.0f - 1.0f);
+  }
+
+  vt::Qwen4ExpGatedResidualArgs args;
+  args.hc_count = HC;
+  args.hidden_size = H;
+  args.lowrank = R;
+  args.eps = kEps;
+
+  std::vector<float> cpu_mixed(static_cast<size_t>(T * H), 0.0f);
+  std::vector<float> cpu_inj(static_cast<size_t>(T * HC), 0.0f);
+  {
+    Tensor t_hyper = HostTensor(hyper, DType::kF32, {T, kFlat});
+    Tensor t_g = HostTensor(gamma, DType::kF32, {kFlat});
+    Tensor t_down = HostTensor(down.f32, DType::kQ8_0, {R, kFlat});
+    Tensor t_up = HostTensor(up.f32, DType::kQ8_0, {kFlat, R});
+    Tensor t_inject = HostTensor(inject.f32, DType::kQ8_0, {HC, kFlat});
+    Tensor t_mixed = HostTensor(cpu_mixed, DType::kF32, {T, H});
+    Tensor t_inj = HostTensor(cpu_inj, DType::kF32, {T, HC});
+    // The CPU arm reads the PACKED bytes through the same Q8_0 tensors.
+    std::vector<uint8_t> qd(down.blocks), qu(up.blocks), qb(inject.blocks);
+    t_down.data = qd.data();
+    t_up.data = qu.data();
+    t_inject.data = qb.data();
+    vt::Qwen4ExpGatedResidual(qcpu, t_mixed, &t_inj, t_hyper, t_g, t_down, t_up,
+                              &t_inject, args);
+  }
+
+  std::vector<float> tt_mixed(static_cast<size_t>(T * H), 0.0f);
+  std::vector<float> tt_inj(static_cast<size_t>(T * HC), 0.0f);
+  {
+    auto alloc_copy = [&](const void* src, size_t bytes) {
+      void* mem = backend.Alloc(bytes);
+      backend.Copy(q, mem, src, bytes);
+      return mem;
+    };
+    void* m_hyper = alloc_copy(hyper.data(), hyper.size() * sizeof(float));
+    void* m_g = alloc_copy(gamma.data(), gamma.size() * sizeof(float));
+    void* m_down = alloc_copy(down.blocks.data(), down.blocks.size());
+    void* m_up = alloc_copy(up.blocks.data(), up.blocks.size());
+    void* m_inject = alloc_copy(inject.blocks.data(), inject.blocks.size());
+    void* m_mixed = backend.Alloc(tt_mixed.size() * sizeof(float));
+    void* m_inj = backend.Alloc(tt_inj.size() * sizeof(float));
+    Tensor t_hyper = DeviceTensor(m_hyper, DType::kF32, {T, kFlat});
+    Tensor t_g = DeviceTensor(m_g, DType::kF32, {kFlat});
+    Tensor t_down = DeviceTensor(m_down, DType::kQ8_0, {R, kFlat});
+    Tensor t_up = DeviceTensor(m_up, DType::kQ8_0, {kFlat, R});
+    Tensor t_inject = DeviceTensor(m_inject, DType::kQ8_0, {HC, kFlat});
+    Tensor t_mixed = DeviceTensor(m_mixed, DType::kF32, {T, H});
+    Tensor t_inj = DeviceTensor(m_inj, DType::kF32, {T, HC});
+    vt::Qwen4ExpGatedResidual(q, t_mixed, &t_inj, t_hyper, t_g, t_down, t_up,
+                              &t_inject, args);
+    tt_mixed = ReadBack(backend, q, m_mixed, T * H, DType::kF32);
+    tt_inj = ReadBack(backend, q, m_inj, T * HC, DType::kF32);
+    backend.Free(m_hyper);
+    backend.Free(m_g);
+    backend.Free(m_down);
+    backend.Free(m_up);
+    backend.Free(m_inject);
+    backend.Free(m_mixed);
+    backend.Free(m_inj);
+  }
+
+  // The decode is exact and both arms accumulate in f32; only the order
+  // differs, so the band is a relative 1e-3 of the largest magnitude.
+  float scale = 0.0f;
+  for (float v : cpu_mixed) scale = std::max(scale, std::fabs(v));
+  for (float v : cpu_inj) scale = std::max(scale, std::fabs(v));
+  MESSAGE("HC Q8_0 TT vs CPU: mixed max|d| = " << MaxAbsDiff(tt_mixed, cpu_mixed)
+          << ", injection max|d| = " << MaxAbsDiff(tt_inj, cpu_inj)
+          << ", scale = " << scale);
+  CHECK(MaxAbsDiff(tt_mixed, cpu_mixed) <= 1e-3f * std::max(1.0f, scale));
+  CHECK(MaxAbsDiff(tt_inj, cpu_inj) <= 1e-3f * std::max(1.0f, scale));
+}

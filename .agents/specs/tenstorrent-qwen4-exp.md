@@ -638,6 +638,12 @@ kernel. Against 31.831 GiB, the full 19.81 GiB weight set plus this step's
 residency would leave ~8.8 GiB, which is why UD-IQ1_S is the fitting arm; that
 sum is a projection, and the measured rows above are the gate.
 
+The 3.221 GiB above is the ONE-LAYER step and it is NOT the full-model peak: a
+full forward stages every layer's weights and state together, which is the W6
+measurement (the per-boundary probe in `## Outcome (W6)`). W6 is currently
+blocked before layer 0 completes, so no full-model peak exists yet, and this
+one-layer number must never be quoted as one.
+
 **NOT RUN.** A PLE layer: the artifact has one, and the loader serves layers
 `[0, L)`, so a config reaching it would run every layer before it. The PLE
 block's TT arms are gated by W3 and its place in the loop on CPU by
@@ -647,6 +653,57 @@ block's TT arms are gated by W3 and its place in the loop on CPU by
 CPU `test_qwen4_exp_forward`, `_hc_device`, `_ple`, `_ple_block`, `_ple_gate`,
 `_qsa`, `_qsa_device`, `_qsa_block` and `_layer_loop` green (2/11/9/13/9/14/12/13/14
 cases).
+
+## Outcome (W6)
+
+W6 is **PARTIAL**: the HC block arm landed and is gated, while the full forward
+is blocked by two named gaps and this wave does not close them. The harness is
+`tests/vllm/models/test_qwen4_exp_tt_w6.cpp`: the FULL config (41 layers), the
+full artifact, keep-quant ON, a 36-token prompt, 30 GDN state slots and 11 paged
+QSA caches, run through `ModelRegistry::Forward` on a TT queue with the
+per-boundary DRAM probe.
+
+**THE HC BLOCK ARM LANDED.** The TT arm of `kQwen4ExpGatedResidual` no longer
+refuses a block-encoded mix weight. It decodes the weight on device through the
+existing keep-quant chain (`DecodeKeepQuantBlocksF32`, the same
+`DecodeKeepQuantWordsF32` the packed matmul slices) and feeds the same float
+matmul; the HC weights are small ([R,W] and [W,R]), so the decoded f32 twin is
+a few MiB and the packed words remain the only full-size staging. Gated in
+`test_qwen4_exp_tt_w2.cpp` on EXACT Q8_0 blocks against the CPU arm: mixed and
+injection both `max|d| = 0` (bit-exact), 186 assertions green.
+
+**THE FULL FORWARD DOES NOT COMPLETE.** The stops, in the order the forward
+reaches them:
+
+1. Grouped MoE, keep-quant ON: `tenstorrent kMatmulBTQuantGrouped: kIq1_s has
+   no GROUPED keep-quant decode on TENSTORRENT; the registered set is
+   kQ4_K/kQ5_K/kQ6_K/kQ8_0/kQ8_K`. The documented `VT_QWEN35_GROUPED_MOE=0`
+   switch restores the per-expert arm, whose dense `kMatmulBTQuant` serves
+   IQ1_S, so the W6 suite sets it and records the deviation; the grouped IQ1_S
+   decode is owed.
+2. The shared expert's gate GEMM: `vt::Matmul` from `MatmulF32D(d, h,
+   w.shared_gate)` in `SharedExpertUngated` (`qwen3_5.cpp`). At T < 32 a
+   ROW-MAJOR activation gives `per_core_M = M / 32 = 0` (`TT_FATAL per_core_M
+   must be greater than 0`, `matmul_program_config.cpp:1171`); at T >= 32 it is
+   `TT_FATAL @ matmul_device_operation.cpp:55: Inputs to matmul must be
+   tilized`, because the [H,1] gate weight is staged ROW-MAJOR and
+   `ttnn::matmul` requires TILE operands. Closing it is a change to a SHARED TT
+   matmul arm (tile the operands, or serve N = 1), so this is the spec's
+   NEEDS_DECISION stop condition, not a unilateral change.
+
+**MEMORY AND TOKEN GATE NOT MEASURED.** The per-boundary probe is landed and
+inert by default (`VT_Q4EXP_LAYER_DRAM`,
+`detail::Qwen4ExpLayerDramFreeForTest`). On the blocked run it recorded
+boundary 0 at 30.878 GiB free (total 31.831 GiB), i.e. the prologue's staged
+embedding table; a forward that throws in layer 0 has no full-model peak and no
+first token. Both are owed with the forward. The 3.221 GiB one-layer step is
+explicitly not the full-model peak.
+
+**THE W5b MINOR.** The one-layer-vs-full-model sentence is now in the W5b
+outcome above; the focused `kSharedExpertGate` synthetic case is in
+`test_qwen4_exp_tt_w5_layer.cpp` and is green on the P150 for both the device
+arm (H = 64) and the host fallback (H = 48), each with 0 differing bf16
+elements against the CPU reference.
 
 ## Owed
 
@@ -670,18 +727,20 @@ cases).
 - The general device batched matmul (W3): `kBatchedMatmul` has a device arm only
   for the PLE dot (`M == N == 1`); the MLA absorption geometry runs the CPU
   reference on the host arm.
-- The BLOCK-ENCODED hyper-connection mix weights (the released checkpoint's
-  Q8_0): the W2 TT arm composes the float projections and refuses a
-  block-typed operand by name. It is the keep-quant path the released file
-  needs, owed to a later wave. W5b measured what it costs: the one-layer gate
-  runs with `VT_GGUF_KEEP_QUANT=0` because of it, so the IQ1_S keep-quant GEMM
-  inside a decoder layer is ungated until it lands.
 - The exact f32 device `kMoeRouterTopK` selection (W5b): the landed TT arm
   selects on the host through the registered CPU kernel (the `kDsaTopkSelect`
   pattern), because the only device top-k at this pin is bf16 and
   tie-unspecified. A native selection would keep the router resident.
 - `docs/USAGE.md` weight pins for the arm, once one is reachable; the local
   IQ1_S pin is in this spec by path, size and sha256.
+- The GROUPED keep-quant MoE decode for the IQ encodings (W6): the grouped arm
+  registers only kQ4_K/kQ5_K/kQ6_K/kQ8_0/kQ8_K, so UD-IQ1_S refuses by name
+  there while the dense arm serves it. `VT_QWEN35_GROUPED_MOE=0` is the
+  recorded workaround the W6 suite uses.
+- The N = 1 matmul arm on Tenstorrent (W6): `ttnn::matmul` needs TILE operands,
+  and the shared-expert gate's [H,1] weight is staged ROW-MAJOR, so that GEMM
+  throws `Inputs to matmul must be tilized` (at T < 32, `per_core_M > 0`
+  first). A shared TT matmul change, not made unilaterally.
 - The row itself: `BACKEND-TENSTORRENT-QWEN4-EXP` is not in the backend matrix.
 - ISSUE-LOCAL-01M9FVZV5J4X912W7MFV06GB0C owns the arm and is listed here as its
   single `_owed` spec.

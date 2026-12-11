@@ -510,6 +510,15 @@ inline std::mutex& KeepQuantWordMutex() {
   static std::mutex m;
   return m;
 }
+
+// Decode ONE whole block-encoded [rows, nb] packed tensor to an f32 device
+// tensor through the same keep-quant chain the packed matmul slices
+// (`DecodeKeepQuantWordsF32`, tenstorrent_keepquant.cpp). The hyper-connection
+// mix weights are the caller (W6): they are small, so a decoded f32 twin is a
+// few MiB, and this keeps the packed words as the only full-size staging.
+ttnn::Tensor DecodeKeepQuantBlocksF32(const Tensor& packed, DType enc,
+                                      int64_t rows, int64_t nb,
+                                      MeshDevice& device);
 // Keyed by the packed tensor's host base pointer — the EnsureMatmulWeightDevice
 // persistent-shadow pattern. An interior view carries its own pointer, so a
 // differently-offset view stages its own shadow and never consumes another
