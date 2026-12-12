@@ -30,6 +30,7 @@
 #include "vllm/model_executor/models/qwen3_5_internal.h"
 #include "vllm/model_executor/device_placement.h"
 #include "vllm/model_executor/moe_placement_seam.h"
+#include "vllm/model_executor/models/phase_clock.h"  // VT_Q4EXP_PHASE_TIMING: the shared-expert scope
 #include "vllm/model_executor/models/qwen3_5_gdn_block.h"  // RunGdnBlockPaged (W5b seam, #2110)
 #include "vllm/model_executor/models/qwen3_5_moe_block.h"  // RunMoeBlock (SEAM GAP #2 exposure)
 #include "vllm/model_executor/models/qwen3_5_mrope.h"  // BuildMropeCosSinHost (W5d-2 seam, #2249)
@@ -8040,7 +8041,13 @@ DBuf MoeBlock(Dev d, const MoeBlockWeights& w, const HfConfig& cfg,
   // (qwen3_moe.py:180-202). SEAM GAP #3, sweep-qwen3-coder-30b.md §3b.
   const bool has_shared = cfg.shared_expert_intermediate_size > 0;
   std::optional<DBuf> shared;
-  if (has_shared) shared.emplace(SharedExpert(d, w, cfg, dh, T, fp4));
+  if (has_shared) {
+    // VT_Q4EXP_PHASE_TIMING: the shared expert is a subset of the MoE block,
+    // and the only place it is separable is here. Inert unless the caller's
+    // forward installed a phase sink (one thread-local compare).
+    phase_clock::Scope ph_shared("shared_expert");
+    shared.emplace(SharedExpert(d, w, cfg, dh, T, fp4));
+  }
 
   // MOEDIV (#2552): the selected-expert-id tap. Inert unless VT_MOE_SEL_FP is
   // set; the outer guard is what keeps the shared-expert readback off the

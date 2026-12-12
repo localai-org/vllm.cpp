@@ -393,6 +393,24 @@ struct BufferSlot {
   // (#1486), so the tensor is never destroyed after tt-metal teardown.
   std::optional<ttnn::Tensor> persistent;
   uint32_t persist_rows = 0, persist_cols = 0;
+  // The f32 twin of a block-encoded weight, decoded once and reused. The
+  // hyper-connection mix decodes its three constant weight matrices on every
+  // call (a ~20-launch keep-quant chain each) although they never change; the
+  // twin is the same tensor the decode produced, so the numerics are
+  // bit-identical and only the launches disappear. Keyed by the view's own
+  // address plus its geometry (one stored tensor can serve two views, e.g.
+  // down and inject, and two views of one shape are still different data), and
+  // cleared
+  // by every event that can replace this slot's bytes: MarkHostWritten (an
+  // in-place rewrite), MarkScratchAcquired (a new tenant) and the slot's own
+  // destruction on UnregisterHostBuffer.
+  struct DecodedF32View {
+    uintptr_t view = 0;  // the view's own address inside this slot
+    uint32_t rows = 0, cols = 0;
+    DType enc = DType::kF32;
+    ttnn::Tensor device;
+  };
+  std::vector<DecodedF32View> decoded_f32;
 };
 
 // ---- Persistent weight-view staging (TILE BF16 on device) ------------------
@@ -510,6 +528,15 @@ inline std::mutex& KeepQuantWordMutex() {
   static std::mutex m;
   return m;
 }
+
+// Decode ONE whole block-encoded [rows, nb] packed tensor to an f32 device
+// tensor through the same keep-quant chain the packed matmul slices
+// (`DecodeKeepQuantWordsF32`, tenstorrent_keepquant.cpp). The hyper-connection
+// mix weights are the caller (W6): they are small, so a decoded f32 twin is a
+// few MiB, and this keeps the packed words as the only full-size staging.
+ttnn::Tensor DecodeKeepQuantBlocksF32(const Tensor& packed, DType enc,
+                                      int64_t rows, int64_t nb,
+                                      MeshDevice& device);
 // Keyed by the packed tensor's host base pointer — the EnsureMatmulWeightDevice
 // persistent-shadow pattern. An interior view carries its own pointer, so a
 // differently-offset view stages its own shadow and never consumes another
@@ -606,6 +633,15 @@ void DropDecodedWeightShadow(void* host);
 void DropGroupedActShadow(void* host);
 void CommitDeviceLogical2D(Tensor& out, ttnn::Tensor dev, uint32_t rows,
                            uint32_t cols);
+// The decoded-f32 weight twin (BufferSlot::decoded_f32): a hit returns the
+// exact tensor a prior decode committed, so a caller can skip the decode chain
+// and stay bit-identical. `host` may be an interior pointer; FindSlot resolves
+// it to the owning slot. A miss returns nullopt.
+std::optional<ttnn::Tensor> CachedDecodedF32(void* host, uintptr_t view,
+                                            uint32_t rows, uint32_t cols,
+                                            DType enc);
+void StoreDecodedF32(void* host, uintptr_t view, uint32_t rows, uint32_t cols,
+                     DType enc, ttnn::Tensor device);
 
 // ---- BACKEND-TENSTORRENT-GDN W2: GDN state/conv-shadow traffic counters ----
 // Written by the GDN decode / cache-I/O kernels at every state upload,

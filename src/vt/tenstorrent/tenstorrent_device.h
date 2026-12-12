@@ -316,6 +316,11 @@ std::vector<int32_t> KeepQuantRowWordsReadBackForTest(const void* host);
 int64_t KeepQuantWordWpbForTest(const void* host);
 std::vector<int32_t> KeepQuantWordReadBackForTest(const void* host);
 bool DecodedWeightShadowPresentForTest(const void* host);
+// The hyper-connection mix's decoded f32 weight twins (BufferSlot::
+// decoded_f32), counted across every slot. A forward that ran the mix on a
+// block-quant checkpoint leaves at least one; zero after such a run means the
+// decode-once path did not run and the per-call decode chain came back.
+int64_t HcDecodedF32ViewsForTest();
 bool EmbedTableShadowPresentForTest(const void* host);
 // W4d W0 (#3042): device-side allocation trace — interleaves
 // get_memory_view snapshots between ops to attribute the 27B OOM.
@@ -413,6 +418,7 @@ inline std::vector<int32_t> KeepQuantWordReadBackForTest(const void*) {
   return {};
 }
 inline bool DecodedWeightShadowPresentForTest(const void*) { return false; }
+inline int64_t HcDecodedF32ViewsForTest() { return 0; }
 inline bool EmbedTableShadowPresentForTest(const void*) { return false; }
 inline void AllocTraceSnapshot(MeshDevice&, const char*) {}
 inline int64_t AllocTraceSnapshotCountForTest() { return 0; }

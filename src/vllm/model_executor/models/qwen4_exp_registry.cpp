@@ -58,8 +58,10 @@
 #include "vllm/model_executor/models/qwen3_5_internal.h"  // ResolveMambaSsmCacheDType
 #include "vllm/model_executor/models/dense_attn_block.h"   // ResidentWeight
 #include "vllm/model_executor/models/qwen4_exp.h"
+#include "vllm/model_executor/models/phase_clock.h"  // VT_Q4EXP_PHASE_TIMING
 #include "vllm/model_executor/models/qwen4_exp_forward.h"  // W5f: the layer loop
 #include "vllm/model_executor/models/qwen4_exp_weights.h"
+#include "vllm/model_executor/models/qwen4_exp_tt.h"  // the Tenstorrent refusal
 #include "vt/ops.h"
 #include "vllm/v1/kv_cache_dtype.h"     // ResolveKvCacheDType
 #include "vllm/v1/kv_cache_interface.h"
@@ -317,6 +319,12 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
       ModelAs<Qwen4ExpLoadedModel>(model, "Qwen4ExpForConditionalGeneration");
   Qwen4ExpWeights& w = m.weights();
   const Qwen4ExpParams& p = w.params;
+
+  // BACKEND-TENSTORRENT-QWEN4-EXP W0: there is no Tenstorrent arm yet. Refuse
+  // a Tenstorrent queue BY NAME, before any cache or op is touched, naming the
+  // first op the forward would need. Every other device returns immediately, so
+  // CPU, CUDA and ROCm are byte-identical. No forward is faked.
+  Qwen4ExpRefuseUnlandedTenstorrent(input.queue.device.type, p);
 
   // ─── WHAT THIS HOOK STILL REFUSES, AND WHY IT IS NOT THE LOOP ──────────────
   //
@@ -761,7 +769,17 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
   int64_t idx_page = 0;
   int64_t idx_pages = 0;
   if (mk == nullptr) {
-    idx_page = input.attn_kv[0].block_size > 0 ? input.attn_kv[0].block_size : T;
+    // A GDN-ONLY CONFIG CARRIES NO PAGED CACHE, so `attn_kv[0]` does not exist:
+    // `ParseQwen4ExpParams` validates the QSA group only when a QSA layer is
+    // present, and the positional arm above already requires
+    // `attn_kv.size() == n_qsa`. Reading element 0 unconditionally was a
+    // segfault on any stack with zero sparse-attention layers
+    // (ISSUE-LOCAL-01M9J1MW1G22ENM3QB1ZTMJRCH, found by the W5b one-layer GDN
+    // gate). `T` is the same fallback the zero-`block_size` case takes, and the
+    // table below is consumed only inside the `n_qsa` loop.
+    idx_page = n_qsa > 0 && input.attn_kv[0].block_size > 0
+                   ? input.attn_kv[0].block_size
+                   : T;
     idx_pages = (T + idx_page - 1) / idx_page;
     idx_bt.assign(static_cast<size_t>(idx_pages), 0);
     for (int64_t k = 0; k < idx_pages; ++k)
@@ -963,6 +981,8 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
     caches.ple[i].state_row = row;
   }
 
+  detail::Qwen4ExpPhaseStepBegin(past_len == 0 ? "prefill" : "decode", T,
+                                 past_len);
   const Qwen4ExpTextModelOutput hidden = Qwen4ExpTextModelForward(
       d, w, input.config, *step_token_ids, input.positions, input.attn_meta,
       input.gdn_meta, caches, past_len);
@@ -1022,16 +1042,19 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
   }
   dense_attn::DBuf gathered(d, hidden.tensor.dtype, {R, p.hidden_size});
   {
+    phase_clock::Scope ph("head_gather");
     dense_attn::DBuf d_rows(d, vt::DType::kI32, {R}, rows.data());
     vt::Tensor g = gathered.t();
     vt::IndexSelect(input.queue, g, hidden.tensor, d_rows.t());
   }
   dense_attn::DBuf logits(d, vt::DType::kF32, {R, p.vocab_size});
   {
+    phase_clock::Scope ph("head_matmul");
     vt::Tensor o = logits.t();
     vt::MatmulBT(input.queue, o, gathered.t(),
                  dense_attn::ResidentWeight(d, head, {p.vocab_size, p.hidden_size}));
   }
+  detail::Qwen4ExpPhaseStepEnd();
 
   ForwardLogits r;
   r.rows = R;

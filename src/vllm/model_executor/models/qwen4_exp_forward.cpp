@@ -2,20 +2,24 @@
 // oracle anchors, the four ordering facts a block gate cannot see, and the scope.
 #include "vllm/model_executor/models/qwen4_exp_forward.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
 #include "vllm/model_executor/models/dense_attn_block.h"     // ResidentWeight
+#include "vllm/model_executor/models/phase_clock.h"            // VT_Q4EXP_PHASE_TIMING
 #include "vllm/model_executor/models/qwen3_5_gdn_block.h"    // RunGdnBlockPaged
 #include "vllm/model_executor/models/qwen3_5_mrope.h"        // BuildMropeCosSinHost
 #include "vllm/model_executor/models/qwen4_exp_moe.h"        // RunQwen4ExpMoeBlock
 #include "vllm/model_executor/moe_placement_seam.h"
 #include "vt/dtype.h"
 #include "vt/ops.h"
+#include "vt/tenstorrent/tenstorrent_device.h"  // DeviceDramFreeBytes
 
 namespace vllm {
 
@@ -89,6 +93,10 @@ struct LayerFpState {
   int64_t budget = 0;  // forward calls to fingerprint; 0 == the instrument is off
   int64_t step = 0;    // the forward call this process is on
   int64_t taps = 0;    // lines printed, the counted property
+  // VT_Q4EXP_LAYER_DUMP: when non-empty, every tap is also written to this
+  // directory in its own dtype, for an exact cross-arm comparison. Empty means
+  // no dump and no cost.
+  std::string dump_dir;
 };
 
 int64_t LayerFpBudgetFromEnv() {
@@ -98,12 +106,29 @@ int64_t LayerFpBudgetFromEnv() {
   return parsed > 0 ? static_cast<int64_t>(parsed) : 0;
 }
 
+std::string LayerFpDumpDirFromEnv() {
+  const char* e = std::getenv("VT_Q4EXP_LAYER_DUMP");
+  return e == nullptr ? std::string() : std::string(e);
+}
+
+// One configuration read, shared by the process-lifetime instance and by the
+// test reset, so a run that changes the environment between two forwards reads
+// the same values a fresh process would.
+LayerFpState LayerFpFromEnv() {
+  LayerFpState t;
+  t.budget = LayerFpBudgetFromEnv();
+  t.dump_dir = LayerFpDumpDirFromEnv();
+  // THE DUMP ARMS THE INSTRUMENT ITSELF. A dump that only writes when a second
+  // variable is also set is an instrument that silently does nothing, and its
+  // empty directory reads exactly like two agreeing arms. One forward is the
+  // budget: a per-layer trajectory needs one forward, and a decode loop must
+  // not write a file per tap forever.
+  if (!t.dump_dir.empty() && t.budget == 0) t.budget = 1;
+  return t;
+}
+
 LayerFpState& LayerFpS() {
-  static LayerFpState s = [] {
-    LayerFpState t;
-    t.budget = LayerFpBudgetFromEnv();
-    return t;
-  }();
+  static LayerFpState s = LayerFpFromEnv();
   return s;
 }
 
@@ -166,6 +191,35 @@ void LayerFp(Dev d, int64_t il, const char* tag, const Tensor& t) {
   std::vector<uint8_t> host(bytes);
   d.b.Copy(d.q, host.data(), t.data, bytes);
   d.b.Synchronize(d.q);
+
+  // VT_Q4EXP_LAYER_DUMP: the same bytes the fingerprint reads, on disk, so two
+  // arms can be compared elementwise instead of through summary statistics.
+  // The name carries the key AND the dtype AND the element count, because a
+  // join that infers the element width from the file size is how two dumps of
+  // different dtypes compare as garbage without either side saying so.
+  if (!s.dump_dir.empty()) {
+    char name[512];
+    const int written = std::snprintf(
+        name, sizeof(name), "%s/step%lld_L%+03lld_%s_%s_n%lld.bin",
+        s.dump_dir.c_str(), static_cast<long long>(s.step),
+        static_cast<long long>(il), tag, vt::Name(t.dtype),
+        static_cast<long long>(n));
+    VT_CHECK(written > 0 && static_cast<size_t>(written) < sizeof(name),
+             "qwen4_exp forward: the VT_Q4EXP_LAYER_DUMP file name for tap " +
+                 std::string(tag) + " does not fit");
+    std::FILE* f = std::fopen(name, "wb");
+    VT_CHECK(f != nullptr,
+             std::string("qwen4_exp forward: VT_Q4EXP_LAYER_DUMP cannot open '") +
+                 name + "': " + std::strerror(errno) +
+                 ". The dump directory must exist and be writable; a dump that "
+                 "writes nothing is indistinguishable from a dump that is off");
+    const size_t w = std::fwrite(host.data(), 1, bytes, f);
+    const int rc = std::fclose(f);
+    VT_CHECK(w == bytes && rc == 0,
+             std::string("qwen4_exp forward: VT_Q4EXP_LAYER_DUMP short write on '") +
+                 name + "' (" + std::to_string(w) + " of " +
+                 std::to_string(bytes) + " bytes)");
+  }
 
   double sumabs = 0.0;
   double maxabs = 0.0;
@@ -231,6 +285,165 @@ void LayerFpEndStep() {
                  static_cast<long long>(s.step), static_cast<long long>(s.taps));
   }
   ++s.step;
+}
+
+// ─── VT_Q4EXP_LAYER_DRAM (W6): the per-layer-boundary device DRAM sample ─────
+//
+// The full-model memory gate (BACKEND-TENSTORRENT-QWEN4-EXP, W6) needs the free
+// DRAM at every layer boundary, and the device exposes it only through a probe
+// (`GetMemoryView`), not a continuous counter. One sample per boundary is
+// recorded here and read back by the test, so nothing parses stderr. Off by
+// default; on a build without the Tenstorrent backend `DeviceDramFreeBytes()`
+// is the public header's zero stub, so the call is inert everywhere else.
+struct LayerDramState {
+  std::vector<int64_t> free_bytes;
+};
+LayerDramState& LayerDramS() {
+  static LayerDramState s;
+  return s;
+}
+void LayerDramSample() {
+  if (std::getenv("VT_Q4EXP_LAYER_DRAM") == nullptr) return;
+  const int64_t free_bytes = vt::tenstorrent::DeviceDramFreeBytes();
+  LayerDramS().free_bytes.push_back(free_bytes);
+  std::fprintf(stderr, "[Q4EXP-DRAM] sample=%lld free=%lld\n",
+               static_cast<long long>(LayerDramS().free_bytes.size() - 1),
+               static_cast<long long>(free_bytes));
+}
+
+// ─── VT_Q4EXP_PHASE_TIMING: the step phase clock ─────────────────────────────
+//
+// A READ-ONLY instrument in the `VT_FLINT_PHASE_TIMING` shape: scoped timers
+// around the production call sites of this forward (and the registry's head,
+// and the shared MoE seam's shared expert), accumulated into one table and
+// printed as ONE line per step. It reads the clock and nothing else; an unset
+// run installs no sink and every scope is a single null check.
+//
+// WHY `sync`. A Tenstorrent queue is ASYNCHRONOUS: a host scope around an
+// enqueue measures dispatch, and the device work surfaces at the next blocking
+// read. `VT_Q4EXP_PHASE_TIMING=sync` drains the queue at every phase boundary
+// (through the tree's existing `StepPhaseSyncProbe`, which additionally needs
+// `VT_TT_STEP_PHASES` on the TT backend), so each phase reports its DEVICE
+// cost. Plain `=1` reports host time and is the cheap arm.
+//
+// `shared_expert` is a SUBSET of `moe`, and `other` is `wall` minus every
+// top-level bucket, so the table closes.
+struct Qwen4PhaseTotals {
+  double embed = 0;       // embedding gather
+  double widen = 0;       // hidden_states.repeat(1, 1, hc_count)
+  double rope = 0;        // the QSA rope tables, built and uploaded
+  double gdn_upload = 0;  // the once-per-step Gated DeltaNet step inputs
+  double ple = 0;         // the PLE block + its add, per PLE layer
+  double attn_hc = 0;     // the attention hyper-connection mix
+  double block_qsa = 0;   // RunQwen4ExpQsaBlockPaged
+  double block_gdn = 0;   // RunGdnBlockPaged
+  double attn_wb = 0;     // the attention write-back
+  double mlp_hc = 0;      // the MLP hyper-connection mix
+  double moe = 0;         // RunQwen4ExpMoeBlock (shared_expert is inside)
+  double shared_expert = 0;  // SUBSET of moe: the shared expert's projections
+  double mlp_wb = 0;      // the MLP write-back
+  double gap = 0;         // unscoped work inside the layer loop
+  double mixer = 0;       // the terminal model-level mixer
+  double head_gather = 0;  // the lm_head's row gather
+  double head_matmul = 0;  // the lm_head matmul
+  double wall = 0;        // the whole step, Begin to End
+};
+
+struct Qwen4PhaseState {
+  bool on = false;
+  bool sync = false;
+  Qwen4PhaseTotals t;
+  phase_clock::Sink sink;
+  std::chrono::steady_clock::time_point step_t0{};
+  std::chrono::steady_clock::time_point last{};
+  const char* kind = "step";
+  int64_t tokens = 0;
+  int64_t past_len = 0;
+  int64_t steps = 0;
+  int64_t lines = 0;
+};
+
+// Leaky on purpose: a scope may outlive a function-local static's destruction
+// order on a throw path, and the printer reads it late.
+Qwen4PhaseState& Qwen4PhaseS() {
+  static Qwen4PhaseState* s = new Qwen4PhaseState();
+  return *s;
+}
+
+struct Qwen4PhaseBucketDef {
+  const char* name;
+  double Qwen4PhaseTotals::*member;
+};
+
+constexpr Qwen4PhaseBucketDef kQwen4PhaseBuckets[] = {
+    {"embed", &Qwen4PhaseTotals::embed},
+    {"widen", &Qwen4PhaseTotals::widen},
+    {"rope", &Qwen4PhaseTotals::rope},
+    {"gdn_upload", &Qwen4PhaseTotals::gdn_upload},
+    {"ple", &Qwen4PhaseTotals::ple},
+    {"attn_hc", &Qwen4PhaseTotals::attn_hc},
+    {"block_qsa", &Qwen4PhaseTotals::block_qsa},
+    {"block_gdn", &Qwen4PhaseTotals::block_gdn},
+    {"attn_wb", &Qwen4PhaseTotals::attn_wb},
+    {"mlp_hc", &Qwen4PhaseTotals::mlp_hc},
+    {"moe", &Qwen4PhaseTotals::moe},
+    {"shared_expert", &Qwen4PhaseTotals::shared_expert},
+    {"mlp_wb", &Qwen4PhaseTotals::mlp_wb},
+    {"gap", &Qwen4PhaseTotals::gap},
+    {"mixer", &Qwen4PhaseTotals::mixer},
+    {"head_gather", &Qwen4PhaseTotals::head_gather},
+    {"head_matmul", &Qwen4PhaseTotals::head_matmul},
+};
+
+double* Qwen4PhaseBucket(Qwen4PhaseTotals& t, const char* name) {
+  for (const Qwen4PhaseBucketDef& b : kQwen4PhaseBuckets)
+    if (std::strcmp(b.name, name) == 0) return &(t.*(b.member));
+  return nullptr;
+}
+
+void Qwen4PhaseAdd(const char* name, double ms) {
+  Qwen4PhaseState& s = Qwen4PhaseS();
+  s.last = std::chrono::steady_clock::now();
+  double* dst = Qwen4PhaseBucket(s.t, name);
+  if (dst != nullptr) *dst += ms;
+}
+
+void Qwen4PhaseDrain() {
+  // A readback inside a trace-capture region is prohibited; the phase clock is
+  // a sampling instrument and capture steps simply report host time.
+  if (vt::tenstorrent::TraceCaptureActive()) return;
+  vt::tenstorrent::StepPhaseSyncProbe();
+}
+
+// Adds the time since the last scoped phase to `gap`, and re-stamps it. Called
+// at the layer boundaries so the loop's unscoped work has a bucket of its own.
+void Qwen4PhaseGap() {
+  Qwen4PhaseState& s = Qwen4PhaseS();
+  if (!s.on) return;
+  const auto now = std::chrono::steady_clock::now();
+  s.t.gap += phase_clock::Ms(s.last, now);
+  s.last = now;
+}
+
+void Qwen4PhasePrint() {
+  const Qwen4PhaseState& s = Qwen4PhaseS();
+  const Qwen4PhaseTotals& t = s.t;
+  const double named = t.embed + t.widen + t.rope + t.gdn_upload + t.ple +
+                       t.attn_hc + t.block_qsa + t.block_gdn + t.attn_wb +
+                       t.mlp_hc + t.moe + t.mlp_wb + t.gap + t.mixer +
+                       t.head_gather + t.head_matmul;
+  std::fprintf(
+      stderr,
+      "[Q4EXP-PHASE] kind=%s T=%lld past=%lld sync=%d wall_ms=%.3f "
+      "embed=%.3f widen=%.3f rope=%.3f gdn_upload=%.3f ple=%.3f "
+      "attn_hc=%.3f block_qsa=%.3f block_gdn=%.3f attn_wb=%.3f "
+      "mlp_hc=%.3f moe=%.3f shared_expert=%.3f mlp_wb=%.3f gap=%.3f "
+      "mixer=%.3f head_gather=%.3f head_matmul=%.3f other=%.3f\n",
+      s.kind, static_cast<long long>(s.tokens),
+      static_cast<long long>(s.past_len), s.sync ? 1 : 0, t.wall, t.embed,
+      t.widen, t.rope, t.gdn_upload, t.ple, t.attn_hc, t.block_qsa,
+      t.block_gdn, t.attn_wb, t.mlp_hc, t.moe, t.shared_expert, t.mlp_wb,
+      t.gap, t.mixer, t.head_gather, t.head_matmul, t.wall - named);
 }
 
 }  // namespace
@@ -479,6 +692,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
   CheckOwned(w.embed_tokens, "embed_tokens", {p.vocab_size, H});
   DBuf embed(d, dt, {T, H});
   {
+    phase_clock::Scope ph("embed");
     std::vector<int64_t> ids(static_cast<size_t>(T));
     for (int64_t t = 0; t < T; ++t) {
       const int64_t id = token_ids[static_cast<size_t>(t)];
@@ -504,6 +718,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
   // is a different tensor; the two agree only at hc == 1.
   DBuf stream(d, dt, {T, W});
   {
+    phase_clock::Scope ph("widen");
     std::vector<int32_t> idx(static_cast<size_t>(T * hc));
     for (int64_t i = 0; i < T * hc; ++i)
       idx[static_cast<size_t>(i)] = static_cast<int32_t>(i / hc);
@@ -523,6 +738,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
   DBuf rope_packed, rope_cos, rope_sin;
   const bool need_rope = n_qsa > 0;
   if (need_rope) {
+    phase_clock::Scope ph("rope");
     rope = BuildQsaRope(config, kv_len);
     const int64_t rot = config.rotary_dim;
     rope_packed = DBuf(d, DType::kBF16, {kv_len, rot}, rope.packed.data());
@@ -538,6 +754,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
   const HfConfig gdn_config = Qwen4ExpGdnHfConfig(p, config);
   GdnStepInputs gdn_step;
   if (n_gdn > 0) {
+    phase_clock::Scope ph("gdn_upload");
     int64_t slots = 0;
     for (const GdnStateCache& s : caches.gdn) {
       VT_CHECK(s.ssm_state.rank >= 1,
@@ -553,7 +770,9 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
 
   // ─── :1419  the layer loop ────────────────────────────────────────────────
   int64_t gdn_i = 0, qsa_i = 0;
+  LayerDramSample();  // the boundary before layer 0
   for (int64_t il = 0; il < L; ++il) {
+    Qwen4PhaseGap();
     Qwen4ExpLayerWeights& lw = w.layers[static_cast<size_t>(il)];
     LayerFp(d, il, "in", stream.t());
     const bool linear = p.layer_types[static_cast<size_t>(il)] ==
@@ -571,6 +790,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
     // at the model level, and not on the collapsed hidden state — see the
     // header's ordering fact 1.
     if (lw.has_ple) {
+      phase_clock::Scope ph("ple");
       // Which PLE cache this is, by upstream's own indexing:
       // `config.ple_layer_ids.index(layer_idx + 1)` (:1202). NOT the decoder
       // layer index, and the layer multipliers are derived from it, so getting
@@ -607,6 +827,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
     DBuf mixed(d, dt, {T, H});
     DBuf injection(d, dt, {T, hc});
     {
+      phase_clock::Scope ph("attn_hc");
       vt::Qwen4ExpGatedResidualArgs args;
       args.hc_count = hc;
       args.hidden_size = H;
@@ -641,6 +862,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
     Tensor block_out;
     std::shared_ptr<void> block_store;
     if (linear) {
+      phase_clock::Scope ph("block_gdn");
       // BUILT ONCE AND HELD BY THE MODEL (issue #2476). A `GdnLayerWeights`
       // built here per step is a set of handles this scope OWNS, and
       // `ResidentWeight` writes its residency memo — the device copy, and the
@@ -658,6 +880,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
       block_store = o.storage;
       ++gdn_i;
     } else {
+      phase_clock::Scope ph("block_qsa");
       VT_CHECK(need_rope, "qwen4_exp forward: a sparse-attention layer needs "
                           "the rope tables and none were built");
       const Qwen4ExpQsaBlockOutput o = RunQwen4ExpQsaBlockPaged(
@@ -677,6 +900,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
       args.hidden_size = H;
       args.lowrank = p.hc_lowrank;
       args.eps = eps;
+      phase_clock::Scope ph("attn_wb");
       Tensor s = stream.t();
       vt::Qwen4ExpGatedResidualWriteBack(d.q, s, block_out, injection.t(), args);
     }
@@ -687,6 +911,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
     DBuf mlp_in(d, dt, {T, H});
     DBuf mlp_injection(d, dt, {T, hc});
     {
+      phase_clock::Scope ph("mlp_hc");
       vt::Qwen4ExpGatedResidualArgs args;
       args.hc_count = hc;
       args.hidden_size = H;
@@ -764,6 +989,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
       // The lambda's device parameter is `pd`, NOT `p`: `p` is the
       // `Qwen4ExpParams` this body captures, and shadowing it would silently
       // compile against the wrong object.
+      phase_clock::Scope ph_moe("moe");
       const MoePlacedOutput placed = vllm::RunMoePlacedPair(
           d, il, mlp_in.t(), T, H,
           [&](dense_attn::Dev pd, const Tensor& h) {
@@ -772,17 +998,21 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
           });
       const MoeBlockOutput o{placed.tensor, placed.storage};
       LayerFp(d, il, "moe", o.tensor);
+      ph_moe.Stop();
 
       vt::Qwen4ExpGatedResidualArgs args;
       args.hc_count = hc;
       args.hidden_size = H;
       args.lowrank = p.hc_lowrank;
       args.eps = eps;
+      phase_clock::Scope ph("mlp_wb");
       Tensor s = stream.t();
       vt::Qwen4ExpGatedResidualWriteBack(d.q, s, o.tensor, mlp_injection.t(),
                                          args);
     }
     LayerFp(d, il, "s.mlp", stream.t());
+    Qwen4PhaseGap();
+    LayerDramSample();  // the boundary after layer il
   }
 
   VT_CHECK(gdn_i == n_gdn && qsa_i == n_qsa,
@@ -801,8 +1031,10 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
            "block_inject_weight; `use_combine=False` is what makes it the "
            "terminal collapse and an inject tensor means it was loaded as a "
            "per-layer site");
+  Qwen4PhaseGap();
   DBuf out(d, dt, {T, H});
   {
+    phase_clock::Scope ph("mixer");
     vt::Qwen4ExpGatedResidualArgs args;
     args.hc_count = hc;
     args.hidden_size = H;
@@ -817,6 +1049,7 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
         /*block_inject=*/nullptr, args);
   }
   LayerFp(d, -1, "out", out.t());
+  LayerDramSample();  // the final boundary, after the model-level mixer
   LayerFpEndStep();
 
   Qwen4ExpTextModelOutput r;
@@ -827,14 +1060,80 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
 
 namespace detail {
 
+// VT_Q4EXP_PHASE_TIMING: open one step and install the phase sink. Called by
+// the registry before the text model forward, and closed after the lm_head, so
+// the table covers the whole step. `kind` is "prefill" or "decode".
+void Qwen4ExpPhaseStepBegin(const char* kind, int64_t tokens, int64_t past_len) {
+  Qwen4PhaseState& s = Qwen4PhaseS();
+  const char* mode = std::getenv("VT_Q4EXP_PHASE_TIMING");
+  s.on = mode != nullptr;
+  if (!s.on) {
+    phase_clock::g_sink = nullptr;
+    return;
+  }
+  s.sync = std::strcmp(mode, "sync") == 0;
+  s.t = Qwen4PhaseTotals{};
+  s.kind = kind;
+  s.tokens = tokens;
+  s.past_len = past_len;
+  s.step_t0 = std::chrono::steady_clock::now();
+  s.last = s.step_t0;
+  s.sink.add = Qwen4PhaseAdd;
+  s.sink.drain = s.sync ? Qwen4PhaseDrain : nullptr;
+  phase_clock::g_sink = &s.sink;
+  ++s.steps;
+}
+
+// Close the step, drop the sink and print the one-line table.
+void Qwen4ExpPhaseStepEnd() {
+  Qwen4PhaseState& s = Qwen4PhaseS();
+  if (!s.on) return;
+  if (s.sync) Qwen4PhaseDrain();
+  s.t.wall = phase_clock::Ms(s.step_t0, std::chrono::steady_clock::now());
+  phase_clock::g_sink = nullptr;
+  s.on = false;
+  Qwen4PhasePrint();
+  ++s.lines;
+}
+
+// Re-read the knob and drop the accumulated table. The test hook: `on` is read
+// at every Begin rather than cached, so a case can set the environment between
+// two forwards in one process.
+void Qwen4ExpPhaseResetForTest() {
+  Qwen4PhaseState& s = Qwen4PhaseS();
+  phase_clock::g_sink = nullptr;
+  s = Qwen4PhaseState{};
+}
+
+bool Qwen4ExpPhaseEnabledForTest() { return Qwen4PhaseS().on; }
+int64_t Qwen4ExpPhaseLinesForTest() { return Qwen4PhaseS().lines; }
+int64_t Qwen4ExpPhaseStepsForTest() { return Qwen4PhaseS().steps; }
+
+double Qwen4ExpPhaseBucketForTest(const char* name) {
+  Qwen4PhaseTotals& t = Qwen4PhaseS().t;
+  const double* dst = Qwen4PhaseBucket(t, name);
+  return dst != nullptr ? *dst : 0.0;
+}
+
 void Qwen4ExpLayerFpResetForTest() {
   LayerFpState& s = LayerFpS();
-  s.budget = LayerFpBudgetFromEnv();
+  const LayerFpState fresh = LayerFpFromEnv();
+  s.budget = fresh.budget;
+  s.dump_dir = fresh.dump_dir;
   s.step = 0;
   s.taps = 0;
 }
 
 int64_t Qwen4ExpLayerFpTapsForTest() { return LayerFpS().taps; }
+
+// VT_Q4EXP_LAYER_DRAM: drop the recorded per-boundary samples, and read them
+// back. L+2 samples for an L-layer forward (one before layer 0, one after each
+// layer, one after the model-level mixer).
+void Qwen4ExpLayerDramResetForTest() { LayerDramS().free_bytes.clear(); }
+
+const std::vector<int64_t>& Qwen4ExpLayerDramFreeForTest() {
+  return LayerDramS().free_bytes;
+}
 
 }  // namespace detail
 

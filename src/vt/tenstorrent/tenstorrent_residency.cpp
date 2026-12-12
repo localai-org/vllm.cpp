@@ -1437,6 +1437,7 @@ void MarkHostWritten(void* host) {
       s->device = std::nullopt;
       s->conv_transposed = false;
       s->device_reserved = false;  // real bytes now — the upload contract applies
+      s->decoded_f32.clear();      // the bytes a decoded twin was built from moved
     }
   }
   // Weight tables may be rewritten in place during load — drop embed cache.
@@ -1463,6 +1464,7 @@ void MarkScratchAcquired(void* host) {
       s->device = std::nullopt;
       s->conv_transposed = false;
       s->device_reserved = true;
+      s->decoded_f32.clear();  // a new tenant: the previous twin is garbage
     }
   }
   // Same drop MarkHostWritten performed for every caller — a pool block must
@@ -2460,6 +2462,41 @@ void FreeGdnStateShadow() {
 bool GdnStateShadowStaged() {
   GdnStateShadowSet& g = GdnShadows();
   return !g.ssm.empty() || !g.conv.empty();
+}
+
+std::optional<ttnn::Tensor> CachedDecodedF32(void* host, uintptr_t view,
+                                            uint32_t rows, uint32_t cols,
+                                            DType enc) {
+  std::lock_guard<std::mutex> g(SlotMutex());
+  BufferSlot* s = FindSlot(host);
+  if (s == nullptr) return std::nullopt;
+  for (const BufferSlot::DecodedF32View& v : s->decoded_f32)
+    if (v.view == view && v.rows == rows && v.cols == cols && v.enc == enc)
+      return v.device;
+  return std::nullopt;
+}
+
+void StoreDecodedF32(void* host, uintptr_t view, uint32_t rows, uint32_t cols,
+                     DType enc, ttnn::Tensor device) {
+  std::lock_guard<std::mutex> g(SlotMutex());
+  BufferSlot* s = FindSlot(host);
+  if (s == nullptr) return;
+  for (BufferSlot::DecodedF32View& v : s->decoded_f32) {
+    if (v.view == view && v.rows == rows && v.cols == cols && v.enc == enc) {
+      v.device = std::move(device);
+      return;
+    }
+  }
+  s->decoded_f32.push_back(BufferSlot::DecodedF32View{
+      view, rows, cols, enc, std::move(device)});
+}
+
+int64_t HcDecodedF32ViewsForTest() {
+  std::lock_guard<std::mutex> g(SlotMutex());
+  int64_t n = 0;
+  for (const auto& kv : Slots())
+    n += static_cast<int64_t>(kv.second.decoded_f32.size());
+  return n;
 }
 
 }  // namespace vt::tenstorrent
