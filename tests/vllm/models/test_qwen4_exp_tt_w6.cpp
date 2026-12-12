@@ -25,17 +25,24 @@
 //     platform's own `GetMemoryView` probe. The forward's per-layer-boundary
 //     samples (`VT_Q4EXP_LAYER_DRAM`) give the full-model peak, which is what
 //     W5b's one-layer number could not be.
+//   * THE SERVING-SPEED CASE. Prefill at T = 36 and one decode step at
+//     `past_len` 36 on the same caches, 3 timed reps after a warm-up, median,
+//     with the device DRAM high-water. It publishes the four recurrent states
+//     and the by-name cache index because the production hook refuses a
+//     `past_len > 0` step without them. First numbers, not a ceiling.
 //
 // The one-layer W5b case is `test_qwen4_exp_tt_w5_layer.cpp`; this one is the
 // whole model and is not a scaled copy of it.
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -409,6 +416,379 @@ std::string Gib(int64_t bytes) {
   return b;
 }
 
+// ─── THE SERVING-SPEED HARNESS ────────────────────────────────────────────────
+//
+// DELIBERATELY A SECOND SETUP rather than a flag on `RunForward` above. The
+// gate's configuration must stay byte-identical to the one its numbers were
+// measured on, and the decode step needs two things the gate harness does not
+// carry: the four PUBLISHED recurrent states, and the by-name cache index that
+// the production hook refuses a `past_len > 0` step without
+// (qwen4_exp_registry.cpp: `past_len == 0 || input.multi_kv != nullptr`). The
+// prompt, the artifact and the forward entry point are the same.
+//
+// Every number is MEASURED: one warm-up step pair (JIT and pool warm-up,
+// discarded) then `reps` timed pairs, each timed from before `Forward` to after
+// the logits copy and `Synchronize`, which is where a serving step ends.
+struct ArmTiming {
+  std::vector<double> prefill_s;
+  std::vector<double> decode_s;
+  double prefill_med = 0.0;
+  double decode_med = 0.0;
+  double decode_tok_s = 0.0;
+  int32_t prefill_token = -1;
+  int32_t decode_token = -1;
+  int64_t dram_total = 0;
+  int64_t dram_free_before = 0;
+  int64_t dram_free_after_load = 0;
+  int64_t dram_peak_used = 0;
+  int64_t rss_peak = 0;
+  int64_t dram_free_after_run = 0;
+};
+
+double Median(std::vector<double> v) {
+  if (v.empty()) return 0.0;
+  std::sort(v.begin(), v.end());
+  return v[v.size() / 2];
+}
+
+int64_t PeakRssBytes() {
+#ifdef __linux__
+  std::ifstream f("/proc/self/status");
+  std::string line;
+  while (std::getline(f, line)) {
+    if (line.rfind("VmHWM:", 0) == 0) {
+      return std::stoll(line.substr(6)) * 1024;
+    }
+  }
+#endif
+  return 0;
+}
+
+ArmTiming RunBench(const vllm::GgufFile& g, const vllm::HfConfig& config,
+                   vt::DeviceType dev, int reps) {
+  using Clock = std::chrono::steady_clock;
+  const auto seconds = [](Clock::time_point a, Clock::time_point b) {
+    return std::chrono::duration<double>(b - a).count();
+  };
+
+  const bool tt = dev == kTT;
+  ArmTiming out;
+  ::setenv("VT_QWEN35_GROUPED_MOE", "0", 1);
+  if (tt) {
+    out.dram_total = vt::tenstorrent::DeviceDramTotalBytes();
+    out.dram_free_before = vt::tenstorrent::DeviceDramFreeBytes();
+  }
+
+  vllm::ModelSource source = vllm::ModelSource::FromGguf(g, dev);
+  std::unique_ptr<vllm::LoadedModel> model;
+  {
+    ScopedEnv kq("VT_GGUF_KEEP_QUANT", "1");
+    model = vllm::ModelRegistry::Load(config, source);
+  }
+  REQUIRE(model != nullptr);
+  if (tt) out.dram_free_after_load = vt::tenstorrent::DeviceDramFreeBytes();
+
+  Queue q = dev == DeviceType::kCPU ? CpuQ() : vt::GetBackend(dev).CreateQueue();
+  vllm::dense_attn::Dev d{vt::GetBackend(q.device.type), q};
+  const vllm::Qwen4ExpParams p = vllm::ParseQwen4ExpParams(config);
+
+  // The same 36-token prompt the gate suite uses (see `RunForward`).
+  const std::vector<int32_t> ids = {
+      623,  220, 16,  24,  21,  24,   279,  1118, 12313, 25286, 383, 279,
+      16820, 13, 8439, 1179, 1599, 23864, 599, 7854, 11,  321, 1754, 799,
+      15142, 586, 2414, 491, 883, 1004, 22746, 9281, 303, 3433, 13,  198};
+  const int64_t T = static_cast<int64_t>(ids.size());
+  std::vector<int32_t> pos(static_cast<size_t>(T));
+  for (int64_t t = 0; t < T; ++t) pos[static_cast<size_t>(t)] = static_cast<int32_t>(t);
+
+  int64_t n_gdn = 0, n_qsa = 0;
+  for (const std::string& kind : config.layer_types) {
+    if (kind == "linear_attention") {
+      ++n_gdn;
+    } else {
+      ++n_qsa;
+    }
+  }
+
+  constexpr int64_t kBlock = 16;  // a multiple of the compress ratio (4)
+  const int64_t n_blocks = (T + 1 + kBlock - 1) / kBlock;  // prefill T, then one
+  const int64_t Hkv = config.num_key_value_heads;
+  const int64_t Dh = config.head_dim;
+  const int64_t key_dim = config.linear_num_key_heads * config.linear_key_head_dim;
+  const int64_t value_dim =
+      config.linear_num_value_heads * config.linear_value_head_dim;
+  const int64_t conv_dim = 2 * key_dim + value_dim;
+  const int64_t conv_len = config.linear_conv_kernel_dim - 1;
+  const int64_t ssm_row =
+      config.linear_num_value_heads * config.linear_value_head_dim *
+      config.linear_value_head_dim;
+
+  // ─── the recurrent states, all four, on every GDN layer ─────────────────────
+  // [gdn_conv, temporal, ple_conv, ngram] is the published order. Only the PLE
+  // layer's entry is READ by the hook, and the extra two on the other layers
+  // are a few MiB, so every entry is published the same way.
+  const int64_t ple_state_len = p.ple.short_conv_state_len();
+  const int64_t ple_stream = p.stream_width();
+  const int64_t ngram_ctx = p.ple.ngram_size - 1;
+  const int64_t ngram_seed = p.eos_token_id >= 0 ? p.eos_token_id : 0;
+  std::vector<std::vector<float>> ssm(static_cast<size_t>(n_gdn));
+  std::vector<std::vector<float>> conv(static_cast<size_t>(n_gdn));
+  std::vector<std::vector<uint16_t>> ple_conv_host(static_cast<size_t>(n_gdn));
+  std::vector<std::vector<int64_t>> ngram_host(static_cast<size_t>(n_gdn));
+  std::vector<vllm::dense_attn::DBuf> ssm_b, conv_b, ple_conv_b, ngram_b;
+  std::vector<vllm::GdnStateCache> gdn(static_cast<size_t>(n_gdn));
+  ssm_b.reserve(static_cast<size_t>(n_gdn));
+  conv_b.reserve(static_cast<size_t>(n_gdn));
+  ple_conv_b.reserve(static_cast<size_t>(n_gdn));
+  ngram_b.reserve(static_cast<size_t>(n_gdn));
+  for (int64_t i = 0; i < n_gdn; ++i) {
+    ssm[static_cast<size_t>(i)].assign(static_cast<size_t>(ssm_row), 0.0F);
+    conv[static_cast<size_t>(i)].assign(static_cast<size_t>(conv_dim * conv_len),
+                                       0.0F);
+    ple_conv_host[static_cast<size_t>(i)].assign(
+        static_cast<size_t>(ple_stream * ple_state_len), 0);
+    ngram_host[static_cast<size_t>(i)].assign(static_cast<size_t>(ngram_ctx),
+                                              ngram_seed);
+    ssm_b.emplace_back(
+        d, DType::kF32,
+        std::vector<int64_t>{1, config.linear_num_value_heads,
+                             config.linear_value_head_dim,
+                             config.linear_value_head_dim},
+        ssm[static_cast<size_t>(i)].data());
+    conv_b.emplace_back(d, DType::kF32,
+                        std::vector<int64_t>{1, conv_dim, conv_len},
+                        conv[static_cast<size_t>(i)].data());
+    ple_conv_b.emplace_back(d, vllm::kQwen4ExpStreamDType,
+                            std::vector<int64_t>{1, ple_stream, ple_state_len},
+                            ple_conv_host[static_cast<size_t>(i)].data());
+    ngram_b.emplace_back(d, DType::kI64,
+                         std::vector<int64_t>{1, ngram_ctx},
+                         ngram_host[static_cast<size_t>(i)].data());
+    vllm::GdnStateCache& c = gdn[static_cast<size_t>(i)];
+    c.conv_state = conv_b.back().t();
+    c.ssm_state = ssm_b.back().t();
+    c.states = {conv_b.back().t(), ssm_b.back().t(),
+                ple_conv_b.back().t(), ngram_b.back().t()};
+  }
+
+  // ─── the paged caches: n_qsa fused K/V (host) + n_qsa indexer side (device) ─
+  const int64_t kv_page_elems = 2 * kBlock * Hkv * Dh;  // K region + V region
+  const int64_t idx_dim = p.qsa.head_dim;
+  std::vector<std::vector<uint16_t>> kv_host(static_cast<size_t>(n_qsa));
+  std::vector<std::vector<uint16_t>> idx_host(static_cast<size_t>(n_qsa));
+  std::vector<vllm::dense_attn::DBuf> idx_b;
+  std::vector<vllm::PagedKvCache> attn_kv(static_cast<size_t>(2 * n_qsa));
+  idx_b.reserve(static_cast<size_t>(n_qsa));
+  for (int64_t i = 0; i < n_qsa; ++i) {
+    kv_host[static_cast<size_t>(i)].assign(
+        static_cast<size_t>(n_blocks) * static_cast<size_t>(kv_page_elems), 0);
+    idx_host[static_cast<size_t>(i)].assign(
+        static_cast<size_t>(n_blocks * kBlock) * static_cast<size_t>(idx_dim), 0);
+    idx_b.emplace_back(d, DType::kBF16,
+                       std::vector<int64_t>{n_blocks, kBlock, idx_dim},
+                       idx_host[static_cast<size_t>(i)].data());
+    vllm::PagedKvCache& c = attn_kv[static_cast<size_t>(i)];
+    c.data = kv_host[static_cast<size_t>(i)].data();
+    c.dtype = DType::kBF16;
+    c.num_blocks = n_blocks;
+    c.block_size = kBlock;
+    c.num_kv_heads = Hkv;
+    c.head_size = Dh;
+    c.page_size_bytes = kv_page_elems * 2;  // bf16 K region + V region
+    vllm::PagedKvCache& x =
+        attn_kv[static_cast<size_t>(n_qsa + i)];
+    x.data = idx_b.back().t().data;
+    x.dtype = DType::kBF16;
+    x.num_blocks = n_blocks;
+    x.block_size = kBlock;
+    x.num_kv_heads = 1;  // upstream requires indexer_kv_heads == 1
+    x.head_size = idx_dim;
+    x.page_size_bytes = kBlock * idx_dim * 2;
+  }
+
+  // ─── the by-name index the production hook resolves a past_len > 0 step by ──
+  std::vector<std::string> names;
+  std::vector<int32_t> group_ids, layer_indices, payload_slots;
+  std::vector<uint8_t> payload_kinds;
+  int64_t qi = 0, gi = 0;
+  for (size_t l = 0; l < config.layer_types.size(); ++l) {
+    const std::string prefix = "model.layers." + std::to_string(l) + ".";
+    if (config.layer_types[l] == "linear_attention") {
+      names.push_back(prefix + "linear_attn");
+      group_ids.push_back(1);
+      layer_indices.push_back(static_cast<int32_t>(l));
+      payload_kinds.push_back(static_cast<uint8_t>(vllm::KvCachePayload::kRecurrent));
+      payload_slots.push_back(static_cast<int32_t>(gi++));
+    } else {
+      names.push_back(prefix + "self_attn.attn");
+      group_ids.push_back(0);
+      layer_indices.push_back(static_cast<int32_t>(l));
+      payload_kinds.push_back(static_cast<uint8_t>(vllm::KvCachePayload::kPaged));
+      payload_slots.push_back(static_cast<int32_t>(qi));
+      names.push_back(prefix + "self_attn.indexer.k_cache");
+      group_ids.push_back(2);
+      layer_indices.push_back(static_cast<int32_t>(l));
+      payload_kinds.push_back(static_cast<uint8_t>(vllm::KvCachePayload::kPaged));
+      payload_slots.push_back(static_cast<int32_t>(n_qsa + qi));
+      ++qi;
+    }
+  }
+  std::vector<int32_t> bt_attn(static_cast<size_t>(n_blocks));
+  std::vector<int32_t> bt_rec{0};
+  std::vector<int32_t> bt_idx(static_cast<size_t>(n_blocks));
+  for (int64_t i = 0; i < n_blocks; ++i) {
+    bt_attn[static_cast<size_t>(i)] = static_cast<int32_t>(i);
+    bt_idx[static_cast<size_t>(i)] = static_cast<int32_t>(i);
+  }
+  std::vector<std::vector<int32_t>> group_tables{bt_attn, bt_rec, bt_idx};
+  std::vector<int32_t> group_cols{static_cast<int32_t>(n_blocks), 1,
+                                  static_cast<int32_t>(n_blocks)};
+  vllm::MultiKvCacheIndex mk;
+  mk.layer_names = &names;
+  mk.group_ids = &group_ids;
+  mk.layer_indices = &layer_indices;
+  mk.payload_kinds = &payload_kinds;
+  mk.payload_slots = &payload_slots;
+  mk.group_block_tables = &group_tables;
+  mk.group_block_table_cols = &group_cols;
+
+  // ─── the prefill step (T tokens, past_len 0) ────────────────────────────────
+  vllm::v1::CommonAttentionMetadata am;
+  am.num_reqs = 1;
+  am.num_actual_tokens = static_cast<int>(T);
+  am.max_query_len = static_cast<int>(T);
+  am.max_seq_len = static_cast<int>(T);
+  am.block_table_num_cols = static_cast<int>(n_blocks);
+  am.block_table_tensor = bt_attn;
+  am.seq_lens.assign(1, static_cast<int32_t>(T));
+  am.query_start_loc = {0, static_cast<int32_t>(T)};
+  am.slot_mapping.resize(static_cast<size_t>(T));
+  for (int64_t t = 0; t < T; ++t)
+    am.slot_mapping[static_cast<size_t>(t)] = static_cast<int32_t>(t);
+
+  vllm::v1::GDNAttentionMetadata gm;
+  gm.num_prefills = 1;
+  gm.num_prefill_tokens = static_cast<int>(T);
+  gm.num_actual_tokens = static_cast<int>(T);
+  gm.has_initial_state = std::vector<uint8_t>{0};
+  gm.non_spec_state_indices_tensor = std::vector<int32_t>{0};
+  gm.non_spec_query_start_loc = std::vector<int32_t>{0, static_cast<int32_t>(T)};
+  gm.prefill_query_start_loc = std::vector<int32_t>{0, static_cast<int32_t>(T)};
+  gm.prefill_state_indices = std::vector<int32_t>{0};
+  gm.prefill_has_initial_state = std::vector<uint8_t>{0};
+  {
+    const auto conv =
+        vllm::v1::ComputeCausalConv1dMetadata(*gm.non_spec_query_start_loc);
+    gm.batch_ptr = conv.batch_ptr;
+    gm.token_chunk_offset_ptr = conv.token_chunk_offset_ptr;
+  }
+  std::vector<int32_t> logits_indices{static_cast<int32_t>(T - 1)};
+  vllm::ModelForwardInput in{ids, pos, am, gm, attn_kv, gdn, config, q,
+                             logits_indices};
+  in.num_reqs = 1;
+  in.gdn_state_slots = 1;
+  in.multi_kv = &mk;
+
+  // ─── the decode step (one token at position T, past_len T) ─────────────────
+  vllm::v1::CommonAttentionMetadata dam;
+  dam.num_reqs = 1;
+  dam.num_actual_tokens = 1;
+  dam.max_query_len = 1;
+  dam.max_seq_len = static_cast<int>(T + 1);
+  dam.block_table_num_cols = static_cast<int>(n_blocks);
+  dam.block_table_tensor = bt_attn;
+  dam.seq_lens.assign(1, static_cast<int32_t>(T + 1));
+  dam.query_start_loc = {0, 1};
+  dam.slot_mapping.assign(1, static_cast<int32_t>(T));
+
+  vllm::v1::GDNAttentionMetadata dgm;
+  dgm.num_decodes = 1;
+  dgm.num_decode_tokens = 1;
+  dgm.num_actual_tokens = 1;
+  dgm.non_spec_state_indices_tensor = std::vector<int32_t>{0};
+  dgm.non_spec_query_start_loc = std::vector<int32_t>{0, 1};
+  std::vector<int32_t> dpos{static_cast<int32_t>(T)};
+  std::vector<int32_t> dtok{0};
+  std::vector<int32_t> dlogits{0};
+  vllm::ModelForwardInput din{dtok, dpos, dam, dgm, attn_kv, gdn, config, q,
+                              dlogits};
+  din.num_reqs = 1;
+  din.gdn_state_slots = 1;
+  din.multi_kv = &mk;
+  din.pure_decode = true;
+  din.uniform_query_len = 1;
+
+  // ─── the measured loop ─────────────────────────────────────────────────────
+  std::vector<float> prefill_logits;
+  std::vector<float> decode_logits;
+  int64_t min_free = out.dram_total > 0 ? out.dram_total : 0;
+  for (int rep = 0; rep <= reps; ++rep) {
+    // FRESH STATE per rep: the recurrent slots are rewritten in place by every
+    // step, and the paged caches accumulate, so a rep that reused them would
+    // measure a different step each time.
+    for (int64_t i = 0; i < n_gdn; ++i) {
+      ssm_b[static_cast<size_t>(i)].Zero(d);
+      conv_b[static_cast<size_t>(i)].Zero(d);
+      ple_conv_b[static_cast<size_t>(i)].Zero(d);
+      d.b.Copy(q, ngram_b[static_cast<size_t>(i)].ptr(),
+               ngram_host[static_cast<size_t>(i)].data(),
+               ngram_host[static_cast<size_t>(i)].size() * sizeof(int64_t));
+    }
+    for (int64_t i = 0; i < n_qsa; ++i) {
+      std::fill(kv_host[static_cast<size_t>(i)].begin(),
+                kv_host[static_cast<size_t>(i)].end(), 0);
+      idx_b[static_cast<size_t>(i)].Zero(d);
+    }
+
+    vllm::ForwardLogits fl;
+    {
+      vllm::detail::Qwen4ExpLayerDramResetForTest();
+      ScopedEnv dram("VT_Q4EXP_LAYER_DRAM", "1");
+      const auto t0 = Clock::now();
+      fl = vllm::ModelRegistry::Forward(*model, in);
+      prefill_logits.assign(static_cast<size_t>(fl.rows * fl.vocab), 0.0F);
+      d.b.Copy(q, prefill_logits.data(), fl.device_tensor.data,
+               prefill_logits.size() * sizeof(float));
+      d.b.Synchronize(q);
+      const auto t1 = Clock::now();
+      if (rep > 0) out.prefill_s.push_back(seconds(t0, t1));
+    }
+    REQUIRE(fl.rows == 1);
+    const std::vector<int64_t>& lf = vllm::detail::Qwen4ExpLayerDramFreeForTest();
+    for (int64_t f : lf) min_free = std::min(min_free, f);
+
+    // The token a serving loop would feed back: the prefill's greedy choice.
+    dtok[0] = GreedyOf(prefill_logits).id;
+
+    {
+      vllm::detail::Qwen4ExpLayerDramResetForTest();
+      ScopedEnv dram("VT_Q4EXP_LAYER_DRAM", "1");
+      const auto t2 = Clock::now();
+      fl = vllm::ModelRegistry::Forward(*model, din);
+      decode_logits.assign(static_cast<size_t>(fl.rows * fl.vocab), 0.0F);
+      d.b.Copy(q, decode_logits.data(), fl.device_tensor.data,
+               decode_logits.size() * sizeof(float));
+      d.b.Synchronize(q);
+      const auto t3 = Clock::now();
+      if (rep > 0) out.decode_s.push_back(seconds(t2, t3));
+    }
+    REQUIRE(fl.rows == 1);
+    const std::vector<int64_t>& lf2 = vllm::detail::Qwen4ExpLayerDramFreeForTest();
+    for (int64_t f : lf2) min_free = std::min(min_free, f);
+  }
+  if (out.dram_total > 0) out.dram_peak_used = out.dram_total - min_free;
+  // Evidence that the measured steps ran the whole model rather than an early
+  // return: the two greedy choices, printed by the case.
+  out.prefill_token = GreedyOf(prefill_logits).id;
+  out.decode_token = GreedyOf(decode_logits).id;
+  out.prefill_med = Median(out.prefill_s);
+  out.decode_med = Median(out.decode_s);
+  out.decode_tok_s = out.decode_med > 0.0 ? 1.0 / out.decode_med : 0.0;
+  out.rss_peak = PeakRssBytes();
+  if (tt) out.dram_free_after_run = vt::tenstorrent::DeviceDramFreeBytes();
+  return out;
+}
+
 }  // namespace
 
 TEST_CASE("qwen4_exp TT W6: the UD-IQ1_S artifact loads through the registry on TT") {
@@ -676,4 +1056,67 @@ TEST_CASE("qwen4_exp TT W6: the full-model device memory peak at every layer bou
             << ", used " << Gib(tt.dram_total - tt.layer_free[i]));
   }
   CHECK(min_free > 0);
+}
+
+// ─── THE FIRST SERVING-SPEED NUMBERS ─────────────────────────────────────────
+//
+// Prefill at T = 36, then ONE decode step at past_len 36 fed the prefill's own
+// greedy token, on the same loaded model and the same caches: the honest
+// question "what does a step cost", not a throughput claim. Three timed reps
+// after one warm-up pair, median reported, with the device DRAM high-water
+// sampled at every layer boundary.
+//
+// THESE ARE FIRST NUMBERS, NOT A CEILING. The arm is the functional W6 forward
+// (per-expert MoE, because grouped IQ1_S decode is missing; host-side QSA gather
+// and softmax fold; device copy of the logits every step), so the gap to a tuned
+// path is open, and the per-row record names what the numbers may not.
+//
+// The CPU arm runs in the same process and is the comparison: the TT/CPU ratio
+// is the number that needs no oracle. It is NOT a llama.cpp comparison.
+TEST_CASE("qwen4_exp TT W6: serving speed, prefill and decode, TT vs CPU") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("Tenstorrent backend not present: skipping the speed arm");
+    return;
+  }
+  if (!ArtifactPresent()) {
+    MESSAGE("artifact absent at " << GgufPath() << ": skipping the speed arm");
+    return;
+  }
+
+  const vllm::GgufFile g = vllm::GgufFile::Open(GgufPath());
+  const vllm::HfConfig config = vllm::Qwen4ExpHfConfigFromGguf(g);
+  constexpr int kReps = 3;
+
+  const ArmTiming tt = RunBench(g, config, kTT, kReps);
+  const ArmTiming cpu = RunBench(g, config, DeviceType::kCPU, kReps);
+
+  const auto report = [](const char* arm, const ArmTiming& a) {
+    std::string pre, dec;
+    for (double s : a.prefill_s) pre += std::to_string(s) + " ";
+    for (double s : a.decode_s) dec += std::to_string(s) + " ";
+    MESSAGE("W6 speed " << arm << ": prefill T=36 med " << a.prefill_med
+            << " s [" << pre << "] | decode 1 tok med " << a.decode_med
+            << " s [" << dec << "] | decode " << a.decode_tok_s << " tok/s");
+    MESSAGE("W6 speed " << arm << ": tokens prefill->decode "
+            << a.prefill_token << " -> " << a.decode_token);
+    MESSAGE("W6 speed " << arm << ": DRAM total " << Gib(a.dram_total)
+            << ", free before " << Gib(a.dram_free_before) << ", after load "
+            << Gib(a.dram_free_after_load) << ", peak used "
+            << Gib(a.dram_peak_used) << ", free after the run "
+            << Gib(a.dram_free_after_run) << " | process peak RSS "
+            << Gib(a.rss_peak));
+  };
+  report("TT ", tt);
+  report("CPU", cpu);
+
+  MESSAGE("W6 speed ratio TT/CPU: prefill "
+          << (cpu.prefill_med > 0 ? tt.prefill_med / cpu.prefill_med : 0.0)
+          << "x, decode "
+          << (cpu.decode_med > 0 ? tt.decode_med / cpu.decode_med : 0.0) << "x");
+
+  CHECK(tt.prefill_med > 0.0);
+  CHECK(tt.decode_med > 0.0);
+  CHECK(cpu.prefill_med > 0.0);
+  CHECK(cpu.decode_med > 0.0);
+  CHECK(tt.dram_peak_used > 0);
 }
