@@ -243,6 +243,18 @@ Qwen4ExpTextModelOutput Qwen4ExpTextModelForward(
 
 namespace detail {
 
+// VT_Q4EXP_PHASE_TIMING: the step phase clock's test hooks. `Begin` installs
+// the phase sink for one step and `End` prints the table, so a case can bracket
+// a forward and assert on the buckets instead of parsing stderr. `Reset` drops
+// the accumulated table and the sink; the knob is re-read at every Begin.
+void Qwen4ExpPhaseStepBegin(const char* kind, int64_t tokens, int64_t past_len);
+void Qwen4ExpPhaseStepEnd();
+void Qwen4ExpPhaseResetForTest();
+bool Qwen4ExpPhaseEnabledForTest();
+int64_t Qwen4ExpPhaseLinesForTest();
+int64_t Qwen4ExpPhaseStepsForTest();
+double Qwen4ExpPhaseBucketForTest(const char* name);
+
 // Re-read `VT_Q4EXP_LAYER_FP` and put the fingerprint's step and tap counters
 // back to zero. TEST HOOK, and the only caller is the case that gates the
 // instrument.

@@ -58,6 +58,7 @@
 #include "vllm/model_executor/models/qwen3_5_internal.h"  // ResolveMambaSsmCacheDType
 #include "vllm/model_executor/models/dense_attn_block.h"   // ResidentWeight
 #include "vllm/model_executor/models/qwen4_exp.h"
+#include "vllm/model_executor/models/phase_clock.h"  // VT_Q4EXP_PHASE_TIMING
 #include "vllm/model_executor/models/qwen4_exp_forward.h"  // W5f: the layer loop
 #include "vllm/model_executor/models/qwen4_exp_weights.h"
 #include "vllm/model_executor/models/qwen4_exp_tt.h"  // the Tenstorrent refusal
@@ -980,6 +981,8 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
     caches.ple[i].state_row = row;
   }
 
+  detail::Qwen4ExpPhaseStepBegin(past_len == 0 ? "prefill" : "decode", T,
+                                 past_len);
   const Qwen4ExpTextModelOutput hidden = Qwen4ExpTextModelForward(
       d, w, input.config, *step_token_ids, input.positions, input.attn_meta,
       input.gdn_meta, caches, past_len);
@@ -1039,16 +1042,19 @@ ForwardLogits ForwardQwen4ExpForConditionalGeneration(
   }
   dense_attn::DBuf gathered(d, hidden.tensor.dtype, {R, p.hidden_size});
   {
+    phase_clock::Scope ph("head_gather");
     dense_attn::DBuf d_rows(d, vt::DType::kI32, {R}, rows.data());
     vt::Tensor g = gathered.t();
     vt::IndexSelect(input.queue, g, hidden.tensor, d_rows.t());
   }
   dense_attn::DBuf logits(d, vt::DType::kF32, {R, p.vocab_size});
   {
+    phase_clock::Scope ph("head_matmul");
     vt::Tensor o = logits.t();
     vt::MatmulBT(input.queue, o, gathered.t(),
                  dense_attn::ResidentWeight(d, head, {p.vocab_size, p.hidden_size}));
   }
+  detail::Qwen4ExpPhaseStepEnd();
 
   ForwardLogits r;
   r.rows = R;
