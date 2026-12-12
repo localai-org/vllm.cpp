@@ -2054,8 +2054,20 @@ void kernel_main() {
     }
     cb_push_back(CB_Q8, mr);
 
-    cb_reserve_back(CB_W, 1);
+    // DOUBLE-BUFFERED WEIGHT PREFETCH (BACKEND-TENSTORRENT-KEEPQUANT-PREFETCH):
+    // two CB_W pages, and the read of row n+1 is issued BEFORE the dot of row
+    // n, so its NOC latency overlaps the dot. The barrier still precedes the
+    // issue, so it waits only for the row that is about to be dotted; the dot
+    // order, the bytes read and the accumulator are unchanged (bit-exact by
+    // construction).
+    cb_reserve_back(CB_W, 2);
     const uint32_t wp = get_write_ptr(CB_W);
+    // The CB_W page is the HOST's row page: align16(weight_row_bytes), which
+    // is align16(word_bytes) for row-packed staging (wpb IS the row) and
+    // align16(nb * word_bytes) for the legacy per-block grid. The second
+    // buffer must start on that page, not on the per-block stride.
+    const uint32_t row_bytes = blk_bytes != 0u ? word_bytes : nb * word_bytes;
+    const uint32_t wpage = (row_bytes + 15u) & ~15u;  // CB_W page stride
     cb_reserve_back(CB_O, mr);
     const uint32_t op = get_write_ptr(CB_O);
     // Pad columns [rowc, tcols) of every tile row carry ZEROS: the write loop
@@ -2067,31 +2079,40 @@ void kernel_main() {
     for (uint32_t z = 0; z < mr * tcols; ++z)
       reinterpret_cast<uint32_t*>(op)[z] = 0u;
 
-    // Each assigned weight row streams in once per tile and dots against
-    // every quantized activation row — the m-tile loop bounds the q8 L1
-    // residency, not the math.
-    for (uint32_t n = 0; n < rowc; ++n) {
+    // Issue the read of weight row `n` into its buffer (n & 1). Same reads as
+    // the serial loop, only the issue time changes.
+    const auto issue_row = [&](uint32_t n) {
+      const uint32_t dst = wp + (n & 1u) * wpage;
       const uint32_t grow = row0 + n;
       if (blk_bytes != 0u) {
         // ROW-PACKED (TT-STAGING-FOOTPRINT): the whole weight row is ONE
         // accessor page (a 64-B multiple — the leg33 contract the staging
         // side guarantees); the nb blocks sit at exact blk_bytes strides
         // inside it.
-        noc_async_read(acc_w.get_noc_addr(grow), wp, word_bytes);
+        noc_async_read(acc_w.get_noc_addr(grow), dst, word_bytes);
       } else {
         // LEGACY grid: each block is one page, word_bytes per page.
         for (uint32_t b = 0; b < nb; ++b)
           noc_async_read(acc_w.get_noc_addr(grow * nb + b),
-                         wp + b * word_bytes, word_bytes);
+                         dst + b * word_bytes, word_bytes);
       }
-      noc_async_read_barrier();
+    };
+    issue_row(0);
+
+    // Each assigned weight row streams in once per tile and dots against
+    // every quantized activation row — the m-tile loop bounds the q8 L1
+    // residency, not the math.
+    for (uint32_t n = 0; n < rowc; ++n) {
+      noc_async_read_barrier();  // row n has landed
+      if (n + 1u < rowc) issue_row(n + 1u);  // overlaps the dot below
+      const uint32_t wcur = wp + (n & 1u) * wpage;
       // The dot's x stride: the exact block bytes for row-packed staging,
       // the padded wpb*4 for the legacy grid (identical value there —
       // blk_bytes is 0 and the expression folds to word_bytes).
       const uint32_t xstride = blk_bytes != 0u ? blk_bytes : word_bytes;
       float* out_tile = reinterpret_cast<float*>(op);
       for (uint32_t r = 0; r < mr; ++r) {
-        const uint8_t* xw = reinterpret_cast<const uint8_t*>(wp);
+        const uint8_t* xw = reinterpret_cast<const uint8_t*>(wcur);
         const uint8_t* yq =
             reinterpret_cast<const uint8_t*>(q8_base) + r * qb_pad;
         float v = 0.0f;
@@ -2149,8 +2170,8 @@ void kernel_main() {
     }
     noc_async_write_barrier();
 
-    cb_push_back(CB_W, 1);
-    cb_pop_front(CB_W, 1);
+    cb_push_back(CB_W, 2);
+    cb_pop_front(CB_W, 2);
     cb_push_back(CB_O, mr);
     cb_pop_front(CB_O, mr);
     cb_pop_front(CB_Q8, mr);
@@ -2810,7 +2831,7 @@ void MatmulBTQuantInt8DotKernel(Queue& q, Tensor& out, const Tensor& a,
       row_packed ? wpb * 4u : static_cast<uint32_t>(wpb * 4u * nb);
   const uint64_t l1_bytes = static_cast<uint64_t>(K) * 6 +
                             static_cast<uint64_t>(mtile) * qb_pad +
-                            weight_row_bytes +
+                            2ull * ((weight_row_bytes + 15u) & ~15u) +
                             static_cast<uint64_t>(mtile) * tcols * 4;
   VT_CHECK(l1_bytes <= (768u << 10),
            "tenstorrent kMatmulBTQuant int8-dot: shape needs " +
@@ -2913,9 +2934,11 @@ void MatmulBTQuantInt8DotKernel(Queue& q, Tensor& out, const Tensor& a,
           cfg);
     }
     {
+      // Two pages: the double-buffered weight prefetch (the kernel reserves 2
+      // and alternates on (n & 1), addressed by the aligned page stride).
       const uint32_t page = align16(weight_row_bytes);
       tt::tt_metal::CircularBufferConfig cfg(
-          page, {{tt::CBIndex::c_2, tt::DataFormat::Float32}});
+          2 * page, {{tt::CBIndex::c_2, tt::DataFormat::Float32}});
       cfg.set_page_size(tt::CBIndex::c_2, page);
       tt::tt_metal::CreateCircularBuffer(
           program,

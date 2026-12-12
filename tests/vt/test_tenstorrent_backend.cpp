@@ -16864,3 +16864,96 @@ TEST_CASE("kTENSTORRENT kMatmulBTQuant int8-dot dot microbench (HC K=256 and K=2
     backend.Free(mem_o);
   }
 }
+
+// KEEPQUANT weight-prefetch microbench (BACKEND-TENSTORRENT-KEEPQUANT-PREFETCH):
+// the int8-dot row loop at the measured HC short-dot shape (M=1, K=256) and at
+// K=2048, reporting GMAC/s. The output checksum is printed so the prefetch A/B
+// can assert bit-exactness across binaries: only the load schedule changes, so
+// the checksum must be identical before and after.
+TEST_CASE("kTENSTORRENT kMatmulBTQuant int8-dot weight-prefetch microbench (HC K=256 and K=2048)") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  REQUIRE(vt::OpRegistered(vt::OpId::kMatmulBTQuant, vt::DeviceType::kTENSTORRENT));
+  Backend& backend = vt::GetBackend(vt::DeviceType::kTENSTORRENT);
+  Queue q = backend.CreateQueue();
+
+  const vt::DType enc = vt::DType::kQ6_K;
+  const int64_t kBlockBytes = vt::BlockBytes(enc);
+  const int64_t kBlockElems = vt::BlockElems(enc);
+  const int64_t M = 1;
+  const int kReps = 50;
+
+  std::mt19937 rng(20261212u);
+  auto rand_byte = [&rng]() { return static_cast<uint8_t>(rng() & 0xFF); };
+  auto fnv1a = [](const float* p, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    const uint8_t* b = reinterpret_cast<const uint8_t*>(p);
+    for (size_t i = 0; i < n * sizeof(float); ++i) {
+      h ^= b[i];
+      h *= 1099511628211ull;
+    }
+    return h;
+  };
+
+  // (K, N) pairs: the HC short-dot regime (K=256, N=256 -> tcols=4, where the
+  // measured rate is 0.61 GMAC/s), the same K at a wide N, and the K=2048
+  // regime (GDN/QSA at 1.4 GMAC/s).
+  for (const std::pair<int64_t, int64_t> kn :
+       {std::pair<int64_t, int64_t>{2048, 4096},
+        std::pair<int64_t, int64_t>{2048, 2048},
+        std::pair<int64_t, int64_t>{256, 4096},
+        std::pair<int64_t, int64_t>{256, 256}}) {
+    const int64_t K = kn.first, N = kn.second;
+    const int64_t nb = K / kBlockElems;
+    std::vector<uint8_t> packed(static_cast<size_t>(N * nb) * kBlockBytes);
+    for (int64_t blk = 0; blk < N * nb; ++blk) {
+      uint8_t* b = packed.data() + static_cast<size_t>(blk) * kBlockBytes;
+      for (int i = 0; i < 128; ++i) b[i] = rand_byte();       // ql
+      for (int i = 0; i < 64; ++i) b[128 + i] = rand_byte();  // qh
+      for (int i = 0; i < 16; ++i) b[192 + i] = rand_byte();  // scales
+      const uint16_t d = vt::F32ToF16(0.05f);
+      std::memcpy(b + 208, &d, sizeof(d));
+    }
+    std::vector<uint16_t> a_bf(static_cast<size_t>(M * K));
+    for (auto& v : a_bf)
+      v = vt::F32ToF16((static_cast<float>(rng() % 401) - 200.0f) / 100.0f);
+
+    void* mem_a = backend.Alloc(a_bf.size() * sizeof(uint16_t));
+    void* mem_b = backend.Alloc(packed.size());
+    void* mem_o = backend.Alloc(std::max<size_t>(M * N, 16) * sizeof(float));
+    backend.Copy(q, mem_a, a_bf.data(), a_bf.size() * sizeof(uint16_t));
+    backend.Copy(q, mem_b, packed.data(), packed.size());
+    Tensor a_t = Tensor::Contiguous(mem_a, vt::DType::kBF16,
+                                    Device{vt::DeviceType::kTENSTORRENT, 0}, {M, K});
+    Tensor b_t = Tensor::Contiguous(mem_b, enc,
+                                    Device{vt::DeviceType::kTENSTORRENT, 0}, {N, K});
+    Tensor o_t = Tensor::Contiguous(mem_o, vt::DType::kF32,
+                                    Device{vt::DeviceType::kTENSTORRENT, 0}, {M, N});
+    // Warm: the first call builds the workload (and the program cache entry).
+    vt::MatmulBT(q, o_t, a_t, b_t);
+    backend.Synchronize(q);
+
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point t0 = Clock::now();
+    for (int rep = 0; rep < kReps; ++rep) vt::MatmulBT(q, o_t, a_t, b_t);
+    backend.Synchronize(q);
+    const Clock::time_point t1 = Clock::now();
+    const double ms_per_call =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() /
+        static_cast<double>(kReps);
+
+    std::vector<float> out(std::max<size_t>(M * N, 16), 0.0f);
+    backend.Copy(q, out.data(), mem_o, out.size() * sizeof(float));
+    const double macs = static_cast<double>(M) * static_cast<double>(N) *
+                        static_cast<double>(K);
+    MESSAGE("KQ-PREFETCH bench enc=", static_cast<int>(enc), " M=", M,
+            " K=", K, " N=", N, " ms/call=", ms_per_call,
+            " GMAC/s=", macs / ms_per_call / 1e6,
+            " checksum=", fnv1a(out.data(), out.size()));
+    backend.Free(mem_a);
+    backend.Free(mem_b);
+    backend.Free(mem_o);
+  }
+}
