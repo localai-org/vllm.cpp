@@ -741,9 +741,18 @@ ArmTiming RunBench(const vllm::GgufFile& g, const vllm::HfConfig& config,
     }
 
     vllm::ForwardLogits fl;
+    // The per-boundary DRAM probe reads the TT device memory view on every
+    // boundary (measured at ~15 ms per call, even on a CPU queue), which would
+    // land entirely in the phase clock's `gap` bucket. A phase run skips it so
+    // the table attributes the forward; the DRAM peak is then not a number
+    // that run claims.
+    // The warm-up rep keeps the probe so the DRAM-peak gate still has its
+    // number; the TIMED reps run clean and are what the phase table reports.
+    const bool phase_clock_on = std::getenv("VT_Q4EXP_PHASE_TIMING") != nullptr;
+    std::optional<ScopedEnv> dram;
+    if (!phase_clock_on || rep == 0) dram.emplace("VT_Q4EXP_LAYER_DRAM", "1");
     {
       vllm::detail::Qwen4ExpLayerDramResetForTest();
-      ScopedEnv dram("VT_Q4EXP_LAYER_DRAM", "1");
       const auto t0 = Clock::now();
       fl = vllm::ModelRegistry::Forward(*model, in);
       prefill_logits.assign(static_cast<size_t>(fl.rows * fl.vocab), 0.0F);
@@ -762,7 +771,6 @@ ArmTiming RunBench(const vllm::GgufFile& g, const vllm::HfConfig& config,
 
     {
       vllm::detail::Qwen4ExpLayerDramResetForTest();
-      ScopedEnv dram("VT_Q4EXP_LAYER_DRAM", "1");
       const auto t2 = Clock::now();
       fl = vllm::ModelRegistry::Forward(*model, din);
       decode_logits.assign(static_cast<size_t>(fl.rows * fl.vocab), 0.0F);

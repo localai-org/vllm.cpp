@@ -1058,6 +1058,86 @@ preceding loads and forwards did not return to the device what they took. The
 isolated run is the measurement; the in-suite run is a second reading of the
 same order-dependence.
 
+### The step phase clock (2026-12-12, item 1 of the Qwen4-perf queue)
+
+`VT_Q4EXP_PHASE_TIMING` is the per-phase clock this Outcome's speed section
+asked for. It follows `VT_FLINT_PHASE_TIMING`: scoped timers around production
+call sites, one `[Q4EXP-PHASE]` line per step, nothing touched but the clock
+(`src/vllm/model_executor/models/phase_clock.h` is the shared scope,
+`qwen4_exp_forward.cpp` owns the table, `qwen4_exp_registry.cpp` brackets the
+lm_head, and `qwen3_5.cpp` brackets the shared expert inside the MoE seam). The
+buckets are embed, widen, rope, GDN step upload, PLE, the attention and MLP
+hyper-connection mixes, the QSA and GDN blocks, both write-backs, the MoE block
+(with the shared expert as a SUBSET), the layer loop's unscoped gap, the
+terminal mixer, the head's gather and matmul, the step wall and the
+unattributed remainder.
+
+**`=sync` is the mode that attributes a TT step.** A Tenstorrent queue is
+asynchronous, so a host scope around an enqueue measures dispatch. In `sync`
+mode every phase boundary drains the queue through the tree's existing
+`StepPhaseSyncProbe` (which needs `VT_TT_STEP_PHASES` set), so each bucket is
+DEVICE time. It serialises host and device: this is a sampling leg, not a wall
+measurement. The wall it reports (TT prefill 68.04 s, decode 2.562 s) is within
+0.5% of the recorded 67.75 s prefill, and the decode is BELOW the recorded
+3.045 s because the recorded step armed the per-boundary `VT_Q4EXP_LAYER_DRAM`
+probe: the probe costs ~14 ms per boundary (42 per step, ~0.6 s), which the
+first sync run showed as a 599 ms `gap` that collapsed to 0.1 ms when the probe
+was not armed on the timed reps. The W6 speed case keeps the probe on the
+warm-up rep only when the phase clock is set, so its DRAM-peak CHECK still has
+a number; the timed reps are clean. The TT/CPU ratios this run prints (12.20x
+prefill, 5.31x decode) are therefore NOT comparable to the recorded table,
+which included the probe on both arms.
+
+Command (host `thalia`, P150a, `performance` governor, load average 0.24 at
+start, one lane under the lock, no timeout guard):
+
+```sh
+cd /tmp/qwen4-tt
+export TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen/install/libexec/tt-metalium
+export LD_LIBRARY_PATH=/tmp/ttmetal-freshen/install/lib64
+export VT_Q4EXP_PHASE_TIMING=sync VT_TT_STEP_PHASES=sync
+flock -x $HOME/gpu.lock -c \
+  'taskset --cpu-list 32-63 /tmp/qwen4-tt-build/tests/test_qwen4_exp_tt_w6 -tc="*serving speed*"'
+```
+
+Values are the median of the 3 timed pairs (the warm-up pair is discarded),
+in ms and as a share of the step wall.
+
+| Phase | TT decode (wall 2561.6) | % | TT prefill (wall 68039) | % | CPU decode (wall 484.9) | % | CPU prefill (wall 5579) | % |
+|---|---|---|---|---|---|---|---|---|
+| MoE block | **839.6** | **32.8** | **25238** | **37.1** | **245.9** | **50.7** | **2688** | **48.2** |
+| shared expert (SUBSET of MoE) | 125.7 | 4.9 | 4111 | 6.0 | 43.1 | 8.9 | 104 | 1.9 |
+| QSA block | 210.9 | 8.2 | 5735 | 8.4 | 34.5 | 7.1 | 302 | 5.4 |
+| GDN block | 754.9 | 29.5 | 17271 | 25.4 | 120.4 | 24.8 | 751 | 13.5 |
+| attn HC mix | 291.1 | 11.4 | 9690 | 14.2 | 33.0 | 6.8 | 865 | 15.5 |
+| MLP HC mix | 290.2 | 11.3 | 9663 | 14.2 | 31.2 | 6.4 | 862 | 15.5 |
+| attn write-back | 8.3 | 0.3 | 95.4 | 0.1 | 2.7 | 0.5 | 44.7 | 0.8 |
+| MLP write-back | 2.6 | 0.1 | 49.1 | 0.1 | 2.4 | 0.5 | 44.8 | 0.8 |
+| PLE | 9.6 | 0.4 | 12.6 | 0.0 | 6.3 | 1.3 | 20.7 | 0.4 |
+| embed | 0.3 | 0.0 | 0.8 | 0.0 | 0.1 | 0.0 | 0.2 | 0.0 |
+| widen | 0.1 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.1 | 0.0 |
+| rope | 0.1 | 0.0 | 0.1 | 0.0 | 0.2 | 0.0 | 0.1 | 0.0 |
+| GDN step upload | 0.1 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| layer-loop gap | 0.1 | 0.0 | 0.2 | 0.0 | 0.1 | 0.0 | 0.2 | 0.0 |
+| terminal mixer | 3.9 | 0.2 | 137.6 | 0.2 | 0.8 | 0.2 | 19.5 | 0.3 |
+| head gather | 0.2 | 0.0 | 0.3 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| head matmul | 155.0 | 6.1 | 154.9 | 0.2 | 5.4 | 1.1 | 5.4 | 0.1 |
+| unattributed (`other`) | 0.8 | 0.0 | 1.5 | 0.0 | 0.2 | 0.0 | 0.3 | 0.0 |
+
+**Top phase: the MoE block**, the largest single bucket in all four tables
+(32.8% of the TT decode step and 37.1% of the TT prefill). The aggregate next
+to it matters for the queue: the two attention blocks TOGETHER are 965.7 ms
+(37.7%) on TT decode, so attention as a group is marginally larger than the MoE
+there, while on prefill the MoE stays ahead (25.2 s against 23.0 s). The
+hyper-connection mixes are the third cost, 581 ms (22.7%) of the decode step
+and 19.4 s (28.4%) of the prefill, which no earlier record split out. The
+shared expert is 15% of the MoE bucket on both TT steps.
+
+The gap bucket closes: with the DRAM probe off the timed reps it reads 0.1-0.2
+ms, so the layer loop's bookkeeping is not a cost and the earlier 533-599 ms
+reading was the probe. `gap` stays a bucket so a future instrument that is
+armed inside the loop cannot hide there.
+
 
 ## Owed
 
@@ -1072,10 +1152,6 @@ same order-dependence.
 - The tap instrument's order-dependence (W6): `VT_Q4EXP_LAYER_FP` changes the
   TT result deterministically (0.118368 armed vs 0.125648 plain), so any
   number measured under it is a serialized execution. The cause is open.
-- A per-phase clock on the Qwen4-EXP forward (W6): the first serving-speed
-  numbers split only prefill from decode, because `VT_TT_STEP_PHASES` is wired
-  into the Qwen3.5 dense captured step and not this forward. Which block owns
-  the one-token step's fixed cost (QSA, MoE, or GDN decode) is unmeasured.
 - The per-layer cap is executable only with the dump armed: the W6 test's
   always-on guard is the end-to-end band, and `--layer-cap 0.15` runs on a
   dumped pair.
