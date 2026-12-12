@@ -5,6 +5,12 @@ the work is scoped under `BACKEND-TENSTORRENT` and `MODEL-MM-QWEN4-EXP`).
 
 Issue: ISSUE-LOCAL-01M9FVZV5J4X912W7MFV06GB0C.
 
+## Now
+
+The in-process value order-dependence measured on 2026-12-11 is owned by
+`BACKEND-TENSTORRENT-KEEPQUANT-OUT-SLICE` (PR #3625) and the memory retention
+by `BACKEND-TENSTORRENT-KEEPQUANT-SHADOW-RETENTION` (PR #3628).
+
 ## Scope
 
 W0 is a SCOPE + SURVEY + REFUSAL wave. It lands no device forward, no kernel and
@@ -976,6 +982,82 @@ when its case runs alone, 11.009 GiB when it runs last in the binary --
 device, the retention class ISSUE-LOCAL-01M3918K0WTSCZ2X1S2WZA5NHW already
 records. The 6.320 GiB in the W6 memory table is the isolated measurement.
 
+### The first serving-speed numbers (W6)
+
+**FIRST NUMBERS, NOT A CEILING.** The arm measured is the functional W6 forward
+above, not a tuned one. It runs per-expert MoE (`VT_QWEN35_GROUPED_MOE=0`,
+because the grouped IQ1_S decode is missing), the host-side QSA gather and
+softmax fold, and a logits copy every step. The gap to a tuned path is open and
+no ceiling is claimed.
+
+**THE HARNESS.** A new case in `test_qwen4_exp_tt_w6.cpp` (the same 36-token
+prompt, artifact and `ModelRegistry::Forward` entry point) runs a prefill at
+T = 36 and then ONE decode step at `past_len` 36 fed the prefill's own greedy
+token, over the same caches. A `past_len > 0` step needs what the gate harness
+does not carry. The benchmark publishes the four recurrent states
+(`[gdn_conv, temporal, ple_conv, ngram]`) and builds the by-name cache index
+(`qwen4_exp_registry.cpp: past_len == 0 || input.multi_kv != nullptr`). One
+warm-up pair is discarded, then 3 timed pairs; each step is timed from before
+`Forward` to after the logits copy and `Synchronize`. The median is the number.
+The CPU arm runs the identical configuration in the same process, so the TT/CPU
+ratio needs no oracle. This is NOT a llama.cpp comparison: no matching
+llama.cpp arm was run.
+
+Artifact: `/mnt/models/unsloth-Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf`
+(+ `-00002`), 19.81 GiB, UD-IQ1_S, keep-quant ON.
+
+Command (host `thalia`, P150a, `performance` governor, idle gate: 1-min load
+11.84 < 16, one lane under the lock, no timeout guard):
+
+```sh
+cd /tmp/qwen4-tt
+export TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen/install/libexec/tt-metalium
+export LD_LIBRARY_PATH=/tmp/ttmetal-freshen/install/lib64
+cat /sys/devices/system/cpu/cpu32/cpufreq/scaling_governor   # performance
+flock -x $HOME/gpu.lock -c \
+  'taskset --cpu-list 32-63 /tmp/qwen4-tt-build/tests/test_qwen4_exp_tt_w6 -tc="*serving speed*"'
+```
+
+Build: Release, `-DVLLM_CPP_TENSTORRENT=ON`,
+`-DCMAKE_PREFIX_PATH=/tmp/ttmetal-freshen/install/lib64/cmake;/tmp/ttmetal-freshen/install/share/cmake`.
+
+| Quantity (median of 3, isolated run) | TT (P150) | CPU | TT/CPU |
+|---|---|---|---|
+| Prefill, T = 36 | **67.75 s** (68.09 / 67.74 / 67.75) | **6.22 s** (6.22 / 6.22 / 6.52) | **10.89x** |
+| Decode, one token at `past_len` 36 | **3.045 s** (3.055 / 3.021 / 3.045) | **1.106 s** (1.041 / 1.106 / 1.110) | **2.75x** |
+| Decode throughput, batch 1 | **0.328 tok/s** | **0.904 tok/s** | 0.36x |
+| Device DRAM peak, prefill + decode | **7.168 GiB** used of 31.831 GiB | n/a | |
+| Process peak RSS | 25.403 GiB | 25.403 GiB (upper bound: the CPU arm runs second) | |
+
+A second isolated run read prefill 69.70 s, decode 3.070 s, 0.328 tok/s and the
+same 7.168 GiB DRAM peak (ratios 10.78x / 2.81x), so the run-to-run spread is
+about 3% and the DRAM peak reproduced exactly. The 1-minute load average was
+11.84 at the recorded run's start, which means the host carried other CPU work.
+The device lane was exclusive because the lock was held, and the two runs agree
+within 3%.
+
+**WHAT DOMINATES: UNMEASURED, and the one measured fact is recorded.** This
+forward has no per-phase timer: `VT_TT_STEP_PHASES` is wired into the Qwen3.5
+dense captured step, not `Qwen4ExpTextModelForward`, so the QSA block's share
+and the MoE's share cannot be separated on this arm. The numbers show that a
+ONE-TOKEN step (3.045 s) costs 1.62x a prefill token (1.88 s). The step is
+therefore dominated by per-layer fixed cost, not token-count work. Whether that
+fixed cost sits in the QSA block, the MoE or the GDN decode is not measured; a
+per-phase clock on this forward is the next instrument.
+
+**EVIDENCE THE STEP IS THE WHOLE MODEL.** The prefill's greedy token is 760,
+the same token the W6 gate reports, and both arms chose 33986 on the decode step
+in the isolated run. That is evidence, not a gate: the multi-token chain gate
+above is RED.
+
+**THE IN-SUITE NUMBERS ARE NOT QUOTABLE.** Run as the last case of the whole W6
+binary, the same case reads prefill 68.82 s, decode 3.59 s, 0.278 tok/s, a
+12.149 GiB DRAM peak and a TT decode token of 16820 (the CPU arm still reads
+33986). The 12.149 GiB is the retention class the `## Now` note assigns: four
+preceding loads and forwards did not return to the device what they took. The
+isolated run is the measurement; the in-suite run is a second reading of the
+same order-dependence.
+
 
 ## Owed
 
@@ -990,6 +1072,10 @@ records. The 6.320 GiB in the W6 memory table is the isolated measurement.
 - The tap instrument's order-dependence (W6): `VT_Q4EXP_LAYER_FP` changes the
   TT result deterministically (0.118368 armed vs 0.125648 plain), so any
   number measured under it is a serialized execution. The cause is open.
+- A per-phase clock on the Qwen4-EXP forward (W6): the first serving-speed
+  numbers split only prefill from decode, because `VT_TT_STEP_PHASES` is wired
+  into the Qwen3.5 dense captured step and not this forward. Which block owns
+  the one-token step's fixed cost (QSA, MoE, or GDN decode) is unmeasured.
 - The per-layer cap is executable only with the dump armed: the W6 test's
   always-on guard is the end-to-end band, and `--layer-cap 0.15` runs on a
   dumped pair.
