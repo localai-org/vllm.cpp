@@ -1144,6 +1144,88 @@ ms, so the layer loop's bookkeeping is not a cost and the earlier 533-599 ms
 reading was the probe. `gap` stays a bucket so a future instrument that is
 armed inside the loop cannot hide there.
 
+### The dispatch census and the decode-once HC twin (2026-12-12, item 3)
+
+The phase clock says WHERE the decode step spends time. This item asks whether
+that time is op-launch overhead a fusion can remove, or device compute it
+cannot. It counts the launches, prices one, ranks the candidates, and lands the
+best measured gain per risk.
+
+**The census.** `VT_Q4EXP_OP_CENSUS` (a scratch, env-gated per-`OpId` counter
+at the provider's `GetOp`, dumped per step and reverted before this change)
+counts ONE decode step on the P150: **2352 vt-op dispatches**. 64% are
+`MatmulBTQuant` (1507), then `VHeadPermute` 150, the attention and MLP HC mixes
+81, the write-backs 80, `MatmulBT` 62, and the rest below 40 each (the router,
+the combine, the SiLU, the norms, the GDN/conv/state ops, QSA, the head). One
+dispatch can launch several ttnn operations: the HC mix is about 105 per call
+(three keep-quant decodes of about 20, the grouped norm's 13, three matmuls,
+the eltwise chain) and the write-back about 9. The vt-op count is exact; the
+~13.8k ttnn launches per step are derived from the code, not instrumented.
+
+**The price of a launch, measured.** Two A/Bs remove a known number of launches
+and read the phase table. The HC twin removes about 4860 decode launches
+(3 matrices x ~20 x 81 calls), and the two HC buckets fall 580.5 -> 535.8 ms:
+**9.2 us per launch**. The grouped MoE arm replaces 24 expert matmuls with 3 per
+layer (about 800 launches), and the MoE bucket moves 830.0 -> 823.9 ms:
+**7.6 us per launch**. Both agree at about 8.5 us, so ~13.8k launches are about
+**117 ms, or 4.7% of the 2514.7 ms step**. The share is SMALL: the step is
+compute-bound inside the big kernels, and the earlier inference from the TT/CPU
+ratio ("latency/dispatch-dominated") is not supported by the measurement.
+
+**The ranking** (expected gain x risk):
+
+1. HC mix decoded-weight twin: **-44.7 ms** in its buckets, **-31.6 ms** wall
+   (measured), bit-exact, low risk. LANDED.
+2. HC mix branch mean as one reduce: about 570 launches, about 5 ms, changes the
+   summation order, medium risk.
+3. Grouped MoE arm (already implemented): about -6 ms MoE (within the run-to-run
+   spread), changes the numerics (`rel_rms` 0.0866 against the per-expert arm),
+   low risk and no real gain.
+4. GDN, QSA, lm_head: each carries a handful of vt ops per layer and its bucket
+   is device compute inside one or two kernels, so a fusion removes <5 ms each.
+   The lever there is the M = 1 matmul shape (one activation row padded to a
+   32-row tile) and the per-call keep-quant decode inside the kernels. That is
+   kernel work, not fusion.
+
+**The landed lever.** The HC mix decodes its three constant block-encoded
+weight matrices on every call: about 20 ttnn launches each, 81 calls per decode
+step, for bytes that never change. `BufferSlot::decoded_f32` keeps the f32
+tensor the decode produced, keyed by the view geometry (the fused
+`down_inject` tensor serves two views), and drops it whenever the slot's bytes
+can change: `MarkHostWritten` (an in-place rewrite), `MarkScratchAcquired` (a
+pool re-hand) and `UnregisterHostBuffer` (the free). A repeat call is a map
+lookup. The numerics are bit-identical by construction, because it is the same
+tensor and not a re-decode.
+
+**The A/B** (P150, same host, phase clock `sync`, median of 3 timed pairs):
+
+| Phase (ms) | before | after | delta |
+|---|---|---|---|
+| step wall | 2514.7 | 2499.6 | -15.1 (-0.6%) |
+| attention HC mix | 290.7 | 268.9 | -21.8 |
+| MLP HC mix | 289.8 | 268.6 | -21.2 |
+| HC mix pair | 580.5 | 537.5 | **-43.0 (-7.4%)** |
+| MoE | 832.0 | 828.7 | -3.3 (spread) |
+| GDN | 730.8 | 739.0 | +8.2 (spread) |
+
+The HC pair is the signal: it is 537.5 here and 535.8 / 541.8 on two more runs of
+the same binary family, against 580.5 before. The step wall is noisier than the
+lever: its three post-change medians were 2483.1 / 2488.2 / 2499.6, so the wall
+delta is 0.6-1.3% and the spread of the untouched buckets is the same order.
+The harness's own median (logits copy and synchronize included) moves 2.5272 ->
+2.5146 s on the clean run. The twin costs device memory: the W6 memory case
+reads a **9.445 GiB** peak with **22.386 GiB** headroom, and the retained twins
+are the HC weights' f32 size (about 1.4 GiB for this checkpoint), which the
+headroom absorbs.
+
+**The numeric invariant.** The W6 full forward keeps `rel_rms` **0.125648** and
+`max|CPU-TT|` **1.32248**, the values already recorded for this arm, so the twin
+changed no number. The serving case's decode token stays 33986. The W2 Q8_0 case
+holds mixed and injection at `max|d|` 0.004172 / 0.004827 against a 1e-2
+relative band. That band is the device arm's BF16 staging floor (the operands
+travel through the backend's BFLOAT16 staging buffer), not an accumulation
+wedge. The twin probe asserts 3 entries after the first call and still 3 after
+the second, so removing the store turns it red.
 
 ## Owed
 

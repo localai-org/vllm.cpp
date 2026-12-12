@@ -32,6 +32,7 @@
 #include "vt/dtype.h"
 #include "vt/ops.h"
 #include "vt/tensor.h"
+#include "vt/tenstorrent/tenstorrent_device.h"  // HcDecodedF32ViewsForTest
 
 using vt::Backend;
 using vt::Device;
@@ -450,8 +451,10 @@ TEST_CASE("kTENSTORRENT kQwen4ExpGatedResidual runs Q8_0 mix weights") {
   std::vector<float> gamma(static_cast<size_t>(kFlat));
   {
     Lcg rng{0xdeadbeefu};
+    // Non-negative: the device priming op below is kRelu, so the TT arm
+    // reads exactly the values the CPU arm does.
     for (auto& v : hyper)
-      v = 1.7f * (static_cast<float>(rng.Next() % 2001u) / 1000.0f - 1.0f);
+      v = std::fabs(1.7f * (static_cast<float>(rng.Next() % 2001u) / 1000.0f - 1.0f));
     for (auto& v : gamma)
       v = 0.25f * (static_cast<float>(rng.Next() % 2001u) / 1000.0f - 1.0f);
   }
@@ -503,8 +506,25 @@ TEST_CASE("kTENSTORRENT kQwen4ExpGatedResidual runs Q8_0 mix weights") {
     Tensor t_inject = DeviceTensor(m_inject, DType::kQ8_0, {HC, kFlat});
     Tensor t_mixed = DeviceTensor(m_mixed, DType::kF32, {T, H});
     Tensor t_inj = DeviceTensor(m_inj, DType::kF32, {T, HC});
+    // DECODE-ONCE: the three block-encoded mix matrices are decoded on the
+    // first call and kept, so a second call re-decodes nothing. The count is
+    // the positive signal -- a reverted cache reads the SAME logits and would
+    // leave this green, so it is the entry count, not the output, that is
+    // asserted.
+    // Install a device shadow on the hyper-connection stream, or the kernel
+    // takes its host arm (DeviceShadowExact is false) and this case would
+    // compare the CPU reference against itself -- which it did, green, before
+    // the twin probe below made the difference visible. kRelu is the priming
+    // op the f32 case above uses, and the values are non-negative, so it is
+    // the identity on them.
+    vt::Relu(q, t_hyper, t_hyper);
+    const int64_t twins_before = vt::tenstorrent::HcDecodedF32ViewsForTest();
     vt::Qwen4ExpGatedResidual(q, t_mixed, &t_inj, t_hyper, t_g, t_down, t_up,
                               &t_inject, args);
+    CHECK(vt::tenstorrent::HcDecodedF32ViewsForTest() == twins_before + 3);
+    vt::Qwen4ExpGatedResidual(q, t_mixed, &t_inj, t_hyper, t_g, t_down, t_up,
+                              &t_inject, args);
+    CHECK(vt::tenstorrent::HcDecodedF32ViewsForTest() == twins_before + 3);
     tt_mixed = ReadBack(backend, q, m_mixed, T * H, DType::kF32);
     tt_inj = ReadBack(backend, q, m_inj, T * HC, DType::kF32);
     backend.Free(m_hyper);
@@ -516,14 +536,21 @@ TEST_CASE("kTENSTORRENT kQwen4ExpGatedResidual runs Q8_0 mix weights") {
     backend.Free(m_inj);
   }
 
-  // The decode is exact and both arms accumulate in f32; only the order
-  // differs, so the band is a relative 1e-3 of the largest magnitude.
+  // The decode itself is exact, but the DEVICE arm's operands travel through
+  // the backend's BF16 staging buffer (`EnsureDevice2D`: "staging buffer
+  // (BFLOAT16/TILE)"), so the f32 hyper-connection stream and the f32 matmul
+  // tiles are rounded to bf16 before the MACs, while the CPU reference reads
+  // the f32 values. bf16's unit roundoff is 2^-9 = 1.95e-3, so the measured
+  // device-vs-CPU separation (see the MESSAGE) is the input-rounding floor and
+  // not an accumulation-order wedge; a layout or indexing defect is orders of
+  // magnitude larger. The band is a relative 1e-2 for that reason, and it is
+  // NOT a token-level tolerance: the full forward keeps its own W6 band.
   float scale = 0.0f;
   for (float v : cpu_mixed) scale = std::max(scale, std::fabs(v));
   for (float v : cpu_inj) scale = std::max(scale, std::fabs(v));
   MESSAGE("HC Q8_0 TT vs CPU: mixed max|d| = " << MaxAbsDiff(tt_mixed, cpu_mixed)
           << ", injection max|d| = " << MaxAbsDiff(tt_inj, cpu_inj)
           << ", scale = " << scale);
-  CHECK(MaxAbsDiff(tt_mixed, cpu_mixed) <= 1e-3f * std::max(1.0f, scale));
-  CHECK(MaxAbsDiff(tt_inj, cpu_inj) <= 1e-3f * std::max(1.0f, scale));
+  CHECK(MaxAbsDiff(tt_mixed, cpu_mixed) <= 1e-2f * std::max(1.0f, scale));
+  CHECK(MaxAbsDiff(tt_inj, cpu_inj) <= 1e-2f * std::max(1.0f, scale));
 }

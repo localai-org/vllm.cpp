@@ -3411,6 +3411,8 @@ if(VLLM_CPP_TENSTORRENT)
   # vt:: dispatch. Same skip-without-a-card contract as the case above.
   vllm_cpp_add_test(test_qwen4_exp_tt_w1 vllm/models/test_qwen4_exp_tt_w1.cpp)
   vllm_cpp_add_test(test_qwen4_exp_tt_w2 vllm/models/test_qwen4_exp_tt_w2.cpp)
+  # The HC Q8_0 case reads the decoded-f32 twin probe (tenstorrent_device.h).
+  target_include_directories(test_qwen4_exp_tt_w2 PRIVATE ${CMAKE_SOURCE_DIR}/src)
   # Qwen4-EXP W3: kBatchedMatmul / kQwen4ExpPleGate / kQwen4ExpPleConv.
   vllm_cpp_add_test(test_qwen4_exp_tt_w3 vllm/models/test_qwen4_exp_tt_w3.cpp)
   # Qwen4-EXP W4: kQwen4ExpQsaCompress / kDsaIndexerLogits / kDsaTopkSelect.

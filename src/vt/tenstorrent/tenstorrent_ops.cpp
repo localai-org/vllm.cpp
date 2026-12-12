@@ -2987,12 +2987,29 @@ void Qwen4ExpGatedResidualKernel(Queue& q, Tensor& mixed, Tensor* injection,
   // and then consumed by the same float matmul. The HC weights are small
   // ([R, W] and [W, R] with R = lowrank, W = hc * hidden), so the decoded twin is
   // a few MiB and the packed words stay the only full-size staging.
+  //
+  // THE TWIN IS DECODED ONCE, NOT ONCE PER CALL. These weights are constant for
+  // the life of the model, and the decode chain is ~20 ttnn launches per
+  // matrix, run for three matrices on every one of the 80 mixes in a step.
+  // BufferSlot::decoded_f32 keeps the tensor the decode produced, keyed by the
+  // view geometry, so a repeat call is a map lookup and the numerics are
+  // BIT-IDENTICAL (the same tensor, not a re-decode). The slot's lifecycle
+  // drops it: an in-place rewrite, a pool re-hand, or the free itself.
   const auto weight_f32 = [&](const Tensor& w) {
     if (!IsBlockQuant(w.dtype))
       return ttnn::typecast(EnsureDevice2D(w, device), ttnn::DataType::FLOAT32);
-    return DecodeKeepQuantBlocksF32(
+    const uintptr_t view = reinterpret_cast<uintptr_t>(w.data);
+    const uint32_t rows = static_cast<uint32_t>(w.shape[0]);
+    const uint32_t cols = static_cast<uint32_t>(w.shape[1]);
+    const DType enc = w.dtype;
+    if (std::optional<ttnn::Tensor> cached =
+            CachedDecodedF32(w.data, view, rows, cols, enc))
+      return *cached;
+    ttnn::Tensor decoded = DecodeKeepQuantBlocksF32(
         w, w.dtype, static_cast<int64_t>(w.shape[0]),
         static_cast<int64_t>(w.shape[1]) / BlockElems(w.dtype), device);
+    StoreDecodedF32(w.data, view, rows, cols, enc, decoded);
+    return decoded;
   };
   ttnn::Tensor wdown = weight_f32(mix_down);
   ttnn::Tensor low = ttnn::silu(ttnn::divide(matmul_f32(normed, wdown), hc_f));
