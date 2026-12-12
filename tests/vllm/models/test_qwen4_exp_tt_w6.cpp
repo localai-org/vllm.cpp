@@ -142,15 +142,18 @@ FullRun RunForward(const vllm::GgufFile& g, const vllm::HfConfig& config,
   int64_t T = 0;
   FullRun out;
   const bool tt = dev == kTT;
-  // VT_QWEN35_GROUPED_MOE=0, a RECORDED DEVIATION rather than a preference: the
-  // grouped keep-quant MoE arm refuses IQ1_S by name ("kIq1_s has no GROUPED
-  // keep-quant decode on TENSTORRENT", tenstorrent_keepquant.cpp), while the
-  // per-expert arm's dense kMatmulBTQuant DOES serve IQ1_S (the int8-dot arm this
-  // port is admitted on). The switch is a process-wide latch (a static read at
-  // the first MoE call), so it is set once and deliberately not restored: every
-  // case in this binary runs the per-expert arm. The grouped IQ1_S decode is a
-  // named owed arm, not silently disabled.
-  ::setenv("VT_QWEN35_GROUPED_MOE", "0", 1);
+  // VT_QWEN35_GROUPED_MOE=0, a RECORDED DEVIATION rather than a preference:
+  // the grouped keep-quant MoE arm once refused IQ1_S by name ("kIq1_s has no
+  // GROUPED keep-quant decode on TENSTORRENT", tenstorrent_keepquant.cpp),
+  // while the per-expert arm's dense kMatmulBTQuant DOES serve IQ1_S (the
+  // int8-dot arm this port is admitted on). The switch is a process-wide latch
+  // (a static read at the first MoE call), so it is set once and deliberately
+  // not restored. QWEN4_EXP_TT_GROUPED=1 runs the grouped arm instead (a
+  // fresh-process A/B; the fused IQ1_S grouped decode landed with
+  // ISSUE-LOCAL-01M9ME4MGE722MAWAWATEW6E44).
+  const char* grouped_env = std::getenv("QWEN4_EXP_TT_GROUPED");
+  if (grouped_env == nullptr || grouped_env[0] == '\0' || grouped_env[0] == '0')
+    ::setenv("VT_QWEN35_GROUPED_MOE", "0", 1);
   if (tt) {
     out.dram_total = vt::tenstorrent::DeviceDramTotalBytes();
     out.dram_free_before = vt::tenstorrent::DeviceDramFreeBytes();
@@ -865,7 +868,27 @@ TEST_CASE("qwen4_exp TT W6: the full 40-layer forward on UD-IQ1_S, TT vs CPU") {
             "Outcome (W6)): " << tt.blocked);
     return;
   }
+  // QWEN4_EXP_TT_LOGITS_OUT writes the f32 logits of each arm as
+  // <prefix>.tt.bin / <prefix>.cpu.bin for an A/B across processes (the
+  // grouped-MoE switch is a process-wide latch). QWEN4_EXP_TT_SKIP_CPU runs
+  // only the TT arm, which is what a TT-vs-TT A/B needs.
+  const char* logits_out = std::getenv("QWEN4_EXP_TT_LOGITS_OUT");
+  const auto dump = [&](const char* suffix, const std::vector<float>& v) {
+    if (logits_out == nullptr || logits_out[0] == '\0') return;
+    std::ofstream f(std::string(logits_out) + suffix, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(v.data()),
+            static_cast<std::streamsize>(v.size() * sizeof(float)));
+  };
+  if (std::getenv("QWEN4_EXP_TT_SKIP_CPU") != nullptr) {
+    CHECK(CountNonFinite(tt.logits) == 0);
+    dump(".tt.bin", tt.logits);
+    MESSAGE("W6 TT-only run (CPU arm skipped): rows=" << tt.rows
+            << " vocab=" << tt.vocab);
+    return;
+  }
   const FullRun cpu = RunForward(g, config, DeviceType::kCPU, true, false);
+  dump(".tt.bin", tt.logits);
+  dump(".cpu.bin", cpu.logits);
 
   REQUIRE(cpu.rows == tt.rows);
   REQUIRE(cpu.vocab == tt.vocab);

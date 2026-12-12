@@ -694,7 +694,13 @@ grouped-MoE stop still needs its recorded workaround (1):
    kQ4_K/kQ5_K/kQ6_K/kQ8_0/kQ8_K`. The documented `VT_QWEN35_GROUPED_MOE=0`
    switch restores the per-expert arm, whose dense `kMatmulBTQuant` serves
    IQ1_S, so the W6 suite sets it and records the deviation; the grouped IQ1_S
-   decode is owed.
+   decode is owed. ISSUE-LOCAL-01M9ME4MGE722MAWAWATEW6E44 (filed under
+   BACKEND-TENSTORRENT-KEEPQUANT, the shared kernel's row) owns it: the fused
+   family's IQ1_S member landed, and re-running the artifact grouped then
+   refused on the NEXT encodings it mixes in, kIQ2_XXS (ffn_down_exps on every
+   MoE layer, ffn_gate/up_exps on 32-39), kIQ1_M (ffn_gate/up_exps on 24-31)
+   and kIQ2_XS (ffn_down_exps on 32-39), so the workaround cannot be removed
+   on IQ1_S alone.
 2. The shared expert's gate GEMM: `vt::Matmul` from `MatmulF32D(d, h,
    w.shared_gate)` in `SharedExpertUngated` (`qwen3_5.cpp`). At T < 32 a
    ROW-MAJOR activation gives `per_core_M = M / 32 = 0` (`TT_FATAL per_core_M

@@ -465,12 +465,12 @@ ttnn::Tensor DecodeKeepQuantWordsF32(const ttnn::Tensor& w, DType enc,
                                      MeshDevice& device) {
   const uint32_t B = static_cast<uint32_t>(slice_rows * nb);
   // TT-DECODE-FUSION: the fused single-program arm. Q6_K is the wave-1
-  // served encoding, Q4_K the wave-3 one; anything else declines to the
-  // chain below by falling through. VT_TT_KEEPQUANT_FUSED=0 forces the
-  // proven chain (the named fallback arm); an unserved shape declines BY
-  // NAME inside the fused dispatcher and also falls through — never
-  // silently.
-  if (enc == DType::kQ6_K || enc == DType::kQ4_K) {
+  // served encoding, Q4_K the wave-3 one and IQ1_S the grouped-MoE wave-4
+  // one; anything else declines to the chain below by falling through.
+  // VT_TT_KEEPQUANT_FUSED=0 forces the proven chain (the named fallback
+  // arm); an unserved shape declines BY NAME inside the fused dispatcher
+  // and also falls through — never silently.
+  if (enc == DType::kQ6_K || enc == DType::kQ4_K || enc == DType::kIQ1_S) {
     if (std::optional<ttnn::Tensor> fused =
             DecodeKeepQuantWordsFusedQK(w, enc, slice_rows, nb, device))
       return std::move(*fused);
@@ -1157,8 +1157,9 @@ void MatmulBTQuantKernel(Queue& q, Tensor& out, const Tensor& a, const Tensor& b
   // has no Q2_K decode to fall through to (and is E=1 anyway).
   // tenstorrent-gsq-keepquant wave 5: kIQ1_S (enc_sel 12) and kIQ1_M
   // (enc_sel 13), the 8 ffn-tail census tensors, join the unconditional set
-  // the same way — no grouped decode exists for either (and the grouped arm
-  // is E=1 anyway). Sub-bit accuracy: the decodes are BIT-EXACT against the
+  // the same way. kIQ1_S now also has a GROUPED decode (the fused-decode
+  // family's IQ1_S member); kIQ1_M has none. Sub-bit accuracy: the decodes
+  // are BIT-EXACT against the
   // CPU vec_dot arms, so the arms reproduce whatever the CPU tier computes;
   // the near-tie greedy-decode disposition of the spec's e2e gate is a
   // separate, model-level question and stays with the row.
@@ -1238,8 +1239,9 @@ void DropGroupedActShadow(void* host) {
 // REGISTERED SET: {Q4_K, Q5_K, Q6_K, Q8_0} (W4a wave-2b widened the wave-2
 // pair: the 27B pin carries 67 Q6_K + 48 Q5_K tensors, so the tower is not
 // servable without them) plus kQ8_K (TT-KEEPQUANT-Q8K-WEIGHTS: the UD-Q8_K_XL
-// checkpoint's GEMM weights — the composite decode chain is encoding-generic,
-// the fused-decode fast arm stays Q4_K/Q6_K). The two K-quant
+// checkpoint's GEMM weights — the composite decode chain is encoding-generic)
+// and kIQ1_S (the fused-decode family's IQ1_S member; the UD-IQ1_S checkpoint's
+// ffn-tail tensors). The two K-quant
 // decodes are the W3 dense chains verbatim, run on the selected word slice —
 // Q6_K mirrors the ROCm grouped kernel's native dequant
 // (rocm_grouped_gemm.hip:1456), and Q5_K has NO ROCm grouped reference (the
@@ -1272,12 +1274,12 @@ void MatmulBTQuantGroupedKernel(Queue&, Tensor& out, const Tensor& act,
       enc_lower.substr(1);
   VT_CHECK(enc == DType::kQ4_K || enc == DType::kQ5_K ||
                enc == DType::kQ6_K || enc == DType::kQ8_0 ||
-               enc == DType::kQ8_K,
+               enc == DType::kQ8_K || enc == DType::kIQ1_S,
            std::string("tenstorrent kMatmulBTQuantGrouped: ") + enc_name +
                " has no GROUPED keep-quant decode on TENSTORRENT; the "
-               "registered set is kQ4_K/kQ5_K/kQ6_K/kQ8_0/kQ8_K (BACKEND-"
-               "TENSTORRENT-KEEPQUANT W4a; kQ8_K per TT-KEEPQUANT-"
-               "Q8K-WEIGHTS)");
+               "registered set is kQ4_K/kQ5_K/kQ6_K/kQ8_0/kQ8_K/kIQ1_S "
+               "(BACKEND-TENSTORRENT-KEEPQUANT W4a; kQ8_K per TT-KEEPQUANT-"
+               "Q8K-WEIGHTS; kIQ1_S through the fused decode family)");
   const int64_t elems = BlockElems(enc);
   VT_CHECK(weight.shape[1] % elems == 0,
            std::string("tenstorrent kMatmulBTQuantGrouped: K must be a whole "
@@ -2367,6 +2369,93 @@ void kernel_main() {
 }
 )TTDQ";
 
+// The IQ1_S member of the fused-decode family. Same common-args vector and CB
+// geometry; only the block decode differs. The staged block
+// (KeepQuantWordsPerBlock(kIQ1_S) = 16 words = 64 B, the 50-B GGML block
+// zero-padded) is { f16 d; u8 qs[32]; u16 qh[8] } (ggml-common.h:426-430).
+// Eight 32-element sub-blocks, each four lane groups of 8: the 11-bit
+// kIq1sGrid index is qs[l] widened by 3 bits of qh[ib] at bit 3*l, qh bits
+// 12-14 give ls = 2*n+1, and bit 15 picks the delta sign. Every value is
+// dl * (grid[j] + delta) with dl = d*ls and delta = +/-0.125, in the CPU
+// dequant's exact order (cpu_quant_dequant.cpp:560-575): the grid entry is
+// added to delta first, then multiplied by dl. The add cannot contract into
+// an FMA (the multiply consumes its result), so both roundings are pinned.
+constexpr const char* kKeepQuantDecodeFusedKernelIQ1SSrc = R"TTDQ(
+#include "api/dataflow/dataflow_api.h"
+#include "keepquant_kernel_code.h"
+
+constexpr uint32_t CARG_W_ADDR = 0;   // packed words bank base
+constexpr uint32_t CARG_O_ADDR = 1;   // f32 out bank base
+constexpr uint32_t CARG_ROWS = 2;     // decode rows (weight rows) in the slice
+constexpr uint32_t CARG_NB = 3;       // blocks per row
+constexpr uint32_t CARG_WPB = 4;      // staged i32 words per block (16, IQ1_S)
+constexpr uint32_t CARG_GRID_X = 5;   // core-grid width: c = y*grid_x + x
+constexpr uint32_t CARG_RPC = 6;      // uniform rows per core
+constexpr uint32_t kNumCommonArgs = 7;
+
+constexpr uint32_t CB_W = 0;  // one decode row's packed words (64*nb B)
+constexpr uint32_t CB_O = 1;  // one block's 256 f32 outputs (1024 B)
+
+void kernel_main() {
+  constexpr auto args_w = TensorAccessorArgs<0, 0>();
+  constexpr uint32_t cta_1 = args_w.next_compile_time_args_offset();
+  constexpr auto args_o = TensorAccessorArgs<cta_1, 0>();
+  const auto acc_w =
+      TensorAccessor(args_w, get_common_arg_val<uint32_t>(CARG_W_ADDR));
+  const auto acc_o =
+      TensorAccessor(args_o, get_common_arg_val<uint32_t>(CARG_O_ADDR));
+  const uint32_t rows = get_common_arg_val<uint32_t>(CARG_ROWS);
+  const uint32_t nb = get_common_arg_val<uint32_t>(CARG_NB);
+  const uint32_t wpb = get_common_arg_val<uint32_t>(CARG_WPB);
+  const uint32_t grid_x = get_common_arg_val<uint32_t>(CARG_GRID_X);
+  const uint32_t rpc = get_common_arg_val<uint32_t>(CARG_RPC);
+  const uint32_t c =
+      static_cast<uint32_t>(get_relative_logical_y()) * grid_x +
+      static_cast<uint32_t>(get_relative_logical_x());
+  const uint32_t row0 = c * rpc;
+  const uint32_t rowc =
+      row0 >= rows ? 0u : ((rpc < rows - row0) ? rpc : (rows - row0));
+  if (rowc == 0 || rows == 0) return;  // idle tail: touches no DRAM
+
+  const uint32_t word_bytes = wpb * 4;
+  for (uint32_t r = 0; r < rowc; ++r) {
+    cb_reserve_back(CB_W, 1);
+    const uint32_t wp = get_write_ptr(CB_W);
+    for (uint32_t b = 0; b < nb; ++b)
+      noc_async_read(acc_w.get_noc_addr((row0 + r) * nb + b),
+                     wp + b * word_bytes, word_bytes);
+    noc_async_read_barrier();
+    const uint8_t* x = reinterpret_cast<const uint8_t*>(wp);
+    for (uint32_t b = 0; b < nb; ++b, x += word_bytes) {
+      const float d = kq_f16_bits_to_f32(kq_load16(x));
+      const uint8_t* qs = x + 2;
+      cb_reserve_back(CB_O, 1);
+      float* outp = reinterpret_cast<float*>(get_write_ptr(CB_O));
+      for (uint32_t ib = 0; ib < 8; ++ib) {
+        const uint16_t qh = kq_load16(x + 34 + 2 * ib);
+        const float dl = d * static_cast<float>(2 * ((qh >> 12) & 7) + 1);
+        const float delta = (qh & 0x8000) ? -0.125f : 0.125f;
+        for (uint32_t l = 0; l < 4; ++l) {
+          const int8_t* grid = reinterpret_cast<const int8_t*>(
+              &kIq1sGrid[qs[l] | (((qh >> (3 * l)) & 7) << 8)]);
+          for (uint32_t j = 0; j < 8; ++j)
+            outp[ib * 32 + l * 8 + j] =
+                dl * (static_cast<float>(grid[j]) + delta);
+        }
+        qs += 4;
+      }
+      noc_async_write(reinterpret_cast<uint32_t>(outp),
+                      acc_o.get_noc_addr(row0 + r, b * 1024), 1024);
+      cb_push_back(CB_O, 1);
+      cb_pop_front(CB_O, 1);
+    }
+    cb_push_back(CB_W, 1);
+    cb_pop_front(CB_W, 1);
+  }
+  noc_async_write_barrier();
+}
+)TTDQ";
+
 struct FusedDecodeWorkloadEntry {
   tt::tt_metal::distributed::MeshWorkload workload;
   tt::tt_metal::KernelHandle kernel;
@@ -2389,16 +2478,18 @@ bool KeepQuantFusedDecodeEnabled() {
   return e == nullptr || e[0] == '\0' || e[0] != '0';
 }
 
-// The fused dispatcher for the whole-decode family — Q6_K (wave 2) and Q4_K
-// (wave 3). Returns nullopt when the shape is not served — the caller falls
+// The fused dispatcher for the whole-decode family — Q6_K (wave 2), Q4_K
+// (wave 3) and IQ1_S (the grouped-MoE wave). Returns nullopt when the shape is
+// not served — the caller falls
 // through to the chain, and the decline is NAMED (a stderr line naming the
 // missing part) whenever the arm was requested, never silent.
 std::optional<ttnn::Tensor> DecodeKeepQuantWordsFusedQK(
     const ttnn::Tensor& w, DType enc, int64_t slice_rows, int64_t nb,
     MeshDevice& device) {
-  VT_CHECK(enc == DType::kQ4_K || enc == DType::kQ6_K,
+  VT_CHECK(enc == DType::kQ4_K || enc == DType::kQ6_K ||
+               enc == DType::kIQ1_S,
            "tenstorrent keep-quant fused decode: encoding not in the served "
-           "set (kQ4_K/kQ6_K)");
+           "set (kQ4_K/kQ6_K/kIQ1_S)");
   if (slice_rows <= 0 || nb <= 0) return std::nullopt;
   if (!KeepQuantFusedDecodeEnabled()) return std::nullopt;
   const uint32_t rows = static_cast<uint32_t>(slice_rows);
@@ -2436,7 +2527,9 @@ std::optional<ttnn::Tensor> DecodeKeepQuantWordsFusedQK(
   // the compile args derive from. Addresses are runtime args (common args,
   // re-set per call below).
   const std::string workload_key =
-      (enc == DType::kQ6_K ? std::string("fusedq6k/") : std::string("fusedq4k/")) +
+      (enc == DType::kQ6_K ? std::string("fusedq6k/")
+       : enc == DType::kQ4_K ? std::string("fusedq4k/")
+                            : std::string("fusediq1s/")) +
       std::to_string(rows) + "x" + std::to_string(nb) + "x" +
       std::to_string(grid.x) + "x" + std::to_string(grid.y);
 
@@ -2485,7 +2578,8 @@ std::optional<ttnn::Tensor> DecodeKeepQuantWordsFusedQK(
     tt::tt_metal::KernelHandle kernel = tt::tt_metal::CreateKernelFromString(
         program,
         enc == DType::kQ6_K ? kKeepQuantDecodeFusedKernelSrc
-                            : kKeepQuantDecodeFusedKernelQ4KSrc,
+        : enc == DType::kQ4_K ? kKeepQuantDecodeFusedKernelQ4KSrc
+                             : kKeepQuantDecodeFusedKernelIQ1SSrc,
         tt::tt_metal::CoreRange(tt::tt_metal::CoreCoord{0, 0},
                                 tt::tt_metal::CoreCoord{grid.x - 1, grid.y - 1}),
         tt::tt_metal::DataMovementConfig{

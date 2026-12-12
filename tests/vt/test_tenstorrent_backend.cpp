@@ -10599,7 +10599,7 @@ TEST_CASE("kTENSTORRENT keep-quant decode stages zero words during capture") {
 // answer. The registered encoding set is EXACTLY {Q4_K, Q8_0}: Q5_K and Q6_K
 // must refuse BY NAME (the owed grouped extension, recorded in the spec's W4
 // plan), so a wrongly-widened kernel reds the refusal legs below.
-TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped registers {Q4_K,Q5_K,Q6_K,Q8_0} and refuses the rest") {
+TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped registers {Q4_K,Q5_K,Q6_K,Q8_0,Q8_K,IQ1_S} and refuses the rest") {
   if (!TenstorrentPresent()) {
     MESSAGE("SKIPPED: no Tenstorrent device on this box");
     return;
@@ -10633,6 +10633,11 @@ TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped registers {Q4_K,Q5_K,Q6_K,Q8_0} an
       put_f16(0, 0.05f + 0.35f * static_cast<float>(rng() % 64) / 64.0f);
       put_f16(2, 0.005f + 0.02f * static_cast<float>(rng() % 32) / 32.0f);
       for (int i = 4; i < 176; ++i) blk[i] = static_cast<uint8_t>(rng() & 0xFF);
+    } else if (enc == vt::DType::kIQ1_S) {
+      // block_iq1_s: f16 d, u8 qs[32], u16 qh[8] = 50 B. d is a finite f16;
+      // the payload bytes are read as integers.
+      put_f16(0, 0.02f + 0.10f * static_cast<float>(rng() % 64) / 64.0f);
+      for (int i = 2; i < 50; ++i) blk[i] = static_cast<uint8_t>(rng() & 0xFF);
     } else {  // Q6_K
       // block_q6_k: ql[128], qh[64], i8 scales[16], f16 d. Same reasoning.
       for (int i = 0; i < 208; ++i) blk[i] = static_cast<uint8_t>(rng() & 0xFF);
@@ -10640,11 +10645,11 @@ TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped registers {Q4_K,Q5_K,Q6_K,Q8_0} an
     }
   };
 
-  // THE ADMITTED ARMS: one call each, E=2 tower, all four encodings. Only
+  // THE ADMITTED ARMS: one call each, E=2 tower, every registered encoding. Only
   // reachability is pinned here — the numerics have their own sweep below.
   for (const vt::DType enc :
        {vt::DType::kQ4_K, vt::DType::kQ5_K, vt::DType::kQ6_K,
-        vt::DType::kQ8_0}) {
+        vt::DType::kQ8_0, vt::DType::kIQ1_S}) {
     const int64_t kBlockBytes = vt::BlockBytes(enc);
     const int64_t kBlockElems = vt::BlockElems(enc);
     constexpr int64_t kE = 2, kN = 8, kP = 3;
@@ -10691,8 +10696,8 @@ TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped registers {Q4_K,Q5_K,Q6_K,Q8_0} an
   }
 
   // THE REFUSE SIDE: kQ4_0 (no TT arm anywhere) must throw naming ITSELF and
-  // the four-encoding registered set — never fall through to a misread, never
-  // silently widen past the set.
+  // the registered set — never fall through to a misread, never silently
+  // widen past the set.
   for (const vt::DType enc : {vt::DType::kQ4_0}) {
     const int64_t kBlockBytes = vt::BlockBytes(enc);
     const int64_t kBlockElems = vt::BlockElems(enc);
@@ -10796,6 +10801,12 @@ TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider i
       put_f16(0, 0.05f + 0.35f * static_cast<float>(rng() % 64) / 64.0f);
       put_f16(2, 0.005f + 0.02f * static_cast<float>(rng() % 32) / 32.0f);
       for (int i = 4; i < 176; ++i) blk[i] = static_cast<uint8_t>(rng() & 0xFF);
+    } else if (enc == vt::DType::kIQ1_S) {
+      // block_iq1_s: f16 d, u8 qs[32], u16 qh[8] = 50 B. d is a finite f16;
+      // qs and qh are integer payload bytes the decode reads exactly (qh
+      // bits 12-15 are the sub-block scale and the delta sign).
+      put_f16(0, 0.02f + 0.10f * static_cast<float>(rng() % 64) / 64.0f);
+      for (int i = 2; i < 50; ++i) blk[i] = static_cast<uint8_t>(rng() & 0xFF);
     } else {  // Q6_K
       // block_q6_k: ql[128], qh[64], i8 scales[16], f16 d. Same reasoning.
       for (int i = 0; i < 208; ++i) blk[i] = static_cast<uint8_t>(rng() & 0xFF);
@@ -10839,8 +10850,27 @@ TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider i
       {2, 1024, 20, 1, -1, vt::DType::kQ6_K,
        "Q6_K 27B mirror: K=5120, N=1024 per-group slice (the 27B pin carries "
        "67 Q6_K tensors)"},
+      // IQ1_S (the grouped-MoE wave): the fused-decode family's IQ1_S member
+      // serves the grouped slice decode. The grouped arm rounds the decoded
+      // weight ONCE to bf16 on the prefill path (P > 1) and keeps exact f32 on
+      // the decode path (P == 1), so this is an ENVELOPE comparison against
+      // both the CPU grouped provider and the analytic bf16-operand reference,
+      // not a bit-exact pin.
+      {3, 8, 1, 1, -1, vt::DType::kIQ1_S,
+       "IQ1_S E=1 dense arm, ids all zero (prefill path rounds the weight to bf16)"},
+      {1, 16, 1, 1, -1, vt::DType::kIQ1_S,
+       "IQ1_S P=1 decode arm (the exact-f32 path)"},
+      {2, 1024, 20, 1, -1, vt::DType::kIQ1_S,
+       "IQ1_S 27B mirror: K=5120, N=1024 per-group slice (the Qwen4 ffn-tail "
+       "shape)"},
   };
+  // VT_TT_GROUPED_ENC_FILTER restricts the sweep to one encoding by its
+  // storage name (e.g. "iq1_s"), so an arm can be gated on its own.
+  const char* enc_filter = std::getenv("VT_TT_GROUPED_ENC_FILTER");
   for (const Shape& s : shapes) {
+    if (enc_filter != nullptr && enc_filter[0] != '\0' &&
+        std::strcmp(vt::Name(s.enc), enc_filter) != 0)
+      continue;
     const int64_t kBlockBytes = vt::BlockBytes(s.enc);
     const int64_t kBlockElems = vt::BlockElems(s.enc);
     const int64_t P = s.p, N = s.n, K = s.k_blocks * kBlockElems, E = s.e;
