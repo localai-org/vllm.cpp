@@ -1305,6 +1305,171 @@ travel through the backend's BFLOAT16 staging buffer), not an accumulation
 wedge. The twin probe asserts 3 entries after the first call and still 3 after
 the second, so removing the store turns it red.
 
+### The M=1 diagnosis: where a decode step's time goes (2026-12-12, item 2 of the Qwen4-perf queue)
+
+The dispatch census says the step is compute-bound inside the big kernels
+(dispatch is 4.7%). This item asks WHICH compute: M = 1 tile-padding waste,
+memory stalls, or serialization, phase by phase. It changes no performance
+and no number; it records a diagnosis.
+
+**Instruments (scratch, reverted before this change; the tree is byte-identical
+to the parent commit).** Two env-gated probes: `VT_Q4EXP_SWEEP=1,8,32` makes the
+W6 speed harness run the SAME prefill-then-decode pair at three prompt lengths in
+ONE process and one model load, and `VT_Q4EXP_SHAPE_CENSUS` counts every
+`vt::MatmulBT`/`MatmulBTQuant`/`MatmulBTQuantGrouped` call by (step, phase-clock
+scope, op, M, N, K, weight dtype) and prints one `[Q4EXP-GRID]` line per distinct
+int8-dot launch geometry. Recipe: the recorded one (`VT_Q4EXP_PHASE_TIMING=sync`,
+`VT_TT_STEP_PHASES=sync`, the DRAM probe on the warm-up rep only), under
+`flock $HOME/gpu.lock`, `taskset 32-63`, two runs. Repeatability across the two:
+decode wall 2470.2 / 2489.1 ms, prefill T = 32 59.68 / 60.39 s, and lm_head
+155.027 / 155.028 ms.
+
+**1. T scaling (timed prefill steps, median of the two runs, ms).** The last
+column is time(T = 32) / time(T = 1); a phase that scales with T pays per token,
+one that stays flat pays a fixed cost.
+
+| Phase | T = 1 | T = 8 | T = 32 | ms/token | fixed | T32/T1 |
+|---|---|---|---|---|---|---|
+| attn HC mix | 270.8 | 2149.5 | 8521.3 | 266.1 | 4.7 | **31.5** |
+| MLP HC mix | 271.2 | 2137.4 | 8525.8 | 266.3 | 4.9 | **31.4** |
+| QSA block | 163.5 | 1227.1 | 5034.6 | 157.1 | 6.4 | **30.8** |
+| GDN block | 2162.2 | 5090.5 | 15203.3 | 420.7 | 1741.5 | 7.0 |
+| MoE block | 841.3 | 5954.4 | 22357.1 | 694.1 | 147.2 | **26.6** |
+| shared expert (SUBSET) | 125.2 | 922.7 | 3651.4 | 113.8 | 11.4 | 29.2 |
+| PLE | 9.2 | 10.1 | 11.3 | 0.07 | 9.1 | 1.2 |
+| lm_head matmul | 155.0 | 154.8 | 154.9 | 0.0 | 155.0 | **1.00** |
+| terminal mixer | 3.9 | 30.6 | 121.2 | 3.8 | 0.1 | 31.0 |
+| step wall | 3889.3 | 16788.7 | 60035.2 | 1811.5 | 2077.8 | 15.4 |
+
+The HC mixes, QSA, the MoE and the mixer are **token-bound with a near-zero
+intercept**: they scale 26-32x for a 32x token increase, so their cost is the
+per-(activation row, weight row) work and not weight streaming. The lm_head is
+**flat**: it streams the same [248320, 2048] weight at every T. GDN is the odd
+one: its T = 1 prefill costs 2.2 s, more than the 0.72 s DECODE step that runs
+the same block, so the prefill and decode GDN are different algorithms and the
+GDN fit is not transferred to the decode column.
+
+**2. The achieved rate per phase (GMAC/s, from the census MACs and the phase
+time).** The same table read as throughput:
+
+| Phase | T = 1 | T = 8 | T = 32 |
+|---|---|---|---|
+| attn HC mix | 0.605 | 0.610 | 0.615 |
+| MLP HC mix | 0.605 | 0.613 | 0.614 |
+| QSA block | 1.749 | 1.858 | 1.812 |
+| GDN block | 0.441 | 1.537 | 2.102 |
+| MoE block | 1.218 | 1.376 | 1.468 |
+| shared expert | 1.003 | 1.091 | 1.102 |
+| lm_head matmul | 3.282 | 3.285 | 3.284 |
+| PLE (ttnn bf16) | 2.245 (71.8 padded) | 15.901 | **59.075** |
+
+**The rate barely rises with M.** The custom keep-quant kernels read 0.605 ->
+0.615 GMAC/s on the HC mixes, 1.75 -> 1.81 on QSA, 1.22 -> 1.47 on the MoE and
+3.28 flat on the lm_head; only GDN improves (0.44 -> 2.1), and GDN is the one
+phase whose prefill and decode algorithms differ. The one ttnn bf16 TILE matmul in
+the table reaches **59-72 GMAC/s** on this chip (the PLE phase, whose two
+matmuls are the only pure ttnn GEMMs in the step). That is the measured dense
+matmul rate the cross-check uses: 118-144 GFLOP/s with fp32 accumulation. The
+keep-quant path delivers **2-5%** of it.
+
+**3. Per-op census of the decode step (M = 1, one token).** `util` is useful
+MACs / (padded_M * K * N) with padded_M = ceil(M/32)*32.
+
+| Phase | Op | M | K | N | Weight | calls | padded_M | util |
+|---|---|---|---|---|---|---|---|---|
+| attn HC | MBTQ | 1 | 8192 | 256 | Q8_0 | 39 | 1 | 1.00 |
+| attn HC | MBTQ | 1 | 8192 | 4 | Q8_0 | 39 | 1 | 1.00 |
+| attn HC | MBTQ | 1 | 256 | 8192 | Q4_K | 39 | 1 | 1.00 |
+| MLP HC | MBTQ | 1 | 8192 | 256 | Q8_0 | 39 | 1 | 1.00 |
+| MLP HC | MBTQ | 1 | 8192 | 4 | Q8_0 | 39 | 1 | 1.00 |
+| MLP HC | MBTQ | 1 | 256 | 8192 | Q4_K | 39 | 1 | 1.00 |
+| GDN | MBTQ | 1 | 2048 | 32 | Q8_0 | 60 | 1 | 1.00 |
+| GDN | MBTQ | 1 | 2048 | 4096 | Q4_K | 30 | 1 | 1.00 |
+| GDN | MBTQ | 1 | 4096 | 2048 | Q4_K | 30 | 1 | 1.00 |
+| GDN | MBTQ | 1 | 2048 | 8192 | Q4_K | 30 | 1 | 1.00 |
+| QSA | MBTQ | 1 | 2048 | 512 | Q5_K | 20 | 1 | 1.00 |
+| QSA | MBTQ | 1 | 4096 | 2048 | Q5_K | 10 | 1 | 1.00 |
+| QSA | MBTQ | 1 | 2048 | 8192 | Q5_K | 10 | 1 | 1.00 |
+| QSA | MBT | 1 | 2048 | 128 | BF16 | 10 | 32 | **0.031** |
+| QSA | MBT | 1 | 2048 | 512 | BF16 | 10 | 32 | **0.031** |
+| MoE | MBTQ | 1 | 2048 | 512 | IQ1_S | 384 | 1 | 1.00 |
+| MoE | MBTQ | 1 | 2048 | 512 | IQ2_XXS | 128 | 1 | 1.00 |
+| MoE | MBTQ | 1 | 2048 | 512 | IQ1_M | 128 | 1 | 1.00 |
+| MoE | MBTQ | 1 | 512 | 2048 | IQ2_XXS | 256 | 1 | 1.00 |
+| MoE | MBTQ | 1 | 512 | 2048 | IQ2_XS | 64 | 1 | 1.00 |
+| MoE | MBT | 1 | 2048 | 256 | BF16 | 40 | 32 | **0.031** |
+| shared expert | MBTQ | 1 | 2048 | 512 | Q5_K | 80 | 1 | 1.00 |
+| shared expert | MBTQ | 1 | 512 | 2048 | Q5_K | 40 | 1 | 1.00 |
+| lm_head | MBTQ | 1 | 2048 | 248320 | Q4_K | 1 | 1 | 1.00 |
+| PLE | MBT | 1 | 2048 | 2048 | BF16 | 1 | 32 | **0.031** |
+| PLE | MBT | 1 | 2048 | 8192 | BF16 | 1 | 32 | **0.031** |
+| terminal mixer | MBTQ | 1 | 8192 | 256 | Q8_0 | 1 | 1 | 1.00 |
+| terminal mixer | MBTQ | 1 | 256 | 8192 | Q8_0 | 1 | 1 | 1.00 |
+
+1507 `MatmulBTQuant` calls, exactly the census count. **The tile grid actually
+used, from the code and the `[Q4EXP-GRID]` lines:**
+- The dense keep-quant arm (`MatmulBTQuantInt8DotKernel`, `tenstorrent_keepquant.cpp:2947`)
+  launches on **grid 11x10 = 110 cores**, column-split in 4-float groups
+  (`tcols = 4*ceil(ceil(N/4)/110)`: 4 at N = 256, 8 at N = 512, 20 at N = 2048,
+  40 at N = 4096, 76 at N = 8192, 2260 at N = 248320), with the activation rows
+  in m-tiles of at most 8 (`mtile`). **M is exact: this kernel has no M padding
+  and no 32-row tile.** At M = 1 it is already a GEMV-shaped loop: one weight
+  row read, then one dot per activation row. Its arithmetic intensity is 1 MAC
+  per weight element.
+- The elementwise arm (`MatmulBTKernel`, `tenstorrent_ops.cpp:154`) is a stock
+  `ttnn::matmul` on TILE operands, so its logical tile grid is
+  `ceil(M/32) x ceil(N/32)` and an M = 1 call does 32 rows of work. The physical
+  core assignment is ttnn's own default program config and was not
+  instrumented.
+
+**4. The decode step decomposed (median of the two runs, wall 2479.7 ms).**
+Same-binary phase clock; the intercepts of the T fit split each shared-path
+phase into its flat and token-bound parts.
+
+| Cause | ms | Share | Evidence |
+|---|---|---|---|
+| Token-bound work (scalar quantized dot) | **2108** | 85.0% | the T-fit slopes applied at M = 1: 266 HC x2, 157 QSA, 694 MoE, 4 mixer, plus GDN's whole decode time (721; its prefill intercept is not transferred, see 1) |
+| Fixed work (weight streaming / NOC latency) | **328** | 13.2% | the fit intercepts: lm_head 155 (flat, 286 MB at 1.85 GB/s), MoE 147, PLE 9.2, QSA 6.4, HC 9.6 |
+| Non-matmul buckets (write-backs, embed, rope, gap) | 12 | 0.5% | the phase table |
+| Residual | 32 | 1.3% | QSA's decode block is 204.4 ms against 163.5 at prefill T = 1 (+41, the paged attention over the 32-token past), less the fit's own error on the other phases |
+| Dispatch / launch | **117** | 4.7% | the census above (8.5 us x ~13.8k); **a SUBSET of the token-bound row, not additive** |
+| M = 1 tile padding (ttnn TILE calls only) | **24** | 1.0% | (padded - useful) = 1706.5 MMAC / 71.8 GMAC/s; also a SUBSET of the token-bound row |
+
+The whole step moves 1738 MB of weight and computes 3313 MMAC in 2479.7 ms:
+**1.34 GMAC/s useful (0.70 GB/s of weight)**. The best single op in the step is
+the lm_head at 3.28 GMAC/s and 1.85 GB/s, and the ttnn bf16 arm's best is
+4.6 GB/s at M = 1.
+
+**5. What the ranking rejects, by measurement.**
+- **Tile padding is not the cause.** Only the four `MatmulBT` shape classes pad
+  M (util 0.031); every dominant matmul is an M-exact custom kernel. The whole
+  padding waste is 24 ms, 1% of the step, even at the ttnn rate.
+- **Batching rows to fill the tile is not the lever.** The same kernels at
+  M = 32 gain only 1.19-1.32x per token (1.87 s/token at T = 32 against 2.48 s
+  at decode), because the rate is flat in M.
+- **Memory bandwidth is not the wall.** The step runs at 0.7 GB/s of weight,
+  and every phase is 2-5% of the ttnn rate, while its M-scaling is linear: the
+  cost is per-dot work, not per-weight-byte.
+
+**6. The cheapest red-first fix (proposed, NOT implemented).** The top cause is
+the per-dot cost inside the int8-dot kernel, and the measured K-dependence says
+where it goes: the rate is 0.61 GMAC/s at K = 256 (HC), 1.4 at K = 2048 (GDN,
+QSA), 3.3 at K = 2048 with N = 248320 (lm_head). Short dots run at a quarter of
+long ones, so the per-weight-row `noc_async_read` + `noc_async_read_barrier`
+(`tenstorrent_keepquant.cpp`, the int8-dot kernel's row loop) is not hidden
+behind the dot. **Proposal: double-buffer the weight row (two `CB_W` pages,
+prefetch row n+1 before dotting row n)**, which is bit-exact by construction
+(the same bytes, the same dot, only the read schedule changes). Expected gain:
+the HC pair (543 ms, 330 MMAC) from 0.61 GMAC/s to the K = 2048 rate of
+1.4 GMAC/s is about **-310 ms**, and to the lm_head's 3.3 GMAC/s about
+**-440 ms** (12-18% of the step). Risk: low (no numeric change), but it is a
+shared-kernel change and needs its own row and review.
+The alternative with more upside and more risk is to route an M = 1 dense call
+whose decoded twin already exists (the HC mix's `decoded_f32`) through the ttnn
+`kMatmulBT` arm: at 59-72 GMAC/s the HC pair would fall to about 20 ms
+(**-520 ms**), at the cost of bf16 rounding (a band, not the exact gate) and
+the twin's device memory.
+
 ## Owed
 
 - The Tenstorrent arm itself (waves W4-W6 above; W1 through W5b landed, and
