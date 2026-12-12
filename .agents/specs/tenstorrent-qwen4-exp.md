@@ -988,6 +988,84 @@ when its case runs alone, 11.009 GiB when it runs last in the binary --
 device, the retention class ISSUE-LOCAL-01M3918K0WTSCZ2X1S2WZA5NHW already
 records. The 6.320 GiB in the W6 memory table is the isolated measurement.
 
+### The chain divergence classification (2026-12-12, item 4 of the Qwen4-perf queue)
+
+The chain case now carries a near-tie instrument
+(`tests/vllm/models/test_qwen4_exp_tt_w6.cpp`, test-side, always on at a
+disagreement, gate UNCHANGED at `CHECK(agree == rows)`). At every disagreeing
+position it prints both arms' top-5 (`id:logit`), each arm's top1-top2 margin,
+the CROSS gap between the two arms' chosen tokens ON EACH ARM, the rank each
+arm's winner holds on the other arm, and a class from the minimum cross gap:
+near-tie at 0.10 / 0.25 / 0.50, hard above 0.50, or INVALID when either arm's
+chosen logits are non-finite. The cross gap is the classifier because it is the
+quantity a flip needs: on an arm where the two candidates sit within the band,
+a perturbation of that arm's own measured size flips the decision. A non-finite
+logit is not a wide margin and is never counted as hard -- the arm produced no
+number.
+
+**THE FIVE ISOLATED DISAGREEMENTS ARE ALL NEAR-TIES.** Alone in its process
+(three runs, identical numbers), 31 of 36 agree, disagreements at 1, 7, 25, 30,
+34:
+
+| pos | CPU winner (logit, top1-top2) | TT winner (logit, top1-top2) | cross gap CPU | cross gap TT | other winner's rank CPU/TT | class |
+|---|---|---|---|---|---|---|
+| 1 | 16 (19.6912, 0.0278) | 17 (19.8099, 0.0042) | 0.0278 | 0.0042 | 2 / 2 | near-tie <= 0.10 |
+| 7 | 8964 (11.4640, 0.1373) | 6165 (11.0780, 0.0231) | 0.4330 | 0.1657 | 5 / 5 | near-tie <= 0.25 |
+| 25 | 2414 (21.3643, 0.0716) | 777 (21.4786, 0.0694) | 0.0716 | 0.0694 | 2 / 2 | near-tie <= 0.10 |
+| 30 | 21246 (19.4951, 0.1895) | 73766 (19.2759, 0.0945) | 0.1895 | 0.0945 | 2 / 2 | near-tie <= 0.10 |
+| 34 | 271 (17.6557, 0.1228) | 1921 (17.4175, 0.1695) | 0.1228 | 0.1695 | 2 / 2 | near-tie <= 0.25 |
+
+Counts: 3 at <= 0.10, 2 at <= 0.25, 0 at <= 0.50, 0 hard, 0 invalid. Position 7
+is a genuine five-way tie: each arm's winner is rank 5 on the other arm.
+
+**THE IN-SUITE DISAGREEMENTS ARE NOT THESE NEAR-TIES AMPLIFIED; THEY ARE A
+CORRUPTION.** In-suite (loader, full forward, memory peak, then the chain, one
+lane per run) three runs read:
+
+| run | agree | last-position rel_rms | worst position rel_rms | classes (<=0.10 / <=0.25 / <=0.50 / hard / invalid) |
+|---|---|---|---|---|
+| A | 1/36 | 0.738481 | 1.0 at 1 | 4 / 0 / 1 / 2 / 28 |
+| B | 11/36 | 0.840221 | 1.18885 at 32 | 0 / 3 / 3 / 19 / 0 |
+| C | 1/36 | 0.738481 | 1.0 at 1 | 4 / 0 / 1 / 2 / 28 |
+
+The CPU chain is BYTE-IDENTICAL in every run of both tables; only the TT chain
+moves. In runs A and C, 28 of the 35 TT top-5 lines are all-`nan` (one more is
+all-zero). Run B has no `nan` but a finite, uncorrelated distribution: at
+position 32 the CPU winner is 3433 at 21.9517 and the TT winner is 17 at
+10.922, with the CPU winner at TT rank 161 and the TT winner at CPU rank 47469.
+So the in-suite run does show new hard divergences, and they are invalid
+readings: the TT arm's logits are non-finite or unrelated, not a model that
+disagrees by a margin. That is the in-process order dependence the `## Now`
+note assigns to `BACKEND-TENSTORRENT-KEEPQUANT-OUT-SLICE` (PR #3625), with the
+retention class of `BACKEND-TENSTORRENT-KEEPQUANT-SHADOW-RETENTION` (PR #3628).
+
+**DETERMINISM.** The isolated reading is stable: 31/36 and 0.125648 at the last
+position in all three runs, the five disagreement lines identical to every
+printed digit. The in-suite reading is NOT stable: two runs of the same binary
+and filter read 1/36 and one reads 11/36, with 28 invalids against 0. A gate
+whose verdict moves between identical runs cannot be given a band that means
+anything.
+
+**PROPOSAL: (a) KEEP THE EXACT CHAIN GATE, with this near-tie record.** The
+evidence: (i) the isolated disagreements are all within 0.25, but a band gate
+would not change the in-suite verdict -- runs A and C still carry 28 invalid
+positions and 2 hard ones, so a band that admits near-ties and rejects invalid
+logits still fails; (ii) the in-suite reading is not reproducible (1/36 vs
+11/36), so any band would be flaky by construction; (iii) ratifying a band now
+would accept a number that the arm does not produce deterministically.
+
+For completeness, the exact band that would be proposed IF the developer ever
+ratifies one: a disagreement is allowed only when both arms' chosen logits are
+finite AND min(cross gap) <= 0.25 nats; invalid is never allowed. It needs
+explicit developer ratification and is NOT implemented. The exact gate stays
+until #3625 and #3628 close.
+
+**NO SPECIFIC FIX IS PROPOSED.** The corruption does not localize to one op
+from this data: it appears only after preceding cases in the same process, it
+moves between runs, and in run B it is a finite but unrelated distribution
+rather than a single tensor. It is the order-dependence class already owned,
+and a fix belongs to those rows, not to this one.
+
 ### The first serving-speed numbers (W6)
 
 **FIRST NUMBERS, NOT A CEILING.** The arm measured is the functional W6 forward
@@ -1233,10 +1311,12 @@ the second, so removing the store turns it red.
   W6 is PARTIAL: the forward completes, the first token matches, the logits
   band is re-adjudicated, and the multi-token chain gate is RED).
 - The multi-token chain (W6): the teacher-forced greedy chain over the 36
-  prompt positions agrees at 31 of 36, first disagreement at position 1. The
-  single-token gate is one bit; a decode loop that turns the prefill chain into
-  a generated one, and a decision on what chain agreement the arm is claiming,
-  are owed.
+  prompt positions agrees at 31 of 36 alone, first disagreement at position 1.
+  The single-token gate is one bit; a decode loop that turns the prefill chain
+  into a generated one is owed. The chain-agreement decision is recorded
+  (2026-12-12, `## Outcome (W6)`): the exact gate stays, because the in-suite
+  reading is a non-finite/uncorrelated corruption owned by #3625, not a set of
+  near-ties, and no band is ratified.
 - The tap instrument's order-dependence (W6): `VT_Q4EXP_LAYER_FP` changes the
   TT result deterministically (0.118368 armed vs 0.125648 plain), so any
   number measured under it is a serialized execution. The cause is open.
