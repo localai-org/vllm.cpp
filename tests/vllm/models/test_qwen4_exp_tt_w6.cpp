@@ -43,8 +43,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vllm/model_executor/models/dense_device_glue.h"
@@ -995,6 +997,7 @@ TEST_CASE("qwen4_exp TT W6: the greedy chain over every prompt position, TT vs C
   int64_t first = -1;
   double worst_row_rel = 0.0;
   int64_t worst_row = -1;
+  int64_t near_10 = 0, near_25 = 0, near_50 = 0, hard = 0, invalid = 0;
   for (int64_t t = 0; t < rows; ++t) {
     const size_t base = static_cast<size_t>(t) * static_cast<size_t>(cpu.vocab);
     int32_t bc = 0, bt = 0;
@@ -1013,20 +1016,88 @@ TEST_CASE("qwen4_exp TT W6: the greedy chain over every prompt position, TT vs C
       ++agree;
     } else {
       if (first < 0) first = t;
-      // The margins at a disagreement say whether it is a tie-break or a real
-      // disagreement: a flip between two logits 1e-3 apart is bf16 noise, one
-      // between a winner and a runner-up nats apart is not.
-      float second_c = -INFINITY, second_t = -INFINITY;
-      for (int64_t i = 0; i < cpu.vocab; ++i) {
-        if (i != bc) second_c = std::max(second_c, cpu.logits[base + static_cast<size_t>(i)]);
-        if (i != bt) second_t = std::max(second_t, tt.logits[base + static_cast<size_t>(i)]);
+      // THE NEAR-TIE INSTRUMENT. A disagreement is either a tie-break or a
+      // real split, and the margins alone do not say which: a winner 0.1 ahead
+      // on one arm can still be 2 nats behind on the other. So for each arm
+      // this records the top-k logits, the top1-top2 margin, the CROSS gap
+      // between the two arms' chosen tokens on that arm, and the rank each
+      // arm's winner holds on the other arm. The CROSS gap is the number that
+      // classifies: if on at least ONE arm the two candidates sit within the
+      // band, a perturbation of that arm's size flips the decision, and the
+      // disagreement is a near-tie. It is HARD when both arms separate them by
+      // more than the band.
+      constexpr int kTopK = 5;
+      const auto topk = [&](const std::vector<float>& v) {
+        std::vector<std::pair<double, int32_t>> all;
+        all.reserve(static_cast<size_t>(cpu.vocab));
+        for (int64_t i = 0; i < cpu.vocab; ++i) {
+          all.emplace_back(v[base + static_cast<size_t>(i)], static_cast<int32_t>(i));
+        }
+        std::partial_sort(all.begin(), all.begin() + kTopK, all.end(),
+                          [](const std::pair<double, int32_t>& a,
+                             const std::pair<double, int32_t>& b) {
+                            return a.first > b.first;
+                          });
+        all.resize(kTopK);
+        return all;
+      };
+      const auto rank_of = [&](const std::vector<float>& v, int32_t id) {
+        int64_t rank = 1;
+        const double x = v[base + static_cast<size_t>(id)];
+        for (int64_t i = 0; i < cpu.vocab; ++i) {
+          if (v[base + static_cast<size_t>(i)] > x) ++rank;
+        }
+        return rank;
+      };
+      const auto tc = topk(cpu.logits);
+      const auto tt5 = topk(tt.logits);
+      const double margin_c = tc[0].first - tc[1].first;
+      const double margin_t = tt5[0].first - tt5[1].first;
+      const double gap_c = cpu.logits[base + static_cast<size_t>(bc)] -
+                           cpu.logits[base + static_cast<size_t>(bt)];
+      const double gap_t = tt.logits[base + static_cast<size_t>(bt)] -
+                           tt.logits[base + static_cast<size_t>(bc)];
+      // A non-finite logit is NOT a wide margin: the arm did not produce a
+      // number, so there is no gap to measure and no band to classify it in.
+      // It is counted separately and never as a "hard" disagreement.
+      const bool finite = std::isfinite(gap_c) && std::isfinite(gap_t);
+      const double min_gap = finite ? std::min(gap_c, gap_t) : 0.0;
+      const int64_t rank_c_of_t = rank_of(cpu.logits, bt);
+      const int64_t rank_t_of_c = rank_of(tt.logits, bc);
+      // std::string, not const char*: doctest 2.5.2's toString(const char*)
+      // prints "1" for a char pointer held in a variable (the inline literal
+      // works), so the band name would be lost in the log.
+      const std::string band =
+          !finite ? "invalid(non-finite logits)"
+          : min_gap <= 0.10   ? "near-tie<=0.10"
+          : min_gap <= 0.25   ? "near-tie<=0.25"
+          : min_gap <= 0.50   ? "near-tie<=0.50"
+                              : "hard>0.50";
+      if (!finite) {
+        ++invalid;
+      } else if (min_gap <= 0.10) {
+        ++near_10;
+      } else if (min_gap <= 0.25) {
+        ++near_25;
+      } else if (min_gap <= 0.50) {
+        ++near_50;
+      } else {
+        ++hard;
       }
       MESSAGE("W6 chain disagreement at " << t << ": CPU " << bc << " ("
               << cpu.logits[base + static_cast<size_t>(bc)] << ", margin "
-              << cpu.logits[base + static_cast<size_t>(bc)] - second_c
-              << ") vs TT " << bt << " ("
+              << margin_c << ", cross-gap " << gap_c << ", TT winner rank "
+              << rank_c_of_t << ") vs TT " << bt << " ("
               << tt.logits[base + static_cast<size_t>(bt)] << ", margin "
-              << tt.logits[base + static_cast<size_t>(bt)] - second_t << ")");
+              << margin_t << ", cross-gap " << gap_t << ", CPU winner rank "
+              << rank_t_of_c << ") | min cross-gap "
+              << (finite ? std::to_string(min_gap) : std::string("n/a"))
+              << " -> " << band);
+      std::string tkc, tkt;
+      for (const auto& p : tc) tkc += std::to_string(p.second) + ":" + std::to_string(p.first) + " ";
+      for (const auto& p : tt5) tkt += std::to_string(p.second) + ":" + std::to_string(p.first) + " ";
+      MESSAGE("W6 chain   CPU top" << kTopK << ": " << tkc);
+      MESSAGE("W6 chain   TT  top" << kTopK << ": " << tkt);
     }
     const double row_rel = std::sqrt(sum_d / std::max(1e-30, sum_c));
     if (row_rel > worst_row_rel) { worst_row_rel = row_rel; worst_row = t; }
@@ -1040,6 +1111,10 @@ TEST_CASE("qwen4_exp TT W6: the greedy chain over every prompt position, TT vs C
           << ", first disagreement at position " << first
           << ", worst per-position rel_rms " << worst_row_rel
           << " at position " << worst_row);
+  MESSAGE("W6 chain disagreement classes by min cross-gap: near-tie<=0.10 "
+          << near_10 << ", <=0.25 " << near_25 << ", <=0.50 " << near_50
+          << ", hard>0.50 " << hard << ", invalid(non-finite logits) "
+          << invalid);
   std::string chain;
   for (int32_t id : chain_tt) chain += std::to_string(id) + " ";
   MESSAGE("W6 TT chain: " << chain);
