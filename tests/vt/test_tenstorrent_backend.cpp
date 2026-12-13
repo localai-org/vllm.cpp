@@ -17055,3 +17055,142 @@ TEST_CASE("kTENSTORRENT kMatmulBTQuant int8-dot weight-prefetch microbench (HC K
     backend.Free(mem_o);
   }
 }
+
+// TT-GDN-STATE-INPLACE: the decode state commit at the production geometry
+// (Hv=48, Dv=Dk=128, ONE sequence slot). When the batch covers every slot in
+// order the commit's exact indexed_fill pass rewrites the whole cache only to
+// hand the result to a copy that rewrites the same bytes again; the in-place
+// arm copies the step's rows straight into the served shadow. The state and the
+// output must stay BIT-IDENTICAL, and the committed device bytes must halve.
+// RED-FIRST: before the in-place arm existed both arms ran the scatter and the
+// byte count was the same 4x the slot row on each, so the bytes CHECK failed.
+TEST_CASE("kTENSTORRENT kGdnDecode state commit: in-place identity arm is bit-identical and moves fewer bytes") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  Backend& tt = *vt::TryGetBackend(DeviceType::kTENSTORRENT);
+  constexpr int64_t Dk = 128, Dv = 128, Hk = 8, Hv = 48;
+  constexpr int64_t B = 1, slots = 1;
+  constexpr int reps = 10;
+  uint32_t s = 91000u;
+  std::vector<float> q(static_cast<size_t>(B * Hk * Dk)), k(q.size()),
+      v(static_cast<size_t>(B * Hv * Dv)), g(static_cast<size_t>(B * Hv)),
+      beta(static_cast<size_t>(B * Hv));
+  for (float& x : q) x = GdnLcg(s);
+  for (float& x : k) x = GdnLcg(s);
+  for (float& x : v) x = GdnLcg(s);
+  for (float& x : g) x = 0.24f * GdnLcg(s);
+  for (float& x : beta) x = 0.75f + 0.5f * GdnLcg(s);
+  // On-manifold q/k: l2-normalized rows (the kernel expects it).
+  for (int64_t r = 0; r < B * Hk; ++r) {
+    for (std::vector<float>* vec : {&q, &k}) {
+      float ss = 0.0f;
+      for (int64_t j = 0; j < Dk; ++j) {
+        const float x = (*vec)[static_cast<size_t>(r * Dk + j)];
+        ss += x * x;
+      }
+      const float inv = 1.0f / std::sqrt(ss + 1e-6f);
+      for (int64_t j = 0; j < Dk; ++j) (*vec)[static_cast<size_t>(r * Dk + j)] *= inv;
+    }
+  }
+  std::vector<float> cache0(static_cast<size_t>(slots * Hv * Dv * Dk));
+  for (float& x : cache0) x = 0.05f * GdnLcg(s);
+
+  // One arm: its own host cache (hence its own device shadow slot), the same
+  // initial bytes, and the same step sequence. Returns the state, the out and
+  // the median per-step wall.
+  auto run_arm = [&](bool inplace, std::vector<float>& state,
+                     std::vector<float>& out, uint64_t& commit_bytes) {
+    setenv("VT_TT_GDN_STATE_INPLACE", inplace ? "1" : "0", 1);
+    state = cache0;
+    out.assign(static_cast<size_t>(B * Hv * Dv), 0.0f);
+    void* mq = tt.Alloc(q.size() * sizeof(float));
+    void* mk = tt.Alloc(k.size() * sizeof(float));
+    void* mv = tt.Alloc(v.size() * sizeof(float));
+    void* mg = tt.Alloc(g.size() * sizeof(float));
+    void* mb = tt.Alloc(beta.size() * sizeof(float));
+    void* ms = tt.Alloc(state.size() * sizeof(float));
+    void* mo = tt.Alloc(out.size() * sizeof(float));
+    void* mi = tt.Alloc(sizeof(int32_t));
+    Queue qq = tt.CreateQueue();
+    tt.Copy(qq, mq, q.data(), q.size() * sizeof(float));
+    tt.Copy(qq, mk, k.data(), k.size() * sizeof(float));
+    tt.Copy(qq, mv, v.data(), v.size() * sizeof(float));
+    tt.Copy(qq, mg, g.data(), g.size() * sizeof(float));
+    tt.Copy(qq, mb, beta.data(), beta.size() * sizeof(float));
+    tt.Copy(qq, ms, state.data(), state.size() * sizeof(float));
+    const int32_t zero_idx = 0;
+    tt.Copy(qq, mi, &zero_idx, sizeof(zero_idx));
+    Tensor tq = Tensor::Contiguous(mq, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {B, Hk, Dk});
+    Tensor tk = Tensor::Contiguous(mk, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {B, Hk, Dk});
+    Tensor tv = Tensor::Contiguous(mv, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {B, Hv, Dv});
+    Tensor tg = Tensor::Contiguous(mg, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {B, Hv});
+    Tensor tb = Tensor::Contiguous(mb, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {B, Hv});
+    Tensor ts = Tensor::Contiguous(ms, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {slots, Hv, Dv, Dk});
+    Tensor ti = Tensor::Contiguous(mi, vt::DType::kI32, Device{DeviceType::kTENSTORRENT, 0}, {1});
+    Tensor to = Tensor::Contiguous(mo, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {B, Hv, Dv});
+    vt::GdnArgs args;
+    args.scale = 1.0f / std::sqrt(static_cast<float>(Dk));
+    // Warm (cold programs, shadow upload), then time `reps` steps.
+    vt::GdnDecode(qq, to, tq, tk, tv, tg, tb, ts, args, &ti);
+    tt.Copy(qq, out.data(), mo, out.size() * sizeof(float));  // drain
+    vt::tenstorrent::ResetGdnShadowTraffic();
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < reps; ++i) vt::GdnDecode(qq, to, tq, tk, tv, tg, tb, ts, args, &ti);
+    tt.Copy(qq, out.data(), mo, out.size() * sizeof(float));  // forces completion
+    const auto t1 = std::chrono::steady_clock::now();
+    commit_bytes = vt::tenstorrent::GetGdnShadowTraffic().state_commit_bytes;
+    tt.Copy(qq, state.data(), ms, state.size() * sizeof(float));
+    tt.Free(mq); tt.Free(mk); tt.Free(mv); tt.Free(mg); tt.Free(mb);
+    tt.Free(ms); tt.Free(mo); tt.Free(mi);
+    return std::chrono::duration<double, std::milli>(t1 - t0).count() / reps;
+  };
+
+  std::vector<float> st_base, st_inpl, out_base, out_inpl;
+  uint64_t bytes_base = 0, bytes_inpl = 0;
+  // Interleaved A-B-A-B-A-B (three arm runs each) so both arms see the
+  // same host conditions.
+  double t_base = 0.0, t_inpl = 0.0;
+  for (int rep = 0; rep < 3; ++rep) {
+    t_base += run_arm(false, st_base, out_base, bytes_base);
+    t_inpl += run_arm(true, st_inpl, out_inpl, bytes_inpl);
+  }
+  t_base /= 3.0;
+  t_inpl /= 3.0;
+  MESSAGE("kGdnDecode state commit Hv=", Hv, " slots=", slots, " B=", B,
+          ": baseline ", t_base, " ms/step commit_bytes=", bytes_base,
+          "; in-place ", t_inpl, " ms/step commit_bytes=", bytes_inpl);
+  CHECK(st_base.size() == st_inpl.size());
+  CHECK(std::memcmp(st_base.data(), st_inpl.data(), st_base.size() * sizeof(float)) == 0);
+  CHECK(std::memcmp(out_base.data(), out_inpl.data(), out_base.size() * sizeof(float)) == 0);
+  // Exactly the two in-place passes instead of the scatter's four.
+  CHECK(bytes_inpl * 2 == bytes_base);
+
+  // Mechanism probe: with g = 0 (no decay) and beta = 0 the rank-1 update is
+  // exactly zero, so the committed cache is the GATHERED state re-committed.
+  // Its distance from the initial bytes is the one-hot matmul's own rounding,
+  // not the step's, and it is why the exact-gather arm is not bit-identical
+  // today: the matmul rounds its inputs. If this reads 0 the direct-address
+  // arm would be bit-exact.
+  {
+    std::vector<float> saved_beta = beta, saved_g = g;
+    for (float& x : beta) x = 0.0f;
+    for (float& x : g) x = 0.0f;
+    std::vector<float> st_probe, out_probe;
+    uint64_t cb = 0;
+    run_arm(true, st_probe, out_probe, cb);
+    float max_abs = 0.0f;
+    int64_t changed = 0;
+    for (size_t i = 0; i < st_probe.size(); ++i) {
+      const float d = std::fabs(st_probe[i] - cache0[i]);
+      max_abs = std::max(max_abs, d);
+      if (d != 0.0f) ++changed;
+    }
+    MESSAGE("kGdnDecode gather mechanism (g=0, beta=0): cache max_abs=", max_abs,
+            " changed=", changed, "/", st_probe.size());
+    beta = saved_beta;
+    g = saved_g;
+    unsetenv("VT_TT_GDN_STATE_INPLACE");
+  }
+}

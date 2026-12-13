@@ -659,6 +659,13 @@ inline std::atomic<uint64_t>& GdnDecodeSteps() {
   static std::atomic<uint64_t> v{0};
   return v;
 }
+// Device bytes the decode state COMMIT moves: 2x the slot row when the rows
+// land in place with one copy, 4x when the full-cache indexed_fill pass runs
+// first (read old + write new, then read new + write cache).
+inline std::atomic<uint64_t>& GdnStateCommitBytes() {
+  static std::atomic<uint64_t> v{0};
+  return v;
+}
 
 // ---- GDN decode idx-derived device constants (BACKEND-TENSTORRENT-GDN-DEVICE-PURE)
 // The captured decode step may not cross PCIe in-region (trace capture
