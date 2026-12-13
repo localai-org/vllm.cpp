@@ -430,8 +430,13 @@ static inline float kq_vec_dot_q6_K_q8_K(const uint8_t* xblock,
       const uint8_t* qh = xblock + 128 + (j >> 2);
       const int8_t* yq = q8 + j;
       for (uint32_t l0 = 0; l0 < 32; l0 += 8) {
-        // Unrolled over the eight lanes so aux32[m] is a compile-time
-        // index and the accumulators stay in registers.
+        // sbase is constant across the eight lanes (l0 is a multiple of 8 and
+        // j of 128), so the four scale bytes load once per group.
+        const uint32_t sbase = 192 + ((j + l0) >> 4);
+        const int32_t s0 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase]));
+        const int32_t s1 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 2]));
+        const int32_t s2 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 4]));
+        const int32_t s3 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 6]));
 #pragma GCC unroll 8
         for (uint32_t m = 0; m < 8; ++m) {
           const uint32_t l = l0 + m;
@@ -442,11 +447,6 @@ static inline float kq_vec_dot_q6_K_q8_K(const uint8_t* xblock,
           const int32_t v1 = static_cast<int32_t>((qb & 0xF) | (((hb >> 2) & 3) << 4)) - 32;
           const int32_t v2 = static_cast<int32_t>((qa >> 4) | (((hb >> 4) & 3) << 4)) - 32;
           const int32_t v3 = static_cast<int32_t>((qb >> 4) | (((hb >> 6) & 3) << 4)) - 32;
-          const uint32_t sbase = 192 + ((j + l) >> 4);
-          const int32_t s0 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase]));
-          const int32_t s1 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 2]));
-          const int32_t s2 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 4]));
-          const int32_t s3 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 6]));
           const int8_t* q = yq + l;
           aux32[m] += s0 * (q[0] * v0);
           aux32[m] += s1 * (q[32] * v1);
