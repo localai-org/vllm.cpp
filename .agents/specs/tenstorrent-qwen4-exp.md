@@ -1598,8 +1598,79 @@ change moves no arithmetic.
 gather is not where the time is. The indexer's compress (16.8) and logits (5.45)
 are 10.5% together and are dot-shaped work, not redundancy.
 
+### The GDN recurrence state commit (2026-12-13, lever 2 of the GDN/QSA attribution)
+
+The sub-attribution put 22.0 ms of `gdn.recur`'s 56.3 in the two state ends
+(gather 8.1, commit 13.9). This item opened both, measured the mechanism at the
+production geometry, and landed the one bit-exact half. Issue
+ISSUE-LOCAL-01M9R9QG92A36958GM2B48C0B0.
+
+**The mechanism, measured** (B=1, one slot, Hv=48, Dv=Dk=128, so
+`F = SplitFactor(786432) = 6`; one lane under `flock $HOME/gpu.lock`,
+`taskset --cpu-list 96-127` -- NUMA node 3, the 2026-12-13 zone):
+
+- The gather is `matmul(one_hot [B*F, slots*F], shadow [slots*F, blk])`
+  (`UploadOneHot`, `GdnDecodeKernel`). At B = slots = 1 the one-hot has exactly
+  one nonzero per row, so the product materialises **one copy of the slot row**,
+  not `B*Hv` copies. What it pays is tile padding: M = 6 and K = 6 are both
+  padded to 32, so 32*32*131072 MACs compute 6*6*131072 useful ones (28x), and
+  the padded output writes 16 MiB for a 3 MiB row (5.3x).
+- **The gather rounds.** With g = 0 and beta = 0 the rank-1 update is exactly
+  zero, so the committed cache is the gathered state re-committed; 785,826 of
+  786,432 elements then sit up to **3.05e-05** from the initial bytes. The
+  one-hot matmul truncates its inputs to tf32 -- the truncation
+  `GdnDecodeStepComposed` documents and avoids by routing its GEMMs through
+  multiply+mean. **That is why the direct-address gather is not bit-exact**:
+  an exact gather changes the values the step consumes, and the constraint set
+  for this lever is bit-identical state and logits. It is rejected, not owed.
+- The commit scatters through `ttnn::indexed_fill` over the WHOLE cache and
+  then `ttnn::copy`s that result into the served shadow: four device passes
+  over the slot row where two suffice.
+
+**The landed change** (`TT-GDN-STATE-INPLACE`, `tenstorrent_gdn.cpp`): when the
+batch covers every slot in index order (B == slots, which the single-sequence
+decode is), the block set the commit writes IS the whole cache in its own
+order, so it copies the step's rows straight into the served shadow. Any other
+index set (a slot subset, duplicates, NULL rows) keeps the exact indexed_fill
+path. `VT_TT_GDN_STATE_INPLACE=0` pins the old arm; the flag changes no
+geometry, so it is safe to flip inside one process.
+
+**The A/B** (P150a, the same zone, production geometry, 10 steps per arm run,
+3 interleaved arm runs each A-B-A-B-A-B, ms/step):
+
+| arm | ms/step (final run) | commit bytes/step |
+|---|---|---|
+| before | 1.1630 | 12,582,912 (4x the 3,145,728-byte slot row) |
+| after | 1.0391 | 6,291,456 (2x) |
+
+**-0.124 ms/step, -10.6%** of the GDN decode step at one layer; across the
+runs of this session the medians are 1.179 -> 1.040 (-11.8%). The committed
+device bytes HALVE, read from `GdnShadowTraffic::state_commit_bytes`.
+
+**Bit identity.** The test runs both arms from the same initial cache and
+`memcmp`s the committed state AND the output: equal bit for bit. The W6
+full-forward band is unchanged at its recorded values (rel_rms **0.125648**,
+max|CPU-TT| **1.32248**), the TT decode token is **33986** (prefill 760), and
+W0-W5 pass (w5_layer passes 4/4 standalone; one of its 49 assertions failed in
+a chained run of the seven suites, and did not reproduce, so it is recorded as
+the suite's known in-process order-dependence, not a regression here).
+
+**The ceiling, and why the gate is not met.** The lever's entire budget is the
+two state ends: 22.0 ms of the GDN block's 761.7, so even deleting both is
+2.9% -- under the 5% gate before any work starts. The landed saving is 4.1 ms
+per step over 30 layers (0.1238 x 30 = 3.7), **0.49% of the GDN block**,
+inside the block's own 719-767 spread: the GDN block is unresolvable by this
+lever, and the microbench above is the resolvable measurement. What is left is the gather, and it is
+pinned by the tf32 rounding above.
+
 ## Owed
 
+- The general (slots > B) GDN decode state commit: the in-place arm covers
+  only the index set that is the whole cache in order (B == slots, which the
+  single-sequence decode is). A slot subset still pays the full-cache
+  indexed_fill pass. An in-place row write (`ttnn::update_cache`, F calls into
+  a preallocated destination) would generalise it, and would need its own
+  capture-safety re-proof.
 - The Tenstorrent arm itself (waves W4-W6 above; W1 through W5b landed, and
   W6 is PARTIAL: the forward completes, the first token matches, the logits
   band is re-adjudicated, and the multi-token chain gate is RED).

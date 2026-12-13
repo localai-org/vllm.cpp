@@ -1034,12 +1034,45 @@ void GdnDecodeKernel(Queue&, Tensor& out, const Tensor& q_in, const Tensor& k,
       if (sa[r] != sb[r]) return false;
     return true;
   };
+  // TT-GDN-STATE-INPLACE: when the batch covers EVERY slot in index order
+  // (the single-sequence decode is B == slots == 1), the block set the commit
+  // writes IS the whole cache in its own order, so the scatter's full-cache
+  // indexed_fill pass is pure overhead: it reads and rewrites every slot only
+  // to hand the result to a copy that rewrites the same bytes again. Copy the
+  // step's rows straight into the served shadow instead: two passes instead of
+  // four, the same bytes at the same addresses, so the committed state is
+  // bit-identical. Any other index set (a slot subset, duplicates, NULL rows)
+  // keeps the exact indexed_fill path below. VT_TT_GDN_STATE_INPLACE=0 pins the
+  // old arm for the A/B and the bit-identity test; it changes no geometry, so
+  // flipping it inside one process is safe.
+  bool identity = oh.has_value();
+  if (identity) {
+    identity = static_cast<int64_t>(idxv.size()) == slots;
+    for (int64_t r = 0; identity && r < slots; ++r)
+      identity = idxv[static_cast<size_t>(r)] == static_cast<int32_t>(r);
+  }
+  const char* inplace_env = std::getenv("VT_TT_GDN_STATE_INPLACE");
+  const bool inplace = identity &&
+                       !(inplace_env != nullptr && std::string_view(inplace_env) == "0") &&
+                       same_spec(rows2d, cache2d);
+  const uint64_t commit_row_bytes = static_cast<uint64_t>(slots) *
+                                   static_cast<uint64_t>(hv * dv * dk) *
+                                   sizeof(float);
+  if (inplace) {
+    GdnStateCommitBytes().fetch_add(2 * commit_row_bytes, std::memory_order_relaxed);
+    ttnn::copy(rows2d, cache2d);
+    CommitDeviceLogical2D(state, std::move(cache2d), static_cast<uint32_t>(slots),
+                          static_cast<uint32_t>(hv * dv * dk));
+    return;
+  }
   ttnn::Tensor next = oh.has_value()
                            ? ScatterRowsDevice(cache2d, sentry.scatter_bid,
                                                rows2d, slots, hv * dv * dk, sf)
                            : rows2d;
+  GdnStateCommitBytes().fetch_add(2 * commit_row_bytes, std::memory_order_relaxed);
   if (same_spec(next, cache2d)) {
     ttnn::copy(next, cache2d);
+    GdnStateCommitBytes().fetch_add(2 * commit_row_bytes, std::memory_order_relaxed);
     CommitDeviceLogical2D(
         state, std::move(cache2d),
         static_cast<uint32_t>(oh.has_value() ? slots : ub),
@@ -1275,6 +1308,7 @@ GdnShadowTraffic GetGdnShadowTraffic() {
   t.state_h2d_bytes = GdnStateH2dBytes().load(std::memory_order_relaxed);
   t.state_d2h_bytes = GdnStateD2hBytes().load(std::memory_order_relaxed);
   t.decode_steps = GdnDecodeSteps().load(std::memory_order_relaxed);
+  t.state_commit_bytes = GdnStateCommitBytes().load(std::memory_order_relaxed);
   return t;
 }
 
@@ -1282,6 +1316,7 @@ void ResetGdnShadowTraffic() {
   GdnStateH2dBytes().store(0, std::memory_order_relaxed);
   GdnStateD2hBytes().store(0, std::memory_order_relaxed);
   GdnDecodeSteps().store(0, std::memory_order_relaxed);
+  GdnStateCommitBytes().store(0, std::memory_order_relaxed);
 }
 
 

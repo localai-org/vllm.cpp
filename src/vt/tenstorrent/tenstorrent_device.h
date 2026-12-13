@@ -731,6 +731,7 @@ struct GdnShadowTraffic {
   uint64_t state_h2d_bytes = 0;  // state/conv cache host→device uploads
   uint64_t state_d2h_bytes = 0;  // state/conv cache device→host downloads
   uint64_t decode_steps = 0;     // kGdnDecode + kCausalConv1dUpdate calls
+  uint64_t state_commit_bytes = 0;  // device bytes the decode state commit moves
 };
 #ifdef VLLM_CPP_TENSTORRENT
 GdnShadowTraffic GetGdnShadowTraffic();
