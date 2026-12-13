@@ -410,38 +410,49 @@ static inline float kq_vec_dot_q6_K_q8_K(const uint8_t* xblock,
                                          const uint8_t* yrow, uint32_t nb) {
   float sums[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
   float sumf = 0.0f;
-  int8_t aux8[256];
   for (uint32_t i = 0; i < nb; ++i, xblock += block_word_bytes, yrow += 292) {
-    const uint8_t* q4 = xblock;
-    const uint8_t* qh = xblock + 128;
     const int8_t* q8 = reinterpret_cast<const int8_t*>(yrow + 4);
     const float yd = __builtin_bit_cast(float, kq_load32(yrow));
-    for (uint32_t j = 0; j < 256; j += 128) {
-      for (uint32_t l = 0; l < 32; ++l) {
-        aux8[j + l + 0] = static_cast<int8_t>(
-            static_cast<int8_t>((q4[l + 0] & 0xF) | (((qh[l] >> 0) & 3) << 4)) - 32);
-        aux8[j + l + 32] = static_cast<int8_t>(
-            static_cast<int8_t>((q4[l + 32] & 0xF) | (((qh[l] >> 2) & 3) << 4)) - 32);
-        aux8[j + l + 64] = static_cast<int8_t>(
-            static_cast<int8_t>((q4[l + 0] >> 4) | (((qh[l] >> 4) & 3) << 4)) - 32);
-        aux8[j + l + 96] = static_cast<int8_t>(
-            static_cast<int8_t>((q4[l + 32] >> 4) | (((qh[l] >> 6) & 3) << 4)) - 32);
-      }
-      q4 += 64;
-      qh += 32;
-    }
+    // The aux32 lanes, held in registers instead of a stack array: the
+    // reference fills aux8[256] first and then cycles eight accumulators
+    // through memory, so every MAC pays one load and one store.
+    //
+    // Equivalent by construction: position p = j + l + 32*Q (j in {0,128},
+    // l in 0..31, Q in 0..3) belongs to lane p % 8 == l % 8 and consumes
+    // scale index p >> 4 == ((j + l) >> 4) + 2*Q. Each term is
+    // scale * (q8[p] * aux8[p]), the int32 sum is exact (each lane stays
+    // under 2^24 upstream), and the int16 product truncation is exact for
+    // every possible input (|q8| <= 128, |aux8| <= 32 -> |product| <= 4096),
+    // so the set of terms per lane is unchanged and no bit moves.
     int32_t aux32[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    const int8_t* a = aux8;
-    const int8_t* q8p = q8;
-    for (uint32_t j = 0; j < 16; ++j) {
-      const int32_t scale = static_cast<int32_t>(static_cast<int8_t>(xblock[192 + j]));
-      for (uint32_t rep = 0; rep < 2; ++rep) {
-        for (uint32_t l = 0; l < 8; ++l) {
-          const int16_t p = static_cast<int16_t>(q8p[l] * a[l]);
-          aux32[l] += scale * p;
+    for (uint32_t j = 0; j < 256; j += 128) {
+      const uint8_t* q4 = xblock + (j >> 1);
+      const uint8_t* qh = xblock + 128 + (j >> 2);
+      const int8_t* yq = q8 + j;
+      for (uint32_t l0 = 0; l0 < 32; l0 += 8) {
+        // Unrolled over the eight lanes so aux32[m] is a compile-time
+        // index and the accumulators stay in registers.
+#pragma GCC unroll 8
+        for (uint32_t m = 0; m < 8; ++m) {
+          const uint32_t l = l0 + m;
+          const int32_t hb = qh[l];
+          const int32_t qa = q4[l];
+          const int32_t qb = q4[l + 32];
+          const int32_t v0 = static_cast<int32_t>((qa & 0xF) | ((hb & 3) << 4)) - 32;
+          const int32_t v1 = static_cast<int32_t>((qb & 0xF) | (((hb >> 2) & 3) << 4)) - 32;
+          const int32_t v2 = static_cast<int32_t>((qa >> 4) | (((hb >> 4) & 3) << 4)) - 32;
+          const int32_t v3 = static_cast<int32_t>((qb >> 4) | (((hb >> 6) & 3) << 4)) - 32;
+          const uint32_t sbase = 192 + ((j + l) >> 4);
+          const int32_t s0 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase]));
+          const int32_t s1 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 2]));
+          const int32_t s2 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 4]));
+          const int32_t s3 = static_cast<int32_t>(static_cast<int8_t>(xblock[sbase + 6]));
+          const int8_t* q = yq + l;
+          aux32[m] += s0 * (q[0] * v0);
+          aux32[m] += s1 * (q[32] * v1);
+          aux32[m] += s2 * (q[64] * v2);
+          aux32[m] += s3 * (q[96] * v3);
         }
-        q8p += 8;
-        a += 8;
       }
     }
     const float d = kq_f16_bits_to_f32(kq_load16(xblock + 208)) * yd;
