@@ -3951,6 +3951,17 @@ void Qwen4ExpQsaGatherAttentionKernel(Queue&, Tensor& out, const Tensor& query,
   int64_t reads = 0;
   std::vector<float> qrow(static_cast<size_t>(DH));
   std::vector<float> acc(static_cast<size_t>(DH));
+  // THE ROW IS RESOLVED ONCE PER ROW, NOT ONCE PER ELEMENT. `RowBase` derives a
+  // row from the page table (a division, a bounds check, the per-head stride) and
+  // the fold below reads that ONE row `DH` times in a row. Hoisting it out of the
+  // `d` loop is pure addressing: the bytes read, their conversion and the
+  // ascending accumulation order are unchanged.
+  // The dots pass 1 produces, one per selected row, kept for pass 2. The two
+  // passes compute the SAME dot from the same operands in the same order, so
+  // the second one is redundant: reusing the float changes no value, and the
+  // read counter still charges the reference's second key-row pass (it is the
+  // op's output contract, not this kernel's I/O).
+  std::vector<float> dots;
   for (int64_t t = 0; t < T; ++t) {
     const std::vector<int64_t>& sel = sels[static_cast<size_t>(t)];
     for (int64_t h = 0; h < HQ; ++h) {
@@ -3959,11 +3970,20 @@ void Qwen4ExpQsaGatherAttentionKernel(Queue&, Tensor& out, const Tensor& query,
         qrow[static_cast<size_t>(d)] = LoadElemF32(query, (t * HQ + h) * DH + d);
       // Pass 1: the max over the gathered rows only.
       float m = kNegInf;
-      for (int64_t p : sel) {
+      dots.resize(sel.size());
+      for (size_t i = 0; i < sel.size(); ++i) {
+        const int64_t p = sel[i];
         ++reads;
         float dot = 0.0f;
-        for (int64_t d = 0; d < DH; ++d)
-          dot += qrow[static_cast<size_t>(d)] * KAt(p, kvh, d);
+        if (k_gathered.empty()) {
+          const int64_t kb = RowBase(key, p, kvh);
+          for (int64_t d = 0; d < DH; ++d)
+            dot += qrow[static_cast<size_t>(d)] * LoadElemF32(key, kb + d);
+        } else {
+          for (int64_t d = 0; d < DH; ++d)
+            dot += qrow[static_cast<size_t>(d)] * KAt(p, kvh, d);
+        }
+        dots[i] = dot;
         m = std::max(m, dot * args.scale);
       }
       // Pass 2: the weights and the value reduction, ascending. The probe
@@ -3973,12 +3993,10 @@ void Qwen4ExpQsaGatherAttentionKernel(Queue&, Tensor& out, const Tensor& query,
       float denom = 0.0f;
       std::fill(acc.begin(), acc.end(), 0.0f);
       int64_t probe_s = 0;
-      for (int64_t p : sel) {
+      for (size_t i = 0; i < sel.size(); ++i) {
+        const int64_t p = sel[i];
         ++reads;
-        float dot = 0.0f;
-        for (int64_t d = 0; d < DH; ++d)
-          dot += qrow[static_cast<size_t>(d)] * KAt(p, kvh, d);
-        const float w = std::exp(dot * args.scale - m);
+        const float w = std::exp(dots[i] * args.scale - m);
         if (args.softmax_probe_weights != nullptr &&
             probe_s < args.softmax_probe_stride) {
           args.softmax_probe_weights[probe_pair * args.softmax_probe_stride +
@@ -3986,8 +4004,14 @@ void Qwen4ExpQsaGatherAttentionKernel(Queue&, Tensor& out, const Tensor& query,
         }
         ++probe_s;
         denom += w;
-        for (int64_t d = 0; d < DH; ++d)
-          acc[static_cast<size_t>(d)] += w * VAt(p, kvh, d);
+        if (v_gathered.empty()) {
+          const int64_t vb = RowBase(value, p, kvh);
+          for (int64_t d = 0; d < DH; ++d)
+            acc[static_cast<size_t>(d)] += w * LoadElemF32(value, vb + d);
+        } else {
+          for (int64_t d = 0; d < DH; ++d)
+            acc[static_cast<size_t>(d)] += w * VAt(p, kvh, d);
+        }
       }
       if (args.softmax_probe_denom != nullptr)
         args.softmax_probe_denom[probe_pair] = denom;
