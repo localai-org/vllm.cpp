@@ -256,3 +256,108 @@ pre-fused reference over 20,000 block sets.
 - `test_qwen4_exp_gguf_load_plan` 9/10: the pre-existing IQ4_NL
   stacked-expert residency expectation fails.
 - `test_gguf_keep_quant` (CPU): 63/63 cases, 12205 assertions.
+
+## Outcome 3 (2026-12-13, P150): the grid is the device maximum; the multi-core occupancy lever is NO-GO
+
+**NO-GO: the launch grid is the device maximum (11x10 = 110 compute cores,
+measured on the device) and the column split already reaches the
+group-granularity lower bound on the critical path at every in-model shape.
+Using the idle cores needs a sub-group split, whose measured ceiling on the
+target shape is 3.9%, below the 5% gate.**
+
+### The grid (measured, not assumed)
+
+`device.compute_with_storage_grid_size()` returns **11x10 = 110** on this P150
+(device query inside the int8-dot launch, 2026-12-13). tt-metal's core
+descriptor gives this 2x-harvested part 12 logical Tensix worker columns x 10
+rows and reserves one column (10 cores) for the Tensix dispatch core
+(`tt_metal/core_descriptors/blackhole_140_arch.yaml`), so 11x10 is the maximum a
+program may launch on. Moving dispatch to the ETH cores is refused on Blackhole
+without the fabric tensix MUX (`ttnn::create_cluster_aware_dispatch_config`:
+ETH dispatch needs a ROW axis, and Blackhole without the MUX resolves COL,
+`ttnn/api/ttnn/device.hpp:20-27`). Slow dispatch would expose the full 12x10
+grid, but it is not a ttnn path. 110 is therefore the maximum usable compute
+grid.
+
+### Grid formula and per-core work
+
+Host (`tenstorrent_keepquant.cpp:2728-2735`):
+
+```
+grid_cores      = grid.x * grid.y          # 110
+groups_total    = ceil(N / 4)
+groups_per_core = ceil(groups_total / grid_cores)
+tcols           = 4 * groups_per_core      # columns assigned per core
+```
+
+Kernel (`tenstorrent_keepquant.cpp:1953-1967`): `c = y*grid_x + x`,
+`row0 = c*tcols`, `rowc = min(tcols, N - row0)`. Each core then runs `rowc`
+output columns, each with `nb = K/256` blocks (Q6_K), inside the m-tile loop.
+
+### Occupancy and imbalance (M=1, Q6_K)
+
+| K | N | groups | groups/core | tcols | cores used | idle | max cols/core | min nonzero | nb |
+|---|---|---|---|---|---|---|---|---|---|
+| 2048 | 4096 | 1024 | 10 | 40 | 103 | 7 | 40 | 16 | 8 |
+| 2048 | 2048 | 512 | 5 | 20 | 103 | 7 | 20 | 8 | 8 |
+| 256 | 4096 | 1024 | 10 | 40 | 103 | 7 | 40 | 16 | 1 |
+| 256 | 256 | 64 | 1 | 4 | 64 | 46 | 4 | 4 | 1 |
+
+Occupancy is 103/110 = 93.6% at the wide shapes and 64/110 = 58.2% at the HC
+shape. The idle cores cannot shorten the critical path, though:
+`max cols/core = 4*ceil(groups_total/110)` is the lower bound for any split
+whose atomic write unit is a 4-column group. 1024 groups over 110 cores cannot
+put more than 10 groups on one core, and the balanced 34x10 + 76x9 split still
+peaks at 10 groups. Rebalancing at group granularity changes the minimum, never
+the maximum.
+
+The MoE expert shapes follow the same formula. At the Qwen4
+`moe_intermediate_size` of 640 (N=640) it gives 160 groups, 2 groups per core,
+tcols=8, 80 cores used and 8 columns on the busiest core.
+
+### Why sub-group splitting is the only way to use the idle cores, and its ceiling
+
+The 16-B DRAM write unit (`NOC_DRAM_WRITE_ALIGNMENT_BYTES`) gives each 4-column
+group exactly one writer. Two cores writing halves of one sector would race,
+the leg36 scattered-cell signature. A sub-group split therefore needs either a
+padded `[M, 4N]` out plus a strided gather, or redundant boundary groups, and
+the redundant form gains nothing: a 38-column range still covers 10 whole
+groups = 40 columns.
+
+Measured ceiling: at K=2048 the same 103 cores run N=4096 (40 columns,
+1.82379 ms median) and N=2048 (20 columns, 1.11599 ms median). The marginal
+cost is (1.82379 - 1.11599)/160 = 0.00442 ms per block-dot, and the fixed
+per-core cost is 0.408 ms. The best possible sub-group split is
+ceil(4096/110) = 38 columns, which saves 2 columns x 8 blocks = 16 block-dots =
+0.071 ms = **3.9%** of 1.82379 ms, below the 5% gate. The K=256 pair gives
+0.0048 ms per block-dot, the same slope.
+
+### Mutation
+
+No production change, so there is no mutation. This outcome is a measurement
+and an arithmetic bound, not a landed lever.
+
+### Bit-exactness
+
+The benchmark prints the recorded checksums unchanged:
+`18232310463427528159` (2048/4096), `14393400252402523721` (2048/2048),
+`1323775576535217027` (256/4096), `17483341606387527231` (256/256).
+
+### Regression suites (tree unchanged at 982b6d377, rebuilt)
+
+- `test_tenstorrent_backend -tc="*kMatmulBTQuant*"`: 15/16, 21912/21942
+  assertions. The one failure is the pre-existing grouped-envelope case
+  (`test_tenstorrent_backend.cpp:10932`).
+- `test_qwen4_exp_hc_device` 11/11, `test_qwen4_exp_matmul_bt_dtype` 3/3,
+  `test_qwen4_exp_gguf_weights` 19/19, `test_qwen4_exp_scaffold` 12/12,
+  `test_qwen4_exp_layer_loop` 14/14, `test_qwen4_exp_runner` 5/5.
+- `test_qwen4_exp_gguf_load_plan` 9/10: the pre-existing IQ4_NL stacked-expert
+  residency expectation.
+- `test_gguf_keep_quant` (CPU): 63/63 cases, 12205 assertions.
+
+### Ranked list update
+
+Item 4 (second RISC core / K split / grid change) narrows: the **grid change is
+measured NO-GO**. What remains is the second RISC core (a kernel restructure)
+and the K split (a summation-order change, rejected unless a developer decides
+otherwise).
