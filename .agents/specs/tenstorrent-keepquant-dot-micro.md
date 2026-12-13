@@ -361,3 +361,155 @@ Item 4 (second RISC core / K split / grid change) narrows: the **grid change is
 measured NO-GO**. What remains is the second RISC core (a kernel restructure)
 and the K split (a summation-order change, rejected unless a developer decides
 otherwise).
+
+## Outcome 4 (2026-12-13, P150): the 2-accumulator ILP split is MEASURED CANDIDATE AWAITING RATIFICATION, and slower at every shape
+
+**MEASURED CANDIDATE AWAITING RATIFICATION - NOT adopted, NOT landed.** Two
+2-accumulator variants of `kq_vec_dot_q6_K_q8_K` were measured against the
+landed hoist (`135203e16`). Neither is a candidate on its numbers: V1 is
+bit-exact and 4.5% slower on the target shape, and V2 changes the summation
+order and is 1.3% slower. The recommendation is to reject both. Ratification is
+still what would close the question, because V1's premise (the int32 MAC chain
+serializes the dot) is now measured as well as read.
+
+### The two variants
+
+- **V1, the int32 split** (the variant that tests the stated "one accumulator
+  chain serializes the MACs"): each lane's int32 accumulation alternates
+  between two sets, `aux32` for the even 8-lane groups and `aux32b` for the odd
+  ones, combined once with `aux32[l] += aux32b[l]` before the f32 tail. int32
+  addition is exact, so this reorders the adds and changes no result.
+- **V2, the f32 block split** (the literal "even/odd blocks into acc0/acc1"):
+  the per-block f32 tail adds even blocks into `sums[l]` and odd blocks into
+  `sums_odd[l]`, combined once with `sums[l] = sums[l] + sums_odd[l]` before the
+  ascending-lane sum. This one reorders f32 adds and is not bit-exact.
+
+Both keep the unpack, the lane unrolling, the scale hoist, and the f32 tail
+order otherwise identical.
+
+### Method
+
+The host binary is byte-identical for every arm. The device kernel includes
+`keepquant_kernel_code.h` from the worktree at JIT time
+(`tenstorrent_keepquant.cpp:1876-1881`), so the binary sha256
+`996317467e78b0395f52ec6fa72c04fe0d5b5f01b9e35f0f4143ed0fe053532b` is the same
+for A, V1 and V2, and the header content is the only difference. Twelve device
+sessions ran as three interleaved rounds of A, V1, A, V2, so V1 and V2 have
+three runs each and A has six. Each session
+runs `-tc="*int8-dot dot microbench*"`, three rounds of 50 calls per shape.
+Each cell below is the median of the three per-run medians; the six A runs
+agreed within 0.05%.
+
+The lane recipe, exactly as run:
+
+```
+flock -x "$HOME/gpu.lock" bash -c '
+  /home/lu_zero/Sources/tt/.venv/bin/tt-smi -r; sleep 15
+  rm -f /dev/shm/TT_UMD_LOCK.* /dev/shm/tt_device_*_memory
+  cd /tmp/tt-kq-dot
+  TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen/wt taskset --cpu-list 32-63 \
+    /tmp/kq-bin-A -tc="*int8-dot dot microbench*"'
+```
+
+The header is swapped in the worktree between sessions and restored
+byte-for-byte afterwards (sha256 `22466720...`, `git status` clean at
+`135203e16`). For the drift table the same binary was rebuilt once with a
+`KQ_DUMP_DIR` write of the f32 output after the checksum, and each arm ran a
+session with that binary; the write is after the timing loop, so it moves no
+timing number.
+
+### Disassembly (the real device JIT `brisc.elf`, BRISC, `-O2 -mcpu=tt-bh`)
+
+`kq_vec_dot_q6_K_q8_K`:
+
+| variant | instructions | mul | lw | sw |
+|---|---|---|---|---|
+| A landed hoist | 483 | 64 | 24 | 37 |
+| V1 int32 split | 1006 | 128 | 129 | 144 |
+| V2 f32 split | 524 | 64 | 29 | 48 |
+
+The landed A already reassociates the int32 adds into reduction trees. The
+compiler may do that because int32 addition is associative, so a lane's
+accumulator is updated a few times per 8-lane group instead of 128 times per
+block. V1 writes two chains by hand, and the doubled live set does not fit the
+register file: 129 loads and 144 stores against 24 and 37 is the stacked
+accumulator traffic the fused commit removed. The two V1 chains are independent
+in the source and the combine is the explicit eight-add loop, but in the asm
+they are mostly memory operands. V2 fits better because it adds only eight f32
+accumulators; its combine is explicit in the source and in the soft-float
+tail.
+
+### A/B (ms/call, median of 3 interleaved runs, 50 calls per rep)
+
+| K | N | A | V1 | delta V1 | V2 | delta V2 |
+|---|---|---|---|---|---|---|
+| 2048 | 4096 | 1.82326 | 1.90546 | **+4.51%** | 1.84646 | **+1.27%** |
+| 2048 | 2048 | 1.11521 | 1.15659 | +3.71% | 1.12700 | +1.06% |
+| 256 | 4096 | 0.27874 | 0.28840 | +3.47% | 0.29022 | +4.12% |
+| 256 | 256 | 0.10664 | 0.10770 | +0.99% | 0.10723 | +0.55% |
+
+GMAC/s (`M*N*K / ms / 1e6`):
+
+| K | N | A | V1 | V2 |
+|---|---|---|---|---|
+| 2048 | 4096 | 4.601 | 4.402 | 4.543 |
+| 2048 | 2048 | 3.761 | 3.627 | 3.722 |
+| 256 | 4096 | 3.762 | 3.636 | 3.613 |
+| 256 | 256 | 0.615 | 0.609 | 0.611 |
+
+A reproduces the landed target-shape record (1.8234, 4.60). Every delta is
+positive, so the dependency-chain hypothesis does not buy back its cost: the
+dot is not chain-bound, and the extra live accumulators cost more than the
+extra ILP returns.
+
+### Checksums and numeric drift (the dumped f32 output per shape)
+
+| K | N | checksum A | checksum V1 | checksum V2 | V1 max abs / rel_rms | V2 max abs / rel_rms |
+|---|---|---|---|---|---|---|
+| 2048 | 4096 | 18232310463427528159 | 18232310463427528159 | 1504755353467861707 | 0 / 0 | 9.77e-4 / 9.79e-8 |
+| 2048 | 2048 | 14393400252402523721 | 14393400252402523721 | 12071166468747269257 | 0 / 0 | 7.32e-4 / 9.33e-8 |
+| 256 | 4096 | 1323775576535217027 | 1323775576535217027 | 1323775576535217027 | 0 / 0 | 0 / 0 |
+| 256 | 256 | 17483341606387527231 | 17483341606387527231 | 17483341606387527231 | 0 / 0 | 0 / 0 |
+
+V1 is bit-exact at every shape, which is the arithmetic fact above and not an
+accident of the test data. V2 moves the checksum only where `nb > 1` (K=2048 has
+eight blocks; K=256 has one, so `sums_odd` is never used), and the drift is one
+f32 ulp in relative RMS (`2^-10` absolute at the worst element). `rel_rms` is
+`||a-b||_2 / ||a||_2` over the dumped output.
+
+### Model-level classification
+
+Three gates were checked. The first does not reach the changed dot, the second
+reaches it but cannot attribute a difference, and the third is the recorded
+keep-quant token gate.
+
+- **Qwen4 W6 (UD-IQ1_S): NOT REACHED, so there is no near-tie or hard class to
+  record.** The 911-tensor artifact's GGUF type histogram is F32 335, F16 1,
+  Q8_0 112, Q4_K 158, Q5_K 160, IQ2_XXS 48, IQ2_XS 8, IQ1_S 48, IQ4_NL 1,
+  IQ1_M 16, BF16 24, and **no Q6_K** (`14`, `gguf_reader.cpp:262`). The only
+  device caller of the changed function is `enc == 2` at
+  `tenstorrent_keepquant.cpp:2041`. The W6 first-token band (`rel_rms <= 0.25`,
+  `diff <= 2.7`) and the 36-position chain are therefore unchanged by
+  construction, and the band was not run for that reason; the chain case also
+  needs the one-hour CPU arm its own record names.
+- **FLINT TT stage-2 gate (Q4_K_M: 74 Q6_K tensors, `output.weight` among
+  them): RUN, NOT ATTRIBUTABLE.** It reaches the changed dot, and both arms
+  pass their band. But the arm's own process-to-process spread is host
+  `rel_rms` 0.2159 vs 0.1874 and device 0.06495 vs 0.07012, with the chains
+  agreeing through step 2 and diverging at step 3. That spread is five orders
+  above V2's 9.8e-8 `rel_rms`, so a difference between the two runs cannot be
+  assigned to the variant. The gate is recorded as an unsuitable classifier, not
+  as a near-tie.
+- **FLINT keep-quant paged token gate (the `53/60, 0 hard` record): UNMOVED.**
+  A reads 53/60 greedy tokens exact, 7 near-tie, 0 hard, worst gap 2.48648, and
+  V2 reads the same. This gate runs on a CPU queue
+  (`test_flint_gguf.cpp:304`), where the keep-quant dots are
+  `cpu_quant_dot.cpp` and not this header, so the variant is not on its path.
+
+### Verdict
+
+The 2-accumulator split is a measured regression in both readings: the
+bit-exact int32 split at +4.5% (spill-bound) and the non-bit-exact f32 split at
++1.3% (with one f32 ulp of drift). No model-level gate moves in a way that is
+attributable to either. Reject both; the register file, not the dependency
+chain, is the constraint on this kernel.
