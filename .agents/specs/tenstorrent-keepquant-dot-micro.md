@@ -125,7 +125,7 @@ scalar RV32 core with no vector unit and no packed int8 dot, so the floor is
 
 | | cycles/block | MAC/cycle/core | device GMAC/s |
 |---|---|---|---|
-| before | 7432 | 0.034 | 3.05 |
+| before | 7577 | 0.034 | 2.99 |
 | after | 5213 | 0.049 | 4.35 |
 
 The gap to the 0.5 floor is the unpack (5 instructions/element), the
@@ -136,12 +136,17 @@ and IPC ~0.8.
 
 1. **Fused unpack + register accumulators (LANDED).** Removes the `aux8`
    pass and the accumulator spill. Measured -31%.
-2. Packed `q8` loads: `q[0]`, `q[32]`, `q[64]`, `q[96]` per lane are 32
-   byte-loads per 8 lanes; two `lw` per 8 lanes replace them (~7% of the
-   body). The `q4`/`qh` loads cannot widen: the 210-byte block stride leaves
-   them 2-byte aligned.
-3. Hoist the scale loads by unrolling 16 lanes: `sbase` is constant for 16
-   consecutive `l`, so 4 of the 8 `lw`/`lb` per 8-lane group fold (~2%).
+2. **Packed `q8` loads (MEASURED, NOT LANDED).** `q[0]`, `q[32]`, `q[64]`,
+   `q[96]` per lane are 32 byte-loads per 8 lanes. One aligned `lw` per four
+   lanes replaces them, but every byte then needs `srli` + `sext.b` to recover
+   the signed value, so the 8-lane group trades 32 `lb` for 8 `lw` + 64 ALU
+   instructions. Measured against the landed hoist: -1.1% with an asm-opaque
+   load, +0.6% with `__builtin_assume_aligned` (the compiler folds the word
+   back into byte loads otherwise), i.e. within session noise. The `q4`/`qh`
+   loads cannot widen: the 210-byte block stride leaves them 2-byte aligned.
+3. **Hoist the scale loads (LANDED).** `sbase` is constant across each
+   eight-lane group, so the four scale bytes load once per group instead of
+   once per lane. Measured -5.45%.
 4. **Second RISC core / K split / grid change (NOT implemented).** The
    Tensix core has five RISC processors and the kernel uses one. Sharing the
    N range across them is bit-exact but needs a kernel restructure
@@ -185,4 +190,69 @@ f32 results.
   expectation fails. It is unrelated to this change: no host target
   compiles the changed header (the host build reports "no work to do" when
   it changes), and the failure is in the GGUF routing policy.
+- `test_gguf_keep_quant` (CPU): 63/63 cases, 12205 assertions.
+
+## Outcome 2 (2026-12-13, P150): scale-load hoist landed, packed q8 loads measured
+
+**LANDED: hoisting the four scale bytes to one load per eight-lane group is
+bit-exact and measures -5.45% on the target shape (4.35 -> 4.60 GMAC/s),
+above the 5% gate. Packed q8 loads are measured and NOT landed: they do not
+reproduce a gain over the hoist and grow the instruction mix.**
+
+### Instruction mix
+
+Device ELF (BRISC, the ttnn JIT flags: `-O2 -mcpu=tt-bh
+-fno-tree-loop-distribute-patterns`, `-ffast-math -fno-finite-math-only
+-fsigned-zeros -fno-associative-math`). `kq_vec_dot_q6_K_q8_K`:
+
+| variant | instructions | `mul` | `lb` | `lbu` | `lw` |
+|---|---|---|---|---|---|
+| pre-change (fused) | 541 | 64 | 64 | 30 | 26 |
+| hoist (landed) | 488 | 64 | 36 | 30 | 24 |
+| packed 4-lane + hoist | 366 | 32 | 4 | 18 | 33 |
+
+The hoist removes 28 `lb` (the 24 redundant scale loads per eight-lane group
+plus address arithmetic) with no other change. The packed form has one
+runtime `h` loop over two four-lane halves, so its static count covers half
+the body; per eight lanes it pays 8 `lw` + 64 shift/`sext.b` against 32 `lb`.
+Stack stores stay at ~40 in both forms (no spill regression).
+
+### A/B (3 interleaved reps per binary, 50 calls per rep, same binary, the header content is the only difference)
+
+Q6_K, M=1. ms/call, median of 3 (the per-rep medians agreed to 1e-4):
+
+| K | N | before | after | delta | GMAC/s |
+|---|---|---|---|---|---|
+| 2048 | 4096 | 1.9285 | 1.8234 | **-5.45%** | 4.35 -> 4.60 |
+| 2048 | 2048 | 1.1681 | 1.1153 | -4.52% | 3.59 -> 3.76 |
+| 256 | 4096 | 0.2922 | 0.2788 | -4.59% | 3.59 -> 3.76 |
+| 256 | 256 | 0.1079 | 0.1065 | -1.24% | 0.608 -> 0.615 |
+
+The packed arm, measured separately against the hoist, gave 1.8032 (-1.1%)
+with an asm-opaque word load and 1.8343 (+0.6%) with `assume_aligned`; the
+two are the same source except for the load helper, so the spread is the
+measurement's resolution at this size, not a lever. The hoist's own numbers
+reproduced across four device sessions (1.8234-1.8238).
+
+### Bit-exactness and the mutation
+
+Every A and B run prints the same FNV-1a checksums as the pre-change binary:
+`18232310463427528159` (2048/4096), `14393400252402523721` (2048/2048),
+`1323775576535217027` (256/4096), `17483341606387527231` (256/256). The
+mutation is the A arm itself (the pre-change header in the same binary path):
+the gain disappears and the checksums do not move. The host harness compared
+the new body against the verbatim pre-change fused body over 30,000 random
+block sets (nb=5): bit-identical f32. It also still matches the original
+pre-fused reference over 20,000 block sets.
+
+### Regression suites (rebuilt against this header)
+
+- `test_tenstorrent_backend -tc="*kMatmulBTQuant*"`: 15/16, 21912/21942
+  assertions. The one failure is the pre-existing grouped-envelope case
+  (`test_tenstorrent_backend.cpp:10927/10932`, 30 assertions).
+- `test_qwen4_exp_hc_device` 11/11, `test_qwen4_exp_matmul_bt_dtype` 3/3,
+  `test_qwen4_exp_gguf_weights` 19/19, `test_qwen4_exp_scaffold` 12/12,
+  `test_qwen4_exp_layer_loop` 14/14, `test_qwen4_exp_runner` 5/5.
+- `test_qwen4_exp_gguf_load_plan` 9/10: the pre-existing IQ4_NL
+  stacked-expert residency expectation fails.
 - `test_gguf_keep_quant` (CPU): 63/63 cases, 12205 assertions.
