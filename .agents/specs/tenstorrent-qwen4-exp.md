@@ -1470,6 +1470,134 @@ whose decoded twin already exists (the HC mix's `decoded_f32`) through the ttnn
 (**-520 ms**), at the cost of bf16 rounding (a band, not the exact gate) and
 the twin's device memory.
 
+### The GDN and QSA sub-attribution, and the QSA fold (2026-12-13, item 4 of the Qwen4-perf queue)
+
+The phase table attributed every block but split neither attention family.
+This item opens the two blocks, finds the mechanism of each dominant op, and
+lands the one bit-exact lever that clears a 5% gate on its phase.
+
+**Instruments (scratch, reverted; the tree is byte-identical to the parent
+commit).** Nested `phase_clock::Scope`s inside `RunGdnBlockPaged`'s body
+(`qwen3_5.cpp`), `QsaBlockCore` and `Qwen4ExpQsaIndex`
+(`qwen4_exp_qsa_block.cpp`), `GdnDecodeKernel` (`tenstorrent_gdn.cpp`) and
+`Qwen4ExpQsaGatherAttentionKernel` (`tenstorrent_ops.cpp`), accumulated by name
+and printed beside the existing `[Q4EXP-PHASE]` line as `[Q4EXP-SUB]`. Nested
+scopes are SUBSETS of the bucket that holds them and are not additive with it.
+Recipe: the recorded one (`VT_Q4EXP_PHASE_TIMING=sync`,
+`VT_TT_STEP_PHASES=sync`), P150a under `flock $HOME/gpu.lock`, `taskset 32-63`,
+UD-IQ1_S. Values are the median of the 3 timed decode reps, which agree within
+1%; the discarded warm-up pair reads 5-60% higher on the first-touch kernels.
+
+**GDN block, decode (block 761.7 ms; 30 layers).**
+
+| op | ms | % of block | what it is |
+|---|---|---|---|
+| `gdn.proj_qkvz` | **270.5** | **35.5** | `in_proj_qkv` [2048→8192] + `in_proj_z` [2048→4096], keep-quant |
+| `gdn.proj_ba` | 158.6 | 20.8 | `in_proj_b` + `in_proj_a`, [2048→32] each |
+| `gdn.conv` | 124.5 | 16.3 | causal-conv update over the persistent conv_state + state IO |
+| `gdn.outproj` | 108.0 | 14.2 | the GDN output projection [4096→2048], bf16 tile |
+| `gdn.recur` | 56.3 | 7.4 | the delta-rule recurrence (`GdnDecode`) |
+| `gdn.postconv` | 29.0 | 3.8 | split q/k/v, L2 norms, g/beta |
+| `gdn.norm` | 9.5 | 1.2 | gated RMSNorm + z gate |
+
+Inside `gdn.recur` (56.3): the state gather **8.1**, the composed rank-1 step
+**22.5**, the state commit **13.9**, the out commit 1.5, and 10.3 in the input
+staging. The two state ends are 39% of the recurrence.
+
+**QSA block, decode (block 219.9 ms; 10 layers).**
+
+| op | ms | % of block | what it is |
+|---|---|---|---|
+| `qsa.qproj` | **75.7** | **34.4** | q + output gate [2048→8192], keep-quant Q5_K |
+| `qsa.oproj` | 45.9 | 20.9 | o_proj [4096→2048], keep-quant Q5_K |
+| `qsa.gather_attn` | 24.25 | 11.0 | the sparse gather attention |
+| `qsa.indexer` | 23.1 | 10.5 | compress 16.8, logits 5.45, top-k 0.40 |
+| `qsa.kproj_norm` | 13.14 | 6.0 | k_proj [2048→512] + k_norm |
+| `qsa.vproj` | 12.34 | 5.6 | v_proj [2048→512] |
+| `qsa.qnorm` | 5.12 | 2.3 | per-head q norm |
+| `qsa.idx_qnorm` | 5.02 | 2.3 | indexer q norm |
+| `qsa.sigmoid_gate` | 4.64 | 2.1 | the output gate |
+| `qsa.qgate_split` | 2.91 | 1.3 | split q/gate |
+| `qsa.idx_kproj` | 1.66 | 0.8 | indexer k [2048→128] |
+| `qsa.idx_qproj` | 1.46 | 0.7 | indexer q [2048→512] |
+| `qsa.rope_qk` | 1.26 | 0.6 | |
+| `qsa.idx_gather` | 1.19 | 0.5 | the visible-prefix page gather |
+| `qsa.kv_write` | 0.62 | 0.3 | |
+| `qsa.idx_rope` | 0.55 | 0.3 | |
+
+Inside `qsa.gather_attn` (24.25): the device gather **0.18** and the serial
+host softmax fold **23.87** (98.5%). The fold is the op.
+
+Prefill (T=36), for the same blocks: GDN 18071 (qkvz 9583, outproj 3887,
+recur 2027, ba 1513, conv 822) and QSA 6083 (qproj 2755, oproj 1657,
+gather_attn 452 of which the fold is 425, kproj_norm 417, vproj 414).
+
+**The mechanism of the dominant op, both blocks.** `qkvz` moves 755 MMAC per
+step in 270.5 ms, **2.79 GMAC/s**, and `qproj` 168 MMAC in 75.7 ms,
+**2.22 GMAC/s**. The one dense ttnn bf16 GEMM in the step measures 59-72
+GMAC/s, so both run at 3-4% of it, and their weight traffic (425 MB and 115 MB
+per step) is about 1.5 GB/s. Neither the dense-compute rate nor DRAM bandwidth
+binds them: they are the keep-quant kernel's per-weight-row scalar dot, which
+is the mechanism the int8-dot track already exhausted (fused unpack -31%,
+scale hoist -5.45%, no grid-occupancy headroom, register-file-bound ILP).
+That is a ceiling, not a lever this item can pull.
+
+**Ranked bit-exact levers.**
+
+1. **The QSA host fold** (`qsa.gather_attn`, 24.25 ms, 11.0% of the QSA
+   block): 23.87 ms of it is a scalar host loop that re-derives, for every one
+   of the ~3.0M floats it reads per step, the row the float lives in (a page
+   table division, a bounds check, the per-head stride) and recomputes the same
+   QK dot in its second pass that the first pass already produced. Both are
+   pure redundancy: hoist the row base out of the `d` loop, and reuse the pass-1
+   dot in pass 2. Expected about -15 ms on the phase, bit-exact, low risk.
+   **LANDED.**
+2. **The GDN recurrence state IO** (`gdn.recur`, 56.3 ms; state gather 8.1 +
+   state commit 13.9 in the eager step): the state is gathered through a
+   one-hot matmul that materialises `B*Hv` full copies of each slot row and
+   scattered back by last-writer-wins. At B = 1 the slot's own rows are the
+   state, so an in-place addressing arm would remove the copies. Bit-exact but
+   a kernel change with capture-safety to re-prove: not this item.
+3. **`gdn.proj_ba`** (158.6 ms, 20.8%): 7.9 MMAC per step, **0.05 GMAC/s** --
+   almost entirely fixed per-call cost on two [2048→32] dots. Merging the two
+   into one wider dot, or caching what is decoded per call, needs the same
+   kernel and a numeric-order review: not this item.
+
+**The landed lever** is 1. In `Qwen4ExpQsaGatherAttentionKernel`
+(`tenstorrent_ops.cpp`): the host arm of the fold resolves `RowBase` ONCE per
+row instead of once per element, and pass 2 reads the dot pass 1 stored
+instead of recomputing it. The values are unchanged by construction -- the
+same bytes at the same addresses, converted the same way, accumulated in the
+same ascending order, and the second dot is the first dot's float, not a new
+computation. `keys_visited` still charges the reference's two passes per head
+(it is the op's output contract, not this kernel's I/O), so every gate that
+pins it keeps its value.
+
+**The A/B** (P150, same host, the phase clock in sync mode, 3 timed reps per
+run, two runs per arm, interleaved A-B-B-A; ms):
+
+| arm | reps (block_qsa) | median |
+|---|---|---|
+| before (A) | 206.37, 212.28, 207.42, 210.69, 205.74, 205.87 | **206.9** |
+| after (B) | 191.31, 193.16, 194.23, 200.52, 190.66, 191.23 | **192.2** |
+
+**-14.7 ms, -7.1% of the QSA block** (gate: 5%). The GDN block is untouched by
+the change and moves within its own spread (A: 719-767, B: 710-730). The step
+wall moves -0.6% at most, which is the phase's 11% share: the lever is on the
+phase, not the step.
+
+**The mutation.** Revert the lever in a scratch copy: the QSA block returns to
+the baseline arm's median (206.9), so the gain vanishes. The decode token stays
+33986 in every run of both arms, and the W6 full-forward band
+(`rel_rms`/`max|CPU-TT|`) and the QSA suites (`test_qwen4_exp_qsa`,
+`test_qwen4_exp_qsa_block`, `test_qwen4_exp_qsa_device`) are unchanged: the
+change moves no arithmetic.
+
+**What this rejects.** The gather attention's device gather is 0.18 ms, so the
+`## Owed` device-fold item is worth at most the fold's own 23.87 ms and the
+gather is not where the time is. The indexer's compress (16.8) and logits (5.45)
+are 10.5% together and are dot-shaped work, not redundancy.
+
 ## Owed
 
 - The Tenstorrent arm itself (waves W4-W6 above; W1 through W5b landed, and
