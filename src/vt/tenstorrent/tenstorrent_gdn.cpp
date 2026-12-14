@@ -1292,6 +1292,50 @@ void GdnStateScatterKernel(Queue&, Tensor& cache, const Tensor& working,
                                        cache_row, ssf, device);
   CommitDeviceLogical2D(cache, std::move(newc), static_cast<uint32_t>(slots),
                         static_cast<uint32_t>(cache_row));
+  // HOST MIRROR (TT-GDN-STATE-MIRROR): when the index set covers every slot
+  // exactly once, the device rows just written are a permutation of rows the
+  // host already holds (the working buffer's producer committed them), so the
+  // cache's host bytes can be brought current with the SAME row copies instead
+  // of a later full-cache download. The device shadow is kept: both copies
+  // hold the same bytes, so either may serve. Any other index set (a subset,
+  // duplicates, NULL rows) leaves the host stale exactly as before, and the
+  // next reader downloads. VT_TT_CONV_HOST_MIRROR=0 is the same-binary
+  // rollback.
+  static const bool conv_host_mirror = [] {
+    const char* e = std::getenv("VT_TT_CONV_HOST_MIRROR");
+    return e == nullptr || e[0] != '0';
+  }();
+  if (conv_host_mirror && cache.rank == 3 && cache.IsContiguous() &&
+      cache.dtype == DType::kF32 && working.dtype == DType::kF32 &&
+      static_cast<int64_t>(idxv.size()) == slots) {
+    std::vector<uint8_t> seen(static_cast<size_t>(slots), 0);
+    bool covers = true;
+    for (int32_t ix : idxv) {
+      if (ix < 0 || ix >= slots || seen[static_cast<size_t>(ix)] != 0) {
+        covers = false;
+        break;
+      }
+      seen[static_cast<size_t>(ix)] = 1;
+    }
+    bool working_host = false;
+    if (covers) {
+      std::lock_guard<std::mutex> g(SlotMutex());
+      BufferSlot* ws = FindSlot(working.data);
+      working_host = ws != nullptr && ws->host_current;
+    }
+    if (covers && working_host) {
+      for (int64_t r = 0; r < rows; ++r) {
+        std::memcpy(
+            cache.Ptr<float>() +
+                static_cast<int64_t>(idxv[static_cast<size_t>(r)]) * cache_row,
+            working.Ptr<float>() + r * work_row,
+            static_cast<size_t>(cache_row) * sizeof(float));
+      }
+      std::lock_guard<std::mutex> g(SlotMutex());
+      BufferSlot* cs = FindSlot(cache.data);
+      if (cs != nullptr) cs->host_current = true;
+    }
+  }
 }
 
 // (W2 of the capture-warmup redesign removed the GDN-shadow
