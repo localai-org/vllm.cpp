@@ -1,0 +1,7 @@
+# test_ops_paged_attn_ggml_flash_order, knob left default (the row's flash-order arm is unreachable from this lane); host thalia; head f545a865d; binary /tmp/build-neon-exact/tests/test_ops_paged_attn_ggml_flash_order
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:  5 |  5 passed | 0 failed | 0 skipped
+[doctest] assertions: 18 | 18 passed | 0 failed |
+[doctest] Status: SUCCESS!

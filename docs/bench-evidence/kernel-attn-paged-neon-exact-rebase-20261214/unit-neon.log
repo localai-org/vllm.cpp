@@ -1,0 +1,27 @@
+# VT_CPU_PAGED_ATTN_NEON unset (test manages the knob itself); host thalia; worktree /tmp/flint-neon-exact at f545a865d; binary /tmp/build-neon-exact/tests/test_ops_paged_attn_neon
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_ops_paged_attn_neon.cpp:355:
+TEST CASE:  PERF-CPU-ATTN-NEON: NEON lane matches the scalar oracle over the sweep
+
+./tests/vt/test_ops_paged_attn_neon.cpp:491: MESSAGE: fallback-gated runs bit-exact: 432/432
+
+./tests/vt/test_ops_paged_attn_neon.cpp:493: MESSAGE: NEON arm bit-equal to the default scalar body in 384 of 384 swept configurations
+
+===============================================================================
+./tests/vt/test_ops_paged_attn_neon.cpp:532:
+TEST CASE:  PERF-CPU-ATTN-BFDOT: bf16-KV native BFDOT K-dot arm
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 0/7168 (within 1 bf16 ULP)
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 0/3584 (within 1 bf16 ULP)
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 12798/28672 (within 1 bf16 ULP)
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 0/3584 (within 1 bf16 ULP)
+
+===============================================================================
+[doctest] test cases:        3 |        3 passed | 0 failed | 0 skipped
+[doctest] assertions: 15200901 | 15200901 passed | 0 failed |
+[doctest] Status: SUCCESS!

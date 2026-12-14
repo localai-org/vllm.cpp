@@ -1,0 +1,93 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_kolibri1_gguf.cpp:241:
+TEST CASE:  kolibri1 gguf: greedy generation on probe prompts is fluent
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:243: MESSAGE: SKIP: set VT_KOLIBRI1_GGUF_GEN=1
+
+===============================================================================
+./tests/vllm/models/test_kolibri1_gguf.cpp:270:
+TEST CASE:  kolibri1 gguf: the published Q2_K replays the transformers golden run
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:279: MESSAGE: loading the published Q2_K container...
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:281: MESSAGE: weights loaded
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:346: MESSAGE: chain diverged at step 1 with gap 2.03854 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 2.58765 <= 2.5 )
+  logged: topk logit 5 of 'alpha beta gamma delta epsilon zeta' off by 2.58765
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'alpha beta gamma delta epsilon zeta': worst topk diff so far 2.58765
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:346: MESSAGE: chain diverged at step 0 with gap 1.57535 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'der Mond scheint hell über den Bergen': worst topk diff so far 2.58765
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:337: MESSAGE: HARD flip at prompt 'The capital of Australia is' step 0: got 735 want 75361 (gap 11.3659 > band 2.5)
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:346: MESSAGE: chain diverged at step 0 with gap 11.3659 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'The capital of Australia is': worst topk diff so far 2.58765
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:346: MESSAGE: chain diverged at step 2 with gap 2.18973 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 2.92704 <= 2.5 )
+  logged: topk logit 1 of 'Wissen ist Macht, aber Zeit ist Geld' off by 2.92704
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'Wissen ist Macht, aber Zeit ist Geld': worst topk diff so far 2.92704
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'x1 = 3, x2 = 7, x3 = 11, x4 =': worst topk diff so far 2.92704
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:346: MESSAGE: chain diverged at step 1 with gap 2.45267 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'Translation to German: the weather is beautiful today': worst topk diff so far 2.92704
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:337: MESSAGE: HARD flip at prompt 'Ein gutes Buch liest man am besten' step 0: got 10304 want 30135 (gap 10.1654 > band 2.5)
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:346: MESSAGE: chain diverged at step 0 with gap 10.1654 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 2.63542 <= 2.5 )
+  logged: topk logit 2 of 'Ein gutes Buch liest man am besten' off by 2.63542
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 4.14238 <= 2.5 )
+  logged: topk logit 3 of 'Ein gutes Buch liest man am besten' off by 4.14238
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 3.513 <= 2.5 )
+  logged: topk logit 4 of 'Ein gutes Buch liest man am besten' off by 3.513
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 4.60916 <= 2.5 )
+  logged: topk logit 6 of 'Ein gutes Buch liest man am besten' off by 4.60916
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 2.52769 <= 2.5 )
+  logged: topk logit 7 of 'Ein gutes Buch liest man am besten' off by 2.52769
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'Ein gutes Buch liest man am besten': worst topk diff so far 4.60916
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:346: MESSAGE: chain diverged at step 1 with gap 0.628538 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:375: ERROR: CHECK( diff <= kLogitBand ) is NOT correct!
+  values: CHECK( 3.32808 <= 2.5 )
+  logged: topk logit 1 of 'counting: one two three four five six seven' off by 3.32808
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:380: MESSAGE: 'counting: one two three four five six seven': worst topk diff so far 4.60916
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:383: MESSAGE: ARGMAX CHAIN: 37/44 compared positions match the golden greedy decode (7 flips: 5 near-tie, 2 hard)
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:388: MESSAGE: FINAL-STEP FINGERPRINT (teacher-forced golden chains): worst topk logit diff 4.60916, worst sum diff 82063.1
+
+./tests/vllm/models/test_kolibri1_gguf.cpp:430: ERROR: CHECK( hard_flips == 0 ) is NOT correct!
+  values: CHECK( 2 == 0 )
+
+===============================================================================
+[doctest] test cases:   3 |   2 passed | 1 failed | 0 skipped
+[doctest] assertions: 174 | 165 passed | 9 failed |
+[doctest] Status: FAILURE!

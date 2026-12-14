@@ -1,0 +1,37 @@
+# tests/test_ops_paged_attn (shared scalar sweep; the row's reference lane); host thalia; head f545a865d; binary /tmp/build-neon-exact/tests/test_ops_paged_attn
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_ops_paged_attn.cpp:990:
+TEST CASE:  paged_attention CUDA matches CPU (batched varlen, GQA, block-spanning)
+
+./tests/vt/test_ops_paged_attn.cpp:992: MESSAGE: no CUDA backend; skipping paged_attention CUDA parity (dgx-pending)
+
+===============================================================================
+./tests/vt/test_ops_paged_attn.cpp:1032:
+TEST CASE:  paged_attention CUDA sliding-window masks match upstream decoder and encoder vectors
+
+./tests/vt/test_ops_paged_attn.cpp:1034: MESSAGE: no CUDA backend; skipping sliding-window CUDA parity (dgx-pending)
+
+===============================================================================
+./tests/vt/test_ops_paged_attn.cpp:1080:
+TEST CASE:  paged_attention CUDA WMMA (bf16 cache) matches f32 ref at head_dim 256
+
+./tests/vt/test_ops_paged_attn.cpp:1082: MESSAGE: no CUDA backend; skipping paged_attention WMMA bf16 parity (dgx-pending)
+
+===============================================================================
+./tests/vt/test_ops_paged_attn.cpp:1193:
+TEST CASE:  paged_attention CUDA matches CPU at head_dim 256 (gate config, epl=8)
+
+./tests/vt/test_ops_paged_attn.cpp:1195: MESSAGE: no CUDA backend; skipping paged_attention D=256 parity (dgx-pending)
+
+===============================================================================
+./tests/vt/test_ops_paged_attn.cpp:2434:
+TEST CASE:  paged_attention CUDA FA-2 prefill (bf16 q/kv/out) matches f32 ref at head_dim 256
+
+./tests/vt/test_ops_paged_attn.cpp:2435: MESSAGE: built without VLLM_CPP_FLASH_ATTN; FA-2 prefill parity skipped
+
+===============================================================================
+[doctest] test cases:   16 |   16 passed | 0 failed | 0 skipped
+[doctest] assertions: 1840 | 1840 passed | 0 failed |
+[doctest] Status: SUCCESS!
