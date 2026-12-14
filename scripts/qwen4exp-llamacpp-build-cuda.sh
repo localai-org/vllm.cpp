@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build llama.cpp at the `llama-cpp-qwen4exp` pin (PR #27742, 035e2273) with CUDA
-# for GB10 (sm_121a), inside an `rc` lease on dgx:gpu0.
+# Build llama.cpp at the `llama-cpp-qwen4exp` pin (upstream master,
+# 8e821c72) with CUDA for GB10 (sm_121a), inside an `rc` lease on dgx:gpu0.
 #
 # THIS FILE IS IN THE TREE, and it was not on 29 August 2026.  The CUDA build
 # recorded in docs/bench-evidence/qwen4exp-llamacpp-ladder-arm-20260829.md ran
@@ -21,9 +21,27 @@
 #   - build in /tmp (CIFS /workspace holds no symlink), `cp -rL` the result out
 #   - -j 4: unconstrained parallelism has OOM-rebooted this box
 #   - print a heartbeat: --idle-timeout counts the job's OWN stdout
+#
+# PIN PROVENANCE (2026-12-14).  The committed GB10 evidence
+# (docs/bench-evidence/qwen4exp-llamacpp-ladder-arm-20260829.md) was MEASURED
+# at the PRIOR pin 035e2273 (PR #27742) on the 2026-08-27 `rc run -d dgx:gpu0`
+# lease.  The oracle record re-pinned to 8e821c72 on 2026-12-09 because that
+# prior pin cannot load a complete local Qwen4 artifact: it knows no `qwen4`
+# pre-tokenizer and wants the separate `hc_attn_down.weight` where the file
+# stores the fused `hc_attn_down_inject.weight`.  The two pins differ
+# materially in the qwen4exp paths -- src/models/qwen4exp.cpp 862 insertions /
+# 529 deletions including the fused `hc_attn_down_inject` read that replaces
+# the separate `hc_attn_down` read, and conversion/qwen4exp.py 162 insertions /
+# 127 deletions including MTP export support -- and they share no git history
+# (035e2273 is not an ancestor of 8e821c72; the PR branch was squashed away
+# upstream), so the binary this recipe builds today is NOT the binary that
+# evidence file describes, and neither is guaranteed to produce its numbers.
+# The GB10 re-measure of both arm halves at 8e821c72 is OWED to run under an
+# `rc` lease on dgx:gpu0 when one is next available:
+# .agents/issues/MODEL-MM-QWEN4-EXP/ISSUE-LOCAL-01M9T9YF9AER0X55K5FY18Y84P.md
 set -u
 
-PIN=035e22731a7fd70b9854b3a2d64ec68e9b1a45d3
+PIN=8e821c7292c94a291e9b8e8ae4b4bf0debcb0e5b
 # The toolchain the committed evidence was measured with.  Override deliberately
 # and then re-measure the evidence; do not widen it to make a rerun pass.
 EXPECT_NVCC=${EXPECT_NVCC:-13.0.88}

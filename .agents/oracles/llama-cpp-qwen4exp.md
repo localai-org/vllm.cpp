@@ -202,6 +202,28 @@ unused by llama.cpp, and vllm.cpp subtracts the same tail
 same 40-layer text model. Full recipe and binary hashes:
 [the build/run evidence](../../docs/bench-evidence/oracle-llamacpp-qwen4exp-8e821c7-20261209.md).
 
+**The GB10 arm was NOT re-measured at the move, and the re-measure is OWED
+(2026-12-14).** The 29 August CUDA rows below were MEASURED at the prior pin
+`035e2273` on the 2026-08-27 `rc run -d dgx:gpu0` lease, and they stay labelled
+that way, kept as history. The two pins differ materially in the qwen4exp
+paths, measured against a local object database that carries both:
+`src/models/qwen4exp.cpp` differs by 862 insertions / 529 deletions, including
+the fused `hc_attn_down_inject` tensor read that replaced the separate
+`hc_attn_down` read; `conversion/qwen4exp.py` differs by 162 insertions / 127 deletions,
+including MTP export support and additional registered architecture classes;
+and `035e2273` is not an ancestor of `8e821c72`, because the PR branch was
+squashed away upstream, so the objects share no history. A binary built by the
+(in-tree, re-pinned) `scripts/qwen4exp-llamacpp-build-cuda.sh` at `8e821c72`
+is therefore not the binary [the ladder-arm evidence
+file](../../docs/bench-evidence/qwen4exp-llamacpp-ladder-arm-20260829.md)
+describes. `dgx:gpu0` is not reachable from the host that repaired the scripts,
+so the GB10 re-measure of BOTH arm halves, build and run, at `8e821c72` is owed
+to run under an `rc` lease on `dgx:gpu0` when one is next available, recorded in
+[`ISSUE-LOCAL-01M9T9YF9AER0X55K5FY18Y84P`](../issues/MODEL-MM-QWEN4-EXP/ISSUE-LOCAL-01M9T9YF9AER0X55K5FY18Y84P.md).
+Until it lands, no number from the CUDA column of the table below is evidence
+about the current pin. The HIP column is in the same position: measured at
+`035e2273`, not re-measured at the move, and part of the history below.
+
 Everything below this line was measured at the PRIOR pin `035e2273` and is kept
 as history.
 

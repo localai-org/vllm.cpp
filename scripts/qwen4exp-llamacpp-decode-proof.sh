@@ -34,7 +34,19 @@ set -u
 # The object this proof is a proof ABOUT.  It is asserted below against the
 # build's own BUILD-RECORD.txt rather than assumed from the directory name: a
 # gateability claim that cannot say which revision answered is not a claim.
-PIN=035e22731a7fd70b9854b3a2d64ec68e9b1a45d3
+#
+# PIN PROVENANCE (2026-12-14).  The committed run evidence this script's
+# history describes was MEASURED at the PRIOR pin 035e2273 (PR #27742) on the
+# 2026-08-27 `rc run -d dgx:gpu0` lease; the oracle record re-pinned to
+# 8e821c72 on 2026-12-09 because that pin cannot load a complete local Qwen4
+# artifact.  The two pins differ materially in the qwen4exp paths
+# (src/models/qwen4exp.cpp 862+/529-, conversion/qwen4exp.py 162+/127-, no
+# shared git history), so a decode run this script produces today is not the
+# run that evidence describes.  The GB10 re-measure of both arm halves at
+# 8e821c72 is OWED to run under an `rc` lease on dgx:gpu0 when one is next
+# available:
+# .agents/issues/MODEL-MM-QWEN4-EXP/ISSUE-LOCAL-01M9T9YF9AER0X55K5FY18Y84P.md
+PIN=8e821c7292c94a291e9b8e8ae4b4bf0debcb0e5b
 SRC_BIN=/workspace/q4exp-bench/llamacpp-pr27742-cuda/bin
 BIN=/tmp/q4exp-bin
 MODEL=/workspace/q4exp-bench/UD-IQ1_S/Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf
