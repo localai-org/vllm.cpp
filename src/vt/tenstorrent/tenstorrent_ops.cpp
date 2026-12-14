@@ -2570,6 +2570,95 @@ void AttnGateSplitKernel(Queue&, Tensor& q_out, Tensor& gate_out,
 // W] is exactly one direction, and the same transpose is its own inverse. The
 // device arm composes that from reshape/permute/reshape; the host arm is the
 // CPU memcpy gather.
+namespace {
+
+// The deferred V-head permutation is a COLUMN RE-INDEX: every row of the
+// [T, N] input takes the SAME index vector, so on the transposed [N, T]
+// tensor it is one exact dim-0 gather. Pure data movement, therefore
+// bit-identical, and it keeps the dim-0 discipline the slice chain below
+// needed (this pin's slice/concat are exact on dim 0 only).
+//
+// The chain it replaces issued 32 dim-0 slices plus a concat per call. At
+// the production BA geometry ([1, 32], one element per value head) that
+// host dispatch IS the op's cost: the two b/a permutations measured 2.25 ms
+// per call of the GDN block's 6.6 ms `gdn.proj_ba` per layer, while the two
+// int8-dot matmuls beside them move 0.05 GMAC/s worth of work.
+//
+// The index is step-constant per geometry and staged once. A cold build
+// during capture refuses by name (the CachedHeadMapIdx discipline): the
+// eager warm step reaches every geometry before the captured region.
+struct VHeadIdxKey {
+  uint64_t n, rows, pre, kk, rr, w;
+  bool inverse;
+  bool operator<(const VHeadIdxKey& o) const {
+    return std::tie(n, rows, pre, kk, rr, w, inverse) <
+           std::tie(o.n, o.rows, o.pre, o.kk, o.rr, o.w, o.inverse);
+  }
+};
+struct VHeadIdxEntry {
+  ttnn::Tensor dev;
+};
+std::mutex& VHeadIdxMutex() {
+  static std::mutex* m = new std::mutex();  // never destroyed (#1486)
+  return *m;
+}
+std::map<VHeadIdxKey, VHeadIdxEntry>& VHeadIdxMap() {
+  static auto* m = new std::map<VHeadIdxKey, VHeadIdxEntry>();
+  return *m;
+}
+
+// The source column each output column reads, mirroring the slice loop it
+// replaces: prefix columns are identity, then head h, element e reads the
+// permuted head sh(h).
+std::vector<uint32_t> VHeadIndexVector(const VHeadPermuteArgs& args,
+                                       int64_t n) {
+  const int64_t kk = args.num_key_heads, rr = args.heads_per_key;
+  const int64_t w = args.head_width, pre = args.prefix_elems;
+  std::vector<uint32_t> idx(static_cast<size_t>(n));
+  for (int64_t j = 0; j < n; ++j) {
+    if (j < pre) {
+      idx[static_cast<size_t>(j)] = static_cast<uint32_t>(j);
+      continue;
+    }
+    const int64_t h = (j - pre) / w, e = (j - pre) % w;
+    const int64_t sh = args.inverse ? (h % kk) * rr + (h / kk)
+                                    : (h % rr) * kk + (h / rr);
+    idx[static_cast<size_t>(j)] = static_cast<uint32_t>(pre + sh * w + e);
+  }
+  return idx;
+}
+
+// The [N, T] u32 TILE index, staged once per geometry.
+ttnn::Tensor CachedVHeadIdx(const VHeadPermuteArgs& args, uint64_t rows,
+                            uint64_t n, MeshDevice& device) {
+  const VHeadIdxKey key{n, rows, static_cast<uint64_t>(args.prefix_elems),
+                        static_cast<uint64_t>(args.num_key_heads),
+                        static_cast<uint64_t>(args.heads_per_key),
+                        static_cast<uint64_t>(args.head_width), args.inverse};
+  std::lock_guard<std::mutex> g(VHeadIdxMutex());
+  auto it = VHeadIdxMap().find(key);
+  if (it != VHeadIdxMap().end()) return it->second.dev;
+  VT_CHECK(!tt_capture_active(),
+           "tenstorrent kVHeadPermute: gather index not warmed before trace "
+           "capture -- run the geometry eagerly once first");
+  const std::vector<uint32_t> col =
+      VHeadIndexVector(args, static_cast<int64_t>(n));
+  // ROW-MAJOR [N, T]: row i is the source column repeated across the rows.
+  std::vector<uint32_t> flat(static_cast<size_t>(n) * rows);
+  for (uint64_t i = 0; i < n; ++i)
+    for (uint64_t t = 0; t < rows; ++t)
+      flat[static_cast<size_t>(i) * rows + t] = col[static_cast<size_t>(i)];
+  VHeadIdxEntry e;
+  e.dev = UploadIdxU32(
+      std::move(flat),
+      ttnn::Shape({static_cast<uint32_t>(n), static_cast<uint32_t>(rows)}),
+      ttnn::Layout::TILE, device);
+  VHeadIdxMap().emplace(key, std::move(e));
+  return VHeadIdxMap()[key].dev;
+}
+
+}  // namespace
+
 void VHeadPermuteKernel(Queue&, Tensor& out, const Tensor& in,
                         const VHeadPermuteArgs& args) {
   TT_OP_TRACE("VHeadPermute");
@@ -2604,24 +2693,40 @@ void VHeadPermuteKernel(Queue&, Tensor& out, const Tensor& in,
     // so every block move below is a dim-0 window of a [N, T] tensor. This is
     // also why the prefix needs no special case: it is one more row window.
     ttnn::Tensor tr = ttnn::transpose(dev, 0, 1);  // [N, T]
-    std::vector<ttnn::Tensor> parts;
-    parts.reserve(static_cast<size_t>(heads) + (pre > 0 ? 1u : 0u));
-    if (pre > 0)
-      parts.push_back(ttnn::slice(
-          tr, ttsl::SmallVector<uint32_t>{0, 0},
-          ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(pre), ru},
-          ttsl::SmallVector<uint32_t>{1, 1}));
-    for (int64_t h = 0; h < heads; ++h) {
-      const int64_t sh = args.inverse ? (h % kk) * rr + (h / kk)
-                                      : (h % rr) * kk + (h / rr);
-      const uint32_t lo = static_cast<uint32_t>(pre + sh * w);
-      parts.push_back(ttnn::slice(
-          tr, ttsl::SmallVector<uint32_t>{lo, 0},
-          ttsl::SmallVector<uint32_t>{lo + static_cast<uint32_t>(w), ru},
-          ttsl::SmallVector<uint32_t>{1, 1}));
+    // VT_TT_VH_SLICE=1 restores the slice chain: the A/B arm and the
+    // diagnosis, not a mode anyone should run.
+    static const bool slice_arm = [] {
+      const char* e = std::getenv("VT_TT_VH_SLICE");
+      return e != nullptr && e[0] == '1';
+    }();
+    ttnn::Tensor res;
+    if (slice_arm) {
+      std::vector<ttnn::Tensor> parts;
+      parts.reserve(static_cast<size_t>(heads) + (pre > 0 ? 1u : 0u));
+      if (pre > 0)
+        parts.push_back(ttnn::slice(
+            tr, ttsl::SmallVector<uint32_t>{0, 0},
+            ttsl::SmallVector<uint32_t>{static_cast<uint32_t>(pre), ru},
+            ttsl::SmallVector<uint32_t>{1, 1}));
+      for (int64_t h = 0; h < heads; ++h) {
+        const int64_t sh = args.inverse ? (h % kk) * rr + (h / kk)
+                                        : (h % rr) * kk + (h / rr);
+        const uint32_t lo = static_cast<uint32_t>(pre + sh * w);
+        parts.push_back(ttnn::slice(
+            tr, ttsl::SmallVector<uint32_t>{lo, 0},
+            ttsl::SmallVector<uint32_t>{lo + static_cast<uint32_t>(w), ru},
+            ttsl::SmallVector<uint32_t>{1, 1}));
+      }
+      ttnn::Tensor cat = ttnn::concat(parts, /*dim=*/0);  // [N, T]
+      res = ttnn::transpose(cat, 0, 1);
+    } else {
+      ttnn::Tensor idx = CachedVHeadIdx(args, ru, nu, device);
+      ttnn::Tensor trt = ttnn::to_layout(tr, ttnn::Layout::TILE);
+      ttnn::Tensor g = ttnn::gather(trt, /*dim=*/0, idx, /*sparse_grad=*/false,
+                                   std::nullopt);
+      ttnn::Tensor gr = ttnn::to_layout(g, ttnn::Layout::ROW_MAJOR);
+      res = ttnn::transpose(gr, 0, 1);
     }
-    ttnn::Tensor cat = ttnn::concat(parts, /*dim=*/0);  // [N, T]
-    ttnn::Tensor res = ttnn::transpose(cat, 0, 1);
     // Match the destination dtype: the readback writes the SHADOW's dtype.
     res = ttnn::typecast(res, out.dtype == DType::kBF16
                                  ? ttnn::DataType::BFLOAT16
