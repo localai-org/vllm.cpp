@@ -1,0 +1,27 @@
+# mutation-red: src/vt/cpu/cpu_paged_attn.cpp restored to origin/main (3924575ed), test_ops_paged_attn_neon rebuilt; host thalia; head f545a865d; binary /tmp/build-neon-exact/tests/test_ops_paged_attn_neon
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_ops_paged_attn_neon.cpp:355:
+TEST CASE:  PERF-CPU-ATTN-NEON: NEON lane matches the scalar oracle over the sweep
+
+./tests/vt/test_ops_paged_attn_neon.cpp:270: FATAL ERROR: REQUIRE( std::memcmp(neon.data(), scalar.data(), out_bytes) == 0 ) is NOT correct!
+  values: REQUIRE( 1 == 0 )
+  logged: decode t=1 NEON arm is NOT bit-equal to the scalar body — the arms diverged
+
+===============================================================================
+./tests/vt/test_ops_paged_attn_neon.cpp:532:
+TEST CASE:  PERF-CPU-ATTN-BFDOT: bf16-KV native BFDOT K-dot arm
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 0/7168 (within 1 bf16 ULP)
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 0/3584 (within 1 bf16 ULP)
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 2232/28672 (within 1 bf16 ULP)
+
+./tests/vt/test_ops_paged_attn_neon.cpp:652: MESSAGE: 1: bit-diff 0/3584 (within 1 bf16 ULP)
+
+===============================================================================
+[doctest] test cases:     3 |     2 passed | 1 failed | 0 skipped
+[doctest] assertions: 43013 | 43012 passed | 1 failed |
+[doctest] Status: FAILURE!

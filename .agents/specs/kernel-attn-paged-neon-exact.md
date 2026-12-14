@@ -5,7 +5,10 @@ this spec and the `_owed` issue below).
 
 ## Now
 
-`ACTIVE`, 2026-12-08. The lane is bit-identical to the scalar reference and the
+`ACTIVE`, 2026-12-14. Re-adjudicated on main `3924575ed` after a clean
+rebase (see `## Re-adjudication at 3924575ed`): every gate re-run is green
+or byte-identical between the arms, and the scalar reference premise is
+intact. The lane is bit-identical to the scalar reference and the
 Flint keep-quant gate is green; the arm is a measured performance NO-GO and
 stays opt-in and off. PR #3621 is open and a fresh review is owed before merge.
 See `## Outcome`.
@@ -189,6 +192,54 @@ wall and tokens/s deltas sit inside the spread. Evidence:
 `test_flint_gguf` with `VT_CPU_PAGED_ATTN_NEON=1` reproduces the original red:
 55/62 exact, 5 near-tie, **2 hard**, worst 4.53554, `EXIT=1`
 (`/tmp/gate-mutation.log`).
+
+## Re-adjudication at 3924575ed (2026-12-14)
+
+Origin/main moved under the row (`39786ce9b9` -> `3924575ed`) and five of
+its commits touched the row's reviewed surface: four touched
+`src/vt/cpu/cpu_paged_attn.cpp` — 268b29dbb (the `sparse_keep_mask`
+plumbing), b9e82a85f (the widened F16 flash dot), 7e97667d5 (the S
+recurrence as an explicit `std::fma`) and 572c4aded (the `k_is_f16`
+fp16-NEON guard) — and ebc27b530 touched only the test, removing the
+flash-order test's dead `#else` arm in
+`tests/vt/test_ops_paged_attn_ggml_flash_order.cpp`. Only the `keep` mask
+reaches the row's adjudicated lanes, and it is arithmetically inert when
+`sparse_keep_mask == nullptr` — only the kolibri11-U3 path sets it — and applied
+identically in the NEON lane (`cpu_paged_attn.cpp:597`) and the scalar body
+(`:663`), after the softcap and before the `m` update. Every other change sits
+in the `args.ggml_flash_order` arm (line 430+), which the row does not touch.
+The scalar reference lane's arithmetic is unchanged and the NEON lane's
+construction still follows it element for element; main never touched
+`tests/vt/test_ops_paged_attn_neon.cpp`.
+
+Rebase: zero conflicts (the hunks are disjoint). Every gate re-run on thalia
+at the rebased head is logged in
+`docs/bench-evidence/kernel-attn-paged-neon-exact-rebase-20261214/` (one log
+per gate plus its README; the `neon-rebase-gate-*` pairs there are the
+original off/on captures):
+
+| gate | OFF | ON | log |
+|---|---|---|---|
+| `test_ops_paged_attn_neon` | 15,200,901, 0 failed | same (manages the knob itself) | `unit-neon.log` |
+| Flint keep-quant token gate | 53/60 exact, 7 near-tie, 0 hard, worst 2.48648 | byte-identical PASS | `neon-rebase-gate-flint-{off,on}.log` |
+| `test_flint_paged` | 208/208 | 208/208, logs identical below the per-arm annotation header (`diff` from line 2: empty; the full files differ only in the annotation) | `flint-paged-{off,on}.log`, `flint-paged-arms.diff` |
+| `test_ops_paged_attn_ggml_flash_order` (main-touched) | 5 cases, 18 assertions | green | `flash-order.log` |
+| `tests/test_ops_paged_attn` | 1840, 0 failed | (shared scalar sweep) | `ops-paged-attn.log` |
+| kolibri1 W3 ARGMAX chain | 1024/1024 | 1024/1024, log byte-identical | `neon-rebase-gate-kolibri-w3-{off,on}.log` |
+| kolibri1 GGUF Q2_K token gate | FAIL (pre-existing) | FAIL, log byte-identical | `neon-rebase-gate-kolibri-gguf-{off,on}.log` |
+
+The W3 and GGUF counts moved off the 2026-12-08 record (1028 -> 1024
+assertions; the GGUF chain from 5/13 -> 37/44 compared) because main's
+kolibri-1 forward-numerics commits changed the model outputs on those
+untouched-by-the-row test files; the row's property, OFF == ON byte-identity,
+holds on both gates. Red-first re-verified at the rebased head (logs
+`mutation-red.log` and `mutation-restore-green.log` in the same evidence
+directory): restoring `cpu_paged_attn.cpp` to `origin/main` and rebuilding
+makes `test_ops_paged_attn_neon` red immediately (exit 1, 1 failed assertion,
+aborted on the first memcmp case); the file was restored byte-for-byte and the
+clean binary re-rebuilt green (15,200,901/15,200,901). The NO-GO speed
+verdict carries: the rebased lane's arithmetic is source-identical to the
+adjudicated head, and the arm stays off by default.
 
 ## Outcome
 

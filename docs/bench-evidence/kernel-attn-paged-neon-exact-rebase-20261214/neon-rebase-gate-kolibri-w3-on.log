@@ -1,0 +1,44 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_kolibri1_w3.cpp:359:
+TEST CASE:  kolibri1 W3: CPU forward reproduces the transformers golden run
+
+./tests/vllm/models/test_kolibri1_w3.cpp:383: MESSAGE: loading the real checkpoint: /mnt/models/Aleph-Alpha/Kolibri-1
+
+./tests/vllm/models/test_kolibri1_w3.cpp:386: MESSAGE: weights loaded
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'alpha beta gamma delta epsilon zeta': worst topk diff so far 1.58154 (f32 class 1.58154, bf16-dot class 1.58154, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'der Mond scheint hell über den Bergen': worst topk diff so far 1.58154 (f32 class 1.58154, bf16-dot class 1.58154, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:466: MESSAGE: chain diverged at step 6 with gap 0.018878 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'The capital of Australia is': worst topk diff so far 1.58154 (f32 class 1.58154, bf16-dot class 1.58154, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:466: MESSAGE: chain diverged at step 1 with gap 0.351522 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'Wissen ist Macht, aber Zeit ist Geld': worst topk diff so far 1.67261 (f32 class 1.67261, bf16-dot class 1.67261, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:466: MESSAGE: chain diverged at step 2 with gap 0.513957 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'x1 = 3, x2 = 7, x3 = 11, x4 =': worst topk diff so far 1.67261 (f32 class 1.67261, bf16-dot class 1.67261, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:466: MESSAGE: chain diverged at step 0 with gap 0.219695 (band 2.5) — adjudicated as 1
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'Translation to German: the weather is beautiful today': worst topk diff so far 1.67261 (f32 class 1.67261, bf16-dot class 1.67261, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'Ein gutes Buch liest man am besten': worst topk diff so far 1.67261 (f32 class 1.67261, bf16-dot class 1.67261, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:543: MESSAGE: 'counting: one two three four five six seven': worst topk diff so far 1.67261 (f32 class 1.67261, bf16-dot class 1.67261, class difference 0)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:552: MESSAGE: COMPUTE CLASS: 1; measured class difference (bf16-dot vs f32 class, same teacher-forced ids) 0 (recorded envelope 2.71); f32 class vs the transcription 1.67261 (band 2.5), bf16-dot class vs the transcription 1.67261 (band 5.21)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:563: MESSAGE: ARGMAX CHAIN: 137/141 compared positions match the golden greedy decode (4 flips: 4 near-tie, 0 hard)
+
+./tests/vllm/models/test_kolibri1_w3.cpp:568: MESSAGE: FINAL-STEP FINGERPRINT (teacher-forced golden chains): worst topk logit diff 1.67261, worst sum diff 32948.3
+
+===============================================================================
+[doctest] test cases:    2 |    2 passed | 0 failed | 0 skipped
+[doctest] assertions: 1024 | 1024 passed | 0 failed |
+[doctest] Status: SUCCESS!
