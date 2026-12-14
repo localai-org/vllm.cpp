@@ -220,6 +220,9 @@ describes. `dgx:gpu0` is not reachable from the host that repaired the scripts,
 so the GB10 re-measure of BOTH arm halves, build and run, at `8e821c72` is owed
 to run under an `rc` lease on `dgx:gpu0` when one is next available, recorded in
 [`ISSUE-LOCAL-01M9T9YF9AER0X55K5FY18Y84P`](../issues/MODEL-MM-QWEN4-EXP/ISSUE-LOCAL-01M9T9YF9AER0X55K5FY18Y84P.md).
+The refresh also covers `scripts/qwen4exp-llamacpp-ladder.sh`, whose display
+strings (lines 6, 589, 708) still name `035e2273` and stay as they are until
+the re-measure, because updating them now would stamp an unmeasured pin.
 Until it lands, no number from the CUDA column of the table below is evidence
 about the current pin. The HIP column is in the same position: measured at
 `035e2273`, not re-measured at the move, and part of the history below.

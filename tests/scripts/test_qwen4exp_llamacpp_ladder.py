@@ -908,6 +908,11 @@ class ArmScriptsInTheTreeTest(unittest.TestCase):
         self.assertIsNotNone(declared, "the build script's PIN is not a full object id")
         self.assertEqual(declared.group(1), pinned.group(1))
 
+        decode = self.DECODE.read_text()
+        declared = re.search(r"^PIN=([0-9a-f]{40})$", decode, re.M)
+        self.assertIsNotNone(declared, "the decode script's PIN is not a full object id")
+        self.assertEqual(declared.group(1), pinned.group(1))
+
     def test_build_script_cubin_scan_can_see_the_architecture_suffix(self) -> None:
         """The defect that made a correct build look like the wrong one.
 
