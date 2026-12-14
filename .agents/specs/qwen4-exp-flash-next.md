@@ -10363,6 +10363,16 @@ per-layer hidden-state comparison, not another prompt sweep. Evidence:
 [the oracle gateability record](../../docs/bench-evidence/oracle-llamacpp-qwen4exp-8e821c7-20261209.md)
 and [the token gate](../../docs/bench-evidence/qwen4exp-cpu-token-gate-20261209.md).
 
+**The arm-script pin contract now asserts both scripts' PIN, not only the name.** The
+`ArmScriptsInTheTreeTest` pin check held the build script's `PIN=` to the strict
+`^PIN=([0-9a-f]{40})$` match but only asked the decode proof's text to contain the
+pin's first 8 characters anywhere, so the `PIN PROVENANCE` prose that names `8e821c72`
+satisfied the loose assertion with the functional `PIN=` reverted: a fresh reviewer's
+mutation of `decode-proof.sh` back to `035e22731a7fd70b9854b3a2d64ec68e9b1a45d3` left
+the focused gate green. The repair mirrors the strict half exactly over the decode
+script — same regex, same `assertEqual` against the oracle pin — and both mutations
+(build reverted, decode reverted) now redden it while the intact head stays green.
+
 ## The sojufx sparkDash measurement (developer-directed, 2026-09-12)
 
 The developer directed a speed comparison against
