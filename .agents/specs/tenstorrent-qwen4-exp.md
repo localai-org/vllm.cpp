@@ -1856,6 +1856,101 @@ the next lever if the lifetime redesign lands.
 some order (the single-sequence decode's `B == slots` case). A slot subset
 still downloads, exactly like the in-place state commit's limit above.
 
+### The MoE block sub-attribution and its ceiling (2026-12-14, the Qwen4-perf queue's MoE item)
+
+The step phase clock put the MoE block at 839.6 ms, 32.8% of the TT decode step
+and the largest phase. This item opens it with nested scratch timers, names the
+mechanism and ranks the bit-exact levers. No product code changes: the block is
+measured, the ceiling is recorded, and every lever above the 5% gate is a
+kernel or routing change, returned as a decision.
+ISSUE-LOCAL-01M9SPMGPPY4SPYRHDGM40JSHM.
+
+**Instruments (scratch, reverted; the tree is byte-identical to the parent
+commit).** `phase_clock` scopes under `VT_Q4EXP_PHASE_TIMING`, nested inside
+the MoE seam: the router GEMM; the top-k with its device readback, host
+selection and upload split apart (`tenstorrent_ops.cpp:3809`); the hidden and
+id downloads; the expert gather; the per-expert gate, SwiGLU and down
+(`ExpertMlpKq`, `qwen3_5.cpp:6580`); each routed GEMM's slice staging, matmul
+and download (`MatmulF32Slice`, `:6540`); the shared expert's three projections
+and its gate; and the combine. Recipe: the recorded one
+(`VT_Q4EXP_PHASE_TIMING=sync`, `VT_TT_STEP_PHASES=sync`), P150 under
+`flock $HOME/gpu.lock`, `taskset --cpu-list 32-63`, UD-IQ1_S, the W6 speed
+case. Values are the median of the 3 timed decode reps.
+
+The block reads 925.3 ms here against the recorded 839.6, and 868 in the
+lighter run before it: the extra scopes add a drain per boundary and the rest
+is the run-to-run spread the block has always shown. The shares below come
+from one run, and they are what the ranking uses.
+
+| sub-scope | ms | % of the block |
+|---|---|---|
+| **MoE block** | **925.3** | **100** |
+| routed experts (`ref.experts`) | 761.8 | 82.3 |
+| ├ gate GEMM | 287.1 | 31.0 |
+| ├ up GEMM | 284.6 | 30.8 |
+| ├ down GEMM | 182.4 | 19.7 |
+| └ SwiGLU (host) | 6.4 | 0.7 |
+| shared expert | 139.4 | 15.1 |
+| ├ gate + up | 98.2 | 10.6 |
+| ├ down | 26.9 | 2.9 |
+| └ gate | 8.2 | 0.9 |
+| router GEMM | 7.4 | 0.8 |
+| router top-k (d2h + host + h2d) | 2.3 | 0.2 |
+| hidden download | 1.0 | 0.1 |
+| expert-id download | 0.7 | 0.1 |
+| expert gather | 0.7 | 0.1 |
+| combine and allocation (unscoped) | 11.9 | 1.3 |
+
+**The mechanism.** 95.9% of the block is keep-quant GEMM on the device
+(887.3 ms: the routed and shared projections 879.1 plus the shared gate 8.2).
+
+- The routed GEMMs are 24 M=1 launches per layer: 8 routed pairs, grouped by
+  expert, over 3 towers. At T=1 each expert has one activation row, so nothing
+  batches.
+- The dot is device-bound, not dispatch-bound. With host-only timing
+  (`VT_Q4EXP_PHASE_TIMING=1`) the 960 expert launches cost 61 ms of host
+  enqueue (6.6% of the block) and 605 ms waiting for the device plus the tiny
+  downloads (`slice_f32` 477 wait + 38, `slice_bf16` 128 + 45).
+- The N=512 shapes (gate, up, shared gate/up) run 128 column groups on the
+  110-core grid: `groups_per_core = ceil(128/110) = 2`, so `tcols = 8`
+  (`tenstorrent_keepquant.cpp:3136-3143`) and every core computes two 4-column
+  groups where 18 cores must. 128 of 220 group slots are useful, 58%. The
+  N=2048 down runs 512 groups, `tcols = 20`, 93%.
+- The W6 speed case measures the per-expert arm because it forces
+  `VT_QWEN35_GROUPED_MOE=0` (`test_qwen4_exp_tt_w6.cpp:481`). With the seam's
+  default (grouped on) the same block reads 1584.0 ms decode and 55.4 s
+  prefill, because the grouped E=N arm decodes each selected slice to bf16 and
+  runs a bf16 matmul instead of the int8 dot. The greedy tokens are identical
+  in both arms (prefill 760, decode 33986).
+
+**Levers, ranked** (expected gain on the block, then risk):
+
+1. **Pool the column groups of the independent expert GEMMs of one tower into
+   one launch.** Eight experts x 128 groups = 1024 groups over 110 cores is 10
+   rounds for eight experts, 1.25 each, against 2 each today: -37.5% of
+   gate+up, about **-214 ms (-23% of the block)**. Needs a kernel that takes
+   several (weight, output, id) triples. Shared seam, medium-high risk.
+2. **Finer column granularity in the int8-dot kernel** (2 or 1 columns per
+   group): 6 or 5 rounds instead of 8, -25% to -37.5% of the N=512 shapes,
+   about -143 to -214 ms. Needs a write path below the 16-B group and
+   re-proves every keep-quant arm. Higher risk.
+3. **Route the T=1 decode to the per-expert arm while the grouped arm is on:**
+   -659 ms of the 1584 ms grouped block, with identical greedy tokens. This is
+   a routing policy across every TT model and it contradicts the W8 arm's
+   default. Decision.
+4. **Remove every non-dot scope:** -38 ms at most (-4.1%), below the gate, and
+   several need new device ops (the device top-k is already owed).
+
+**The ceiling.** With the dot out of scope (its levers are recorded as
+exhausted) and no shared-seam change authorised, the block cannot move 5%: the
+non-dot work is 38.0 ms (4.1%), and the largest scope outside the routed dot is
+the shared expert (139.4 ms), of which all but its 8.2 ms gate is also a
+keep-quant dot. The ceiling is the dot's own 58%-utilised N=512 geometry. The
+levers above the gate are 1 and 2, and both need a kernel change.
+
+**Bit-exactness.** No operand changes: every run prints the TT prefill token
+760 and decode token 33986, and the instrument reads the clock only.
+
 
 ## Owed
 
