@@ -1756,6 +1756,106 @@ in-process value order-dependence the `## Now` note assigns to
 device time. The grid is not the lever either. What is left in `proj_ba` after
 this change is that drain plus ~4 ms of staging.
 
+### The GDN decode conv, and the conv-state host mirror (2026-12-14)
+
+The GDN/QSA sub-attribution put `gdn.conv` at 124.5 ms of the GDN block's 761.7
+(16.3%) and left it unopened as "conv + conv-state IO". This item opened it with
+nested scratch timers and landed the cheapest bit-exact lever.
+ISSUE-LOCAL-01M9SGM83YHNEGXBNZDBEMM9S9.
+
+**Instruments (scratch, reverted; the tree is byte-identical to the parent
+commit apart from the landed arm).** `phase_clock`-style scopes, gated by
+`VT_TT_CONV_TIMING`, around every stage of `CausalConv1dUpdateKernel`
+(`tenstorrent_gdn.cpp:2479`), the state serve
+(`EnsureConvStateTransposed`, `:2373`) and the state commit, plus one
+device-inclusive outer scope that drains at kernel exit through the step
+probe. Recipe: the recorded one (`VT_Q4EXP_PHASE_TIMING=sync`,
+`VT_TT_STEP_PHASES=sync`), P150 under `flock $HOME/gpu.lock`,
+`taskset --cpu-list 32-63`, UD-IQ1_S. Values are the mean over the 120 conv
+calls of one serving-speed run (30 GDN layers x 4 forward calls: one warm-up
+and three timed reps), which agree with the two repeats within 1%.
+
+| sub-scope | ms/call | % of conv |
+|---|---|---|
+| **total (drained, device-inclusive)** | **4.0585** | **100** |
+| `state_serve`: `EnsureConvStateTransposed` | **2.1503** | **53.0** |
+| ├ the full-cache download (`EnsureHost`) | 1.5978 | 39.4 |
+| ├ the host transposition loop | 0.0835 | 2.1 |
+| ├ the `[sl, R]` upload | 0.3260 | 8.0 |
+| └ the scratch `zeros` + `concat` | 0.2838 | 7.0 |
+| `mac_add`: 4 row slices + 4 sequential adds | 0.3971 | 9.8 |
+| `mac_gather`: the window gather | 0.2800 | 6.9 |
+| `out_select`: reshape + slot gather | 0.2347 | 5.8 |
+| `roll_blend`: 2 multiplies + add | 0.1484 | 3.7 |
+| `roll_gather` | 0.1280 | 3.2 |
+| `x_stage`: the indexed_fill chain | 0.1171 | 2.9 |
+| `window`: slice + concat | 0.1091 | 2.7 |
+| `silu` | 0.0750 | 1.8 |
+| `mac_mul` | 0.0603 | 1.5 |
+| `state_commit`: in-place copy + publish | 0.0422 | 1.0 |
+| `idx_cache` | 0.0093 | 0.2 |
+| `out_commit` | 0.0011 | 0.03 |
+| un-instrumented (index read, weights, validation) | 0.308 | 7.6 |
+
+The sum of the named scopes plus the un-instrumented remainder is the drained
+total. `4.0585 x 30` is 121.8 ms per decode step, the recorded 124.5.
+
+**The mechanism.** `EnsureConvStateTransposed` misses on EVERY decode call.
+`state_hit` runs 120 times and never returns early. The preceding prefill step
+puts the same conv-state buffer into the cache role, `[slots, C*sl]`
+(`GdnStateScatterKernel`, `:1230`), while the decode needs the time-major
+window `[sl+1, R]`. The miss path then downloads the whole cache to the host
+(1.6 ms), transposes it in a host loop, and re-uploads it. At production
+geometry the state is one 96 KiB flat row and the download is pure latency: it
+is 39% of the conv call by itself, more than every conv-compute op combined.
+
+**The landed change** (`TT-GDN-STATE-MIRROR`, `tenstorrent_gdn.cpp:1295`): when
+the scatter's index set covers every slot exactly once, the rows it writes on
+the device are a permutation of rows the host already holds (the working
+buffer's producer committed them), so the kernel applies the SAME row copies to
+the cache's host bytes and marks the slot host-current, keeping the device
+shadow. Both copies then hold the same bytes and the next `EnsureHost` is
+free. Any other index set (a subset, duplicates, NULL rows) leaves the host
+stale exactly as before, and a non-f32 or non-contiguous cache is skipped.
+`VT_TT_CONV_HOST_MIRROR=0` pins the old arm; it changes no geometry, so it is
+safe to flip inside one process.
+
+**The A/B** (P150, same zone, phase clock in sync mode, 6 timed decode reps per
+arm from interleaved runs A-B-B-A, `block_gdn` ms):
+
+| arm | reps | median |
+|---|---|---|
+| before (`VT_TT_CONV_HOST_MIRROR=0`) | 601.712, 602.960, 598.927, 606.578, 598.867, 600.365 | **601.0** |
+| after (mirror) | 551.661, 553.836, 552.455, 550.751, 553.907, 552.655 | **552.6** |
+
+**-48.5 ms, -8.1% of the GDN block** (gate: 5%). `gdn.conv` itself goes 125.4 ->
+78.2 ms per decode step (-37.7%): `state_serve` 2.29 -> 0.75 and its download
+1.58 -> 0.0001 ms/call. The decode step wall moves 2339.5 -> 2289.3 ms (-2.1%).
+
+**Bit identity.** The host mirror copies the same f32 rows through the same
+index permutation the device scatter just wrote, so the host bytes become
+exactly the device bytes; `EnsureHost` then serves the host copy instead of the
+identical device copy, and every downstream op reads the same values. The TT
+decode token is **33986** (prefill 760) in all four A/B runs of both arms, and
+the W6 full-forward band is unchanged at its recorded values (rel_rms
+**0.125648**, max|CPU-TT| **1.32248**).
+
+**What this rejects.** A device-side 3-D permutation of the flat shadow into
+the time-major window was implemented and measured: it is exact as a primitive
+(0 mismatches against the host transpose over all `sl*R` values on 120 calls)
+and takes the GDN block 604 -> 541 ms (-10.6%), but it changed the TT decode
+token to 16820. The cause is a buffer lifetime, not the permutation: the flat
+shadow it consumes is dropped when the window is published, while the
+asynchronous permute still reads it. Keeping the source alive restored 33986
+and the same -10.6%, so the lever needs a shadow-lifetime redesign (two
+addressable shadows with mutual invalidation), which is not this item. The
+remaining 0.75 ms of `state_serve` is the upload plus the scratch concat; it is
+the next lever if the lifetime redesign lands.
+
+**Limits.** The mirror applies only to an index set that is the whole cache in
+some order (the single-sequence decode's `B == slots` case). A slot subset
+still downloads, exactly like the in-place state commit's limit above.
+
 
 ## Owed
 
