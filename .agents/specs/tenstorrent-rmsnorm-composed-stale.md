@@ -3,9 +3,11 @@
 Row: `BACKEND-TENSTORRENT-RMSNORM-COMPOSED-STALE` (no roadmap row yet; the
 issue is owned through this spec's `## Owed` section)
 Issue: `ISSUE-LOCAL-01M9BFFEN1DDDXZ9YRQ5983HA5`
-State: ACTIVE (2026-12-08)
+State: ACTIVE (2026-12-08; rebased onto `origin/main` `362df8624` on
+2026-12-14 without changing scope)
 Git integration: one PR for spec and implementation (the recorded default).
-Base: `origin/main` at `39786ce9b`.
+Base: `origin/main` at `39786ce9b` (original record; the 2026-12-14 rebase
+moves the row to `362df8624` — see the re-verification section).
 
 ## Scope
 
@@ -175,7 +177,7 @@ that reproduces the defect, and variant 1's refused form is untouched.
 | `test_tenstorrent_backend` `kRmsNormGated` cases | 17 assertions FAIL — pre-existing, in `RmsNormGatedKernel` (`tenstorrent_gdn.cpp`), which this change does not touch |
 | `test_qwen35_paged_engine`, 0.8B GDN TT gate | PASS, 16/16 prompts, 147 assertions, 0 forward-divergent, max gap 0.25 nats |
 | `test_flint_tt_stage2_gate` drift band | PASS, 11/11; host rel_rms 2.159e-1 / max_abs 31.71, device 2.265e-2 / max_abs 2.592 |
-| stage2 permutation matrix a/b/c | NOT PRESENT in this tree (no `FLINT_TT_PERM_ORDERS`); the row's record predates its removal |
+| stage2 permutation matrix a/b/c | RECORDED PRESENT SINCE 2026-12-08 on main: added by `d9ec559eb` (#3619, `FLINT_TT_PERM_ORDERS`) after this row's own record was written; the contemporaneous claim read "NOT PRESENT in this tree (no `FLINT_TT_PERM_ORDERS`); the row's record predates its removal" — FALSIFIED by main, see the 2026-12-14 rebase re-verification below |
 | serving trace A/B, variant 2 vs 3 | recorded below |
 
 Serving trace (`examples/vllm-bench`, flint Q4_K_M, 1 prompt x 8 in / 200 out,
@@ -194,12 +196,69 @@ which is a tie at this resolution. The end-to-end legs are not a usable
 denominator: the same arm spans 1.6x across reps. The repair is therefore
 priced as neutral on the axis it changes, and no end-to-end claim is made.
 
+## Rebase re-verification (2026-12-14, P150/thalia, rebased onto `362df8624`)
+
+The permutation-matrix row above is reconciled: `origin/main` carries the
+gate since `d9ec559eb`, one day after this row's 2026-12-08 record was
+written. The rebase resolves the two rows' overlap in
+`tests/vllm/models/test_flint_tt_stage2_gate.cpp` by keeping BOTH
+populations functional with a deliberate order: the permutation case
+(`FLINT_TT_PERM_ORDERS`, #3619) keeps its position immediately after the
+drift-band case, so its in-process history is the one the #3619 record
+describes; the composed-RmsNorm accessor case (this row) sits after it,
+because its exact-f32 oracle and repeat-consistency check observe only
+their own captures and are history-free. The variant-3 default and its
+accessor evidence were re-verified against the permutation gate on the
+rebased tree, one lane, `taskset -c 32-63`, logs
+`/tmp/tt-rmsnorm-stale-rebase-logs/`:
+
+- Accessor case, default 3 (`test_flint_tt_stage2_gate -tc='*composed
+  RmsNorm*'`): PASS 406/406; `captured norm calls: first=197 second=197`,
+  oracle failures 0, repeat mismatches 0 over 4 compared sites.
+- Drift-band case in the same binary: PASS 11/11; host rel_rms 2.159e-1 /
+  max_abs 3.171e+1, device 2.265e-2 / max_abs 2.592 — the 2026-12-08
+  numbers unchanged on the rebased tree.
+- Permutation case, default orders `a,b,c,d` in one process (cumulative,
+  FLINT_TT_PERM_CHAIN_STEPS at its 1 default): PASS 38/38; eight
+  `[flint-tt-perm]` lines recorded, every value finite, every requested
+  chain token recorded, and NO chain flip — every device arm chains
+  12834.
+- Permutation case, one order per process (`FLINT_TT_PERM_ORDERS=<o>`),
+  re-running the #3619 record's shape: a PASS 10/10 — D rel_rms 3.643e-2 /
+  max_abs 6.078e+00, chain [12834]; b PASS 14/14 — H 2.159e-1 / 3.171e+1
+  [269] then D 1.117e-1 / 1.232e+1 [12834]; c PASS 14/14 — D 3.643e-2 /
+  6.078e+00 [12834] then D 1.855e-1 / 3.516e+1 [12834]. The `d9ec559eb`
+  record (a 6.374e-2 fresh, c 6.374e-2 / 1.309e-1, b's second arm chain
+  38142) was measured with variant 2 as the composed default; under the
+  variant-3 default the device arms sit in the 3.6e-2..1.9e-1 class and
+  the 38142 chain flip does not recur — the post-fix lineage the
+  attribution section predicted (variant 3: arms 3.353e-2 / 3.453e-2, the
+  same chain 12834 against variant 2's chain flip).
+- `test_flint_tt_attention_probe`: PASS 4/4 assertions carrying the
+  64/64 per-head slices over both window modes (t=600 worst head 6
+  rel_rms 5.348e-3, t=96 worst head 17 rel_rms 3.309e-3, band 7.92e-2).
+- `test_flint_paged`: PASS 208/208.
+- Mutation re-proof on the rebased tree: the composed default restored
+  to variant 2, rebuilt, the accessor case FAILS for the intended reason
+  — 95 oracle failures + 1 repeat mismatch over 3 compared sites, first
+  failure `site=1 row=0 col=0 expect=-1.41177 got=0.585938` (log
+  `09-mutation-red.log`); restored byte-for-byte (sha256
+  `04276f396a991d945277d485564fcff66b5cbb828d1851f0a2c7bf0a0177fcf5`
+  verified equal to HEAD), rebuilt, PASS 406/406 again (`10-mutation-
+  restored-green.log`).
+
+The issue record `ISSUE-LOCAL-01M9BFFEN1DDDXZ9YRQ5983HA5` needs no change:
+its variant-2/variant-3 claims are the ones re-verified above and remain
+accurate on the rebased tree.
+
 
 ## Gates
 
 - `test_flint_tt_stage2_gate`: the stage2 permutation matrix orders a/b/c at
   chain 1 and 8; the recorded history spread must collapse and no chain may
-  flip under the default.
+  flip under the default. (Present on main since `d9ec559eb`; run on the
+  rebased tree at the 1-step chain default and per-order, recorded in the
+  2026-12-14 rebase re-verification above.)
 - `test_flint_tt_attention_probe`: 64/64, both window modes.
 - `test_flint_paged`: 208/208.
 - The qwen3.5 and kolibri TT suites that consume the composed norm.
