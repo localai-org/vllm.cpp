@@ -1663,6 +1663,100 @@ inside the block's own 719-767 spread: the GDN block is unresolvable by this
 lever, and the microbench above is the resolvable measurement. What is left is the gather, and it is
 pinned by the tf32 rounding above.
 
+### The GDN `proj_ba` fixed cost, and the deferred V-head permutation (2026-12-14)
+
+The sub-attribution named `gdn.proj_ba` as 158.6 ms of the GDN block's 761.7
+(20.8%) at 0.05 GMAC/s, and left it as "kernel: not done". This item opened it
+with nested scratch timers and landed the cheapest bit-exact fix.
+
+**Instruments (scratch, reverted; the tree is byte-identical to the parent
+commit).** `phase_clock`-style scopes, gated by `VT_Q4EXP_SUB`, around the
+`ProjectGdnBA` call, its raw matmuls and permutations, and every step of the
+int8-dot kernel and of `VHeadPermuteKernel`. The scopes measure HOST time
+except the outer `gdn.proj_ba` scope, which drains, so its value is
+device-inclusive and comparable with the recorded 158.6. Recipe: the recorded
+one (`VT_Q4EXP_PHASE_TIMING=sync`, `VT_TT_STEP_PHASES=sync`), P150a under
+`flock $HOME/gpu.lock`, `taskset --cpu-list 32-63` (NUMA node 1), UD-IQ1_S.
+Values are the median timed decode rep over 30 GDN layers (ms).
+
+| sub-scope | ms/step | % of `proj_ba` |
+|---|---|---|
+| `gdn.proj_ba` (drained, device-inclusive) | **181.5** | 100 |
+| `ba.raw`: the two int8-dot matmuls `[1,2048]x[2048,32]` | 43.4 | 24 |
+| ├ the eager queue drain inside each matmul (`i8.finish`) | 39.6 | 22 |
+| └ words serve, activation serve, out alloc, layout, cast, commit | 3.8 | 2 |
+| `ba.perm_b` + `ba.perm_a`: the deferred V-head permutation | **136.7** | **75** |
+| ├ 32 dim-0 `ttnn::slice` per call | 94.5 | 52 |
+| ├ `ttnn::concat` | 33.4 | 18 |
+| └ 2 transposes, typecast, commit, device serve | 8.8 | 5 |
+
+The sum of the host sub-scopes (180.2) equals the drained total (181.5), so
+the whole op is host dispatch, not device work: the device is idle while the
+host builds 35 tiny ttnn operations for a 32-element permutation.
+
+**The mechanism.** `RunGdnBlockPaged` calls `ProjectGdnBA`
+(`qwen3_5.cpp:5639`), which applies `PermuteVHeadsIfDeferred` to `b` and to `a`
+(`qwen3_5.cpp:4043`, `:4046`) because the `qwen4exp` GGUF loader records the
+converter's tiled V-head order in `v_head_perm_key_heads`. That helper calls
+`vt::VHeadPermute`, whose TT device path (`tenstorrent_ops.cpp:2633`) worked on
+the transposed `[N, T]` tensor and issued one `ttnn::slice` per head plus a
+`ttnn::concat`, then two transposes. At `N = 32` that is 35 dispatches to move
+32 values, twice per layer.
+
+**The landed change** (`tenstorrent_ops.cpp`): the permutation is a column
+re-index, so every row takes the same index vector and one exact dim-0
+`ttnn::gather` on the transposed tensor replaces the slices and the concat
+(`CachedVHeadIdx`, `tenstorrent_ops.cpp:2603`; the index is step-constant per
+geometry, staged once, and a cold build mid-capture refuses by name). The
+chain stays reachable as `VT_TT_VH_SLICE=1`, the same-binary rollback and the
+A/B arm. The change is op-local: no shared seam moves.
+
+**The A/B** (P150a, same zone, phase clock in sync mode, 6 timed decode reps per
+arm from interleaved runs A-B-B-A, block_gdn ms):
+
+| arm | reps | median |
+|---|---|---|
+| before (`VT_TT_VH_SLICE=1`) | 706.0, 749.8, 702.5, 726.9, 723.1, 727.4 | **725.0** |
+| after (gather) | 613.4, 613.4, 610.9, 602.7, 606.7, 634.4 | **612.2** |
+
+**-112.9 ms, -15.6% of the GDN block** (gate: 5%). The decode step wall moves
+2461.6 -> 2343.4 ms (-4.8%), which is the GDN block's share. The realized saving
+is below the permutation's 136.7 ms of host dispatch because dispatch overlaps
+device execution inside a phase; the permutation is also the op behind the
+`qkvz`/`z` permutes, so the block figure covers more than `proj_ba` alone.
+
+**Bit identity.** The permuted `b` and `a` device bytes are `memcmp`-equal
+between the two arms on the first GDN call (`ba_b.bin` md5 `ff2226cf…`,
+`ba_a.bin` md5 `8e933d70…`). The W6 full-forward band is unchanged at its
+recorded values (rel_rms **0.125648**, max|CPU-TT| **1.32248**), the TT decode
+token is **33986** (prefill 760) in every run of both arms, and the new
+production-shape subcases of `test_qwen4_exp_tt_w1` ([T=1, N=32] and
+[T=36, N=32], 16 key heads, head width 1) pass bit-exact against the CPU
+reference.
+
+**The mutation.** Changing the index map from `(h % rr) * kk + (h / rr)` to
+`... + (h / kk)` in a scratch copy makes the two new production-shape subcases
+fail (`MaxAbsDiff == 0`), so they detect the guarantee rather than only reading
+it. The restored tree passes them.
+
+**Regressions.** `test_qwen4_exp_tt_w1` (including the new subcases),
+W2-W5, the CPU consumers (`test_qwen4_exp_forward`, `_layer_loop`, `_moe`,
+`_qsa`, `_hc`, `_ple`, `test_qwen35_moe_gdn_ba_owner`,
+`test_qwen35_paged_forward`, `test_gguf_keep_quant`) and the W6 full-forward
+case pass. Three failures in the wider suite predate this change and
+reproduce on the same binary's rollback arm: the `test_tenstorrent_backend`
+cases (the same 18 cases and assertion lines on both arms), the
+`test_qwen4_exp_tt_w5_layer` band, and the W6 greedy-chain `agree == rows`
+disagreement (it fails both in-suite and isolated, in both arms; it is the
+in-process value order-dependence the `## Now` note assigns to
+`BACKEND-TENSTORRENT-KEEPQUANT-OUT-SLICE`).
+
+**What this rejects.** The int8-dot dot is not the lever: the two matmuls are
+43.4 ms of the 181.5, and 39.6 of that is the eager queue drain, which is
+device time. The grid is not the lever either. What is left in `proj_ba` after
+this change is that drain plus ~4 ms of staging.
+
+
 ## Owed
 
 - The general (slots > B) GDN decode state commit: the in-place arm covers

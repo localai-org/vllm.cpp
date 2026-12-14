@@ -20,6 +20,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -233,9 +234,12 @@ TEST_CASE("kTENSTORRENT kAttnGateSplit matches the CPU reference") {
 namespace {
 
 // K = 2, R = 3: neither the identity (K = 1) nor its own inverse (K == R),
-// which is the released 16-vs-48 ratio's class.
-void RunVHeadPermute(bool device_path, bool inverse, int64_t prefix) {
-  constexpr int64_t T = 3, K = 2, R = 3, W = 8;
+// which is the released 16-vs-48 ratio's class. The defaults are that class;
+// the BA production geometry (T = 1 or 36, K = 16, R = 2, W = 1, prefix 0) is
+// passed explicitly by its subcases.
+void RunVHeadPermute(bool device_path, bool inverse, int64_t prefix,
+                     int64_t T = 3, int64_t K = 2, int64_t R = 3,
+                     int64_t W = 8) {
   const int64_t N = prefix + K * R * W;
   Backend& backend = vt::GetBackend(DeviceType::kTENSTORRENT);
   Queue q = backend.CreateQueue();
@@ -272,9 +276,25 @@ void RunVHeadPermute(bool device_path, bool inverse, int64_t prefix) {
   vt::VHeadPermute(q, tout, tin,
                    vt::VHeadPermuteArgs{prefix, K, R, W, inverse});
   out = ReadBack(backend, q, mem_o, T * N, DType::kF32);
+  CHECK(MaxAbsDiff(out, ref) == 0.0f);
+  if (device_path) {
+    // The fixed cost this case exists to expose: host dispatch per call at
+    // the production geometry. Measured over 8 enqueues with the queue
+    // already drained, so it is dispatch, not device wait (the [1,32]
+    // permutation is dominated by dispatch).
+    backend.Synchronize(q);
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int rep = 0; rep < 8; ++rep)
+      vt::VHeadPermute(q, tout, tin,
+                       vt::VHeadPermuteArgs{prefix, K, R, W, inverse});
+    const double ms = std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - t0).count() / 8.0;
+    backend.Synchronize(q);
+    MESSAGE("VHeadPermute device path [T=" << T << ", N=" << N
+            << "] host dispatch per call: " << ms << " ms");
+  }
   backend.Free(mem_in);
   backend.Free(mem_o);
-  CHECK(MaxAbsDiff(out, ref) == 0.0f);
 }
 
 }  // namespace
@@ -294,5 +314,13 @@ TEST_CASE("kTENSTORRENT kVHeadPermute matches the CPU reference") {
   SUBCASE("device path, grouped -> tiled") { RunVHeadPermute(true, true, 0); }
   SUBCASE("device path, grouped -> tiled with a prefix") {
     RunVHeadPermute(true, true, 5);
+  }
+  // The production BA geometry: [T, 32] with 16 key heads, head width 1 and
+  // no prefix. T = 1 is the decode step, T = 36 the prefill step.
+  SUBCASE("device path, BA production shape, decode T=1") {
+    RunVHeadPermute(true, false, 0, 1, 16, 2, 1);
+  }
+  SUBCASE("device path, BA production shape, prefill T=36") {
+    RunVHeadPermute(true, false, 0, 36, 16, 2, 1);
   }
 }
