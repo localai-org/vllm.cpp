@@ -256,7 +256,8 @@ accurate on the rebased tree.
 The branch moved onto `362df8624` with zero conflicts; the delta
 `362df8624..4146f9796` is the #3630 keep-quant dot-micro series (fused Q6_K
 unpack, scale hoist, multi-core occupancy records), whose only product-code
-file is the keep-quant kernel header JIT-included by `tenstorrent_ops.cpp`.
+file is the keep-quant kernel header, `#include`d by `tenstorrent_keepquant.cpp:1881`
+(the file whose `kMatmulBTQuant` op registers from `tenstorrent_ops.cpp:2630`).
 Because the accessor gates exercise that int8-dot path, the six gate legs
 were re-run, not assumed: `~/.cache/tt-metal-cache/*` wiped first (the
 #3630 header edit does not invalidate it reliably), the kernel header
