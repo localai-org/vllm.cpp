@@ -166,3 +166,92 @@ timing gain disappears: the benchmark measures load timing, not numerics.
 The change is bit-exact and kept for the operator's decision, with the
 falsification recorded. The next traceable hypothesis is the dot itself
 (scalar `kq_vec_dot_*` throughput), not the weight load.
+
+### Addendum (2026-12-15 rebase onto `812ab2c94`)
+
+The row moved from its reviewed head `cd307c030` (base `3924575ed`) onto
+`812ab2c94`, the shadow-retention row's head, whose lineage is origin/main
+`4146f9796` (#3630's dot-micro series) plus the composed-RmsNorm fix plus the
+out-of-slice bound plus the shadow-release hook. Heads after the rebase:
+`cd307c030` -> `688bd1d0c`. The merge-tree prediction held: only
+`tests/vt/test_tenstorrent_backend.cpp` conflicted; `tenstorrent_keepquant.cpp`
+auto-merged. The conflict resolved as the recorded pure-append union: the
+target branch's file verbatim (#3630's dot-micro case at the end-of-file
+position from `4146f9796`, #3628's shadow case at its mid-file position from
+`812ab2c94`) with this row's weight-prefetch microbench appended after the
+dot-micro case, byte-identical to its source in `cd307c030` (the row's 94-file
+lines minus the `<utility>` include, which the target base already carries).
+`git diff 812ab2c94..HEAD` on that file is additions-only: +93/-0.
+`tenstorrent_keepquant.cpp` keeps all this row's hunks patch-identical to
+`cd307c030`'s (the `cb_reserve_back(CB_W, 2)`, the `issue_row` prefetch
+schedule, the `cb_push_back/cb_pop_front(CB_W, 2)`, and the host two-page
+L1-budget and CB-config rows), with hunk offsets shifted only by the
+neighbors' landed insertions (the shadow-retention +59 at the top); the
+dot-micro JIT header, the out-slice bound, and the shadow-release seam survive
+by construction (the file's delta vs the target contains only this row).
+
+Gates re-run on the rebased tree, build `/tmp/tt-kq-prefetch-build`
+(`-DVLLM_CPP_TENSTORRENT=ON`, `CMAKE_PREFIX_PATH=/tmp/ttmetal-freshen/install/lib64/cmake;/tmp/ttmetal-freshen/install/share/cmake`),
+`~/.cache/tt-metal-cache/*` wiped first, one `flock -x $HOME/gpu.lock` lane
+per leg, `luwen` reset + sleep 15 + `/dev/shm` cleanup,
+`TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen/wt`, source-root CWD, no timeout
+guards; logs `/tmp/tt-kq-prefetch-rebase-logs/`. Zone: every leg ran on NUMA
+node 1 (`taskset --cpu-list 32-63`); no peer reservation landed during the
+sweep. Outcomes, each against the recorded number:
+
+- Bit-exactness sweep (`-tc="*kMatmulBTQuant*"`), prefetch binary: 17 cases
+  (16 recorded + this row's bench), 16 passed, 1 failed — the same one
+  pre-existing grouped-envelope failure, 30 failed of 21943 assertions, the
+  recorded red shape exactly (its CHECK messages now print at `:10942`, the
+  old `:10927/10932` shifted by the neighbors' insertions). On the
+  mutation (single-buffer) binary: identical, 16 passed / 1 failed / 30 of
+  21943 (`01`, `10`).
+- Coexistence, #3630 (`-tc="*int8-dot*"`): 16 cases (15 recorded + this
+  row's bench, whose name also contains `int8-dot`), 16 passed, 0 failed,
+  251984 assertions = the recorded 251983 + 1 (this row's `REQUIRE`), and
+  the four KQ-DOT checksums bit-identical to #3630's record:
+  `18232310463427528159` (2048/4096), `14393400252402523721` (2048/2048),
+  `1323775576535217027` (256/4096), `17483341606387527231` (256/256) (`02`).
+- Coexistence, the `*eep*uant*` sweep: **30 passed, 0 failed, 749286
+  assertions — the neighbor's recorded total exactly, unchanged**, because
+  the glob does not match this row's case: the name reads
+  `kMatmulBTQuant int8-dot weight-prefetch microbench`, which carries the
+  `uant` but no `eep` substring (the shadow case joins via `keep-quant`).
+  Skipped 105 -> 106 accounts for the unmatched case, and its assertion
+  lands in the `*int8-dot*` and `*kMatmulBTQuant*` totals above (the +1 in
+  251984) (`03`).
+- Coexistence, #3628's shadow case (`-tc="*shadows die with the borrowed
+  mmap*"`): PASS 14/14, the recorded shape exactly (`04`).
+- Coexistence, #3625's out-slice canary (`test_flint_tt_stage2_gate -tc="*int8dot
+  out write*"`): PASS 16/16, all four L0 gate sums -14213.9 displayed,
+  inside the 0.5 band of the recorded -14213.871292 (`05`; the first lane
+  invocation omitted `VT_FLINT_KEEP_QUANT=1` and died at the case's env
+  REQUIRE with a nullptr — a lane-env omission, not a code finding — and the
+  leg was rerun in full on the same zone).
+- The A/B re-derived against #3630's faster dot, 3 interleaved sessions per
+  binary, 50 calls per session, Q6_K, M=1, ms/call median (`06`). The
+  single-buffer arm is the mutation (prefetch disabled: the rebased tree
+  with `tenstorrent_keepquant.cpp` checked out from `812ab2c94`, i.e. the
+  exact serial schedule; restored byte-for-byte afterwards and the rebuilt
+  prefetch binary verified byte-identical):
+
+  | K | N | single-buffer | prefetch | delta |
+  |---|---|---|---|---|
+  | 256 | 256 (HC, tcols=4) | 0.106421 | 0.105192 | -1.2% |
+  | 256 | 4096 | 0.279505 | 0.269417 | -3.6% |
+  | 2048 | 2048 | 1.096850 | 1.093700 | -0.3% |
+  | 2048 | 4096 | 1.790170 | 1.784070 | -0.4% |
+
+  Every arm prints the same four checksums bit-identical across every rep
+  (`10963700379295444806`, `11706942693172435292`, `2731807405290379035`,
+  `16496401173017902073`), the mutation proof the Outcome section records:
+  the binary pair differs only in load timing. The absolute times sit far
+  below the Outcome table because #3630's dot-micro now dominates the
+  measurement, and the HC pair flipped sign (the recorded +4.4% slower is
+  now -1.2% faster against the faster dot), but every delta stays under the
+  declared 5% target-phase bar on both profiles, so the NO-GO verdict is
+  unchanged — no re-adjudication, no NEEDS_DECISION.
+- Qwen4 suites: `test_qwen4_exp_hc_device` 11/11 (516 assertions),
+  `test_qwen4_exp_matmul_bt_dtype` 3/3 (`07`, `08`). CPU consumer
+  `test_gguf_keep_quant`: 63/63 cases, 12205 assertions — the recorded
+  numbers exactly (`09`).
