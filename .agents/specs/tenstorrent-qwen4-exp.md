@@ -1951,6 +1951,134 @@ levers above the gate are 1 and 2, and both need a kernel change.
 **Bit-exactness.** No operand changes: every run prints the TT prefill token
 760 and decode token 33986, and the instrument reads the clock only.
 
+### The keepquant-stack rebase re-verification (2026-12-15, onto the prefetch stack)
+
+The row moved from its reviewed head `6088a1593` (base `2c0e339ea5`, 25
+commits) onto `54742cf84`, the KEEPQUANT-PREFETCH head, whose lineage is
+origin/main `4146f9796` (#3630's dot-micro series) plus #3623's
+composed-RmsNorm fix, #3625's out-of-slice bound, #3628's shadow-retention
+release hook and #3629's double-buffered prefetch (the falsified NO-GO
+lever, bit-exact). Heads after the rebase: `6088a1593` -> `a7ecdd4a7` (this addendum's records
+commit adds one more, reported at the leg's close). The
+merge-tree prediction held: only `tests/vt/test_tenstorrent_backend.cpp`
+conflicts at the whole-tree level (the recorded auto-merge tree is
+`33c45364e`; the final tree differs from it in that file alone), and the
+25-commit replay hit exactly one conflict, at replay position 22 of 25
+(`4566d0a03` -> `3ccb56894`, the GDN decode-state commit).
+
+The conflict is the end-of-file append collision: the new base adds the
+neighbors' dot-micro and weight-prefetch microbench cases after the W22
+discriminator case, and the commit appends its 139-line `kGdnDecode state
+commit` case where the old base ended. The resolution is the recorded
+pure-append shape: the new base's region verbatim (dot-micro case then
+prefetch microbench case, byte-for-byte), with this row's case appended
+after them. Byte-identity, per population: the file's delta vs `54742cf84`
+is exactly this row's recorded delta vs `2c0e339ea5` (245 added, 8 deleted,
+both populations verified byte-equal), and the delta vs `6088a1593` is
++273/-0 -- pure insertions, so every port region is byte-identical at its
+new offset and every neighbour region is untouched. Patch-faithfulness
+(`git range-diff 2c0e339ea5..6088a1593 54742cf84..a7ecdd4a7`): 23 commits
+`=`; the two flagged commits (`b44f65dfc`, `4566d0a03`) differ in hunk
+context only (the base's shadow-retention probes / the EOF neighbours); their
+per-file ordered added/removed line sequences are IDENTICAL to their
+originals (verified programmatically). NO commit replayed empty.
+
+Gates re-run on the rebased tree, build `/tmp/qwen4-tt-build` (Release,
+ninja, `-DVLLM_CPP_TENSTORRENT=ON`, `CMAKE_PREFIX_PATH=/tmp/ttmetal-freshen/install/lib64/cmake;/tmp/ttmetal-freshen/install/share/cmake`),
+`~/.cache/tt-metal-cache/*` wiped before the build and again before the
+sweep, one `flock -x $HOME/gpu.lock` lane per leg, `luwen` reset + sleep 15
++ the `TT_UMD_LOCK` shm cleanup, `TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen/wt`,
+source-root CWD, no timeout guards; logs `/tmp/qwen4tt-rebase-logs/`. Zone:
+every leg ran on NUMA node 1 (`taskset -c 32-63`); no peer reservation
+landed during the sweep, so no leg ran elsewhere. Outcomes, each against
+the recorded value:
+
+- The port's TT wave binaries: `test_qwen4_exp_tt_w0` 4 cases / 221
+  assertions, `w1` 3/55, `w2` 4/188 (the HC block arm's exact
+  Q8_0 gates included), `w3` 3/48, `w4` 3/97, `w5` 1/59, `w5_layer` 4/49 --
+  all green (`01`-`07`).
+- The W0-W6 consumer suites: `hc_device` 11/11, 516 assertions (the recorded
+  516); `matmul_bt_dtype` 3/3; `gguf_weights` 19/19; `scaffold` 12/12;
+  `layer_loop` 14/14; `runner` 5/5; `gguf_load_plan` 9/10 with the ONE
+  failure the pre-rebase records carry -- the pre-existing IQ4_NL
+  stacked-expert residency expectation at
+  `test_qwen4_exp_gguf_load_plan.cpp:452`, identical bytes, no new failure
+  (`08`-`14`).
+- #3628's shadow case (`-tc='*shadows die with the borrowed mmap*'`): PASS
+  14/14, the recorded shape exactly (`15`).
+- The `*eep*uant*` sweep: 30 passed, 0 failed, 107 skipped (the shadow row's
+  recorded 105 plus #3629's prefetch bench case and this branch's EOF
+  `kGdnDecode` case, neither of whose names the glob matches; the prefetch
+  row's own rerun recorded the 106 intermediate), 749286 assertions -- the
+  recorded total exactly, unchanged (`16`).
+- `*int8-dot*`: 16 cases (15 recorded + the prefetch bench), 0 failed,
+  251984 assertions (the prefetch row's recorded 251983 + 1), and the four
+  KQ-DOT checksums bit-identical to #3630's record:
+  `18232310463427528159` (2048/4096), `14393400252402523721` (2048/2048),
+  `1323775576535217027` (256/4096), `17483341606387527231` (256/256) (`17`).
+  The grouped-encodings work disturbs no existing encoding's checksum.
+- The broad `-tc='*kMatmulBTQuant*'` sweep: 17 cases, 16 passed, 1 failed,
+  30 failed of 47291 assertions. The assertion total is the neighbours'
+  21943 plus this row's grouped IQ envelope legs (all passing); the single
+  failed case is the grouped-envelope case at its recorded pre-existing
+  subcase (`P=1 N=16 K=256 E=2 enc=11`), and its 30 failures are
+  value-identical to the stacked lines the KEEPQUANT-PREFETCH rebase
+  recorded (`18`, `20`) -- not a new reason.
+- The grouped-encoding arms' own gates: the registration case (`{Q4_K,Q5_K,
+  Q6_K,Q8_0,Q8_K,IQ1_S,IQ1_M,IQ2_XXS,IQ2_XS}` and refuses the rest) 12/12;
+  the grouped envelope case's IQ legs (IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS over the
+  E=1 / E=N tower / P=1 / K=5120-N=1024 sweeps) all pass inside the ratified
+  envelope -- worst bound-ratio vs the CPU grouped provider 0.158191-0.541814
+  (the four IQ encodings' legs, `20-grouped-envelope.log`; an earlier draft of
+  this bullet transcribed 0.2006-0.5142, which are the enc-12 Q5_K legs'
+  analytic-bf16-ref endpoints 0.200594/0.514231, not an IQ encoding), with the
+  E=1 dense and P=1 legs in the recorded 0.2x-0.4x class and the
+  tower/mirror legs on enc 12 just above 0.4 against that same reference,
+  still half the envelope's own headroom; the P=1 decode case 3/3 (`19`-`21`).
+- #3625's out-slice canary (`test_flint_tt_stage2_gate -tc='*int8dot out
+  write*'`, `VT_FLINT_KEEP_QUANT=1`): PASS 16/16, all four L0 gate sums
+  `-14213.9`, inside the 0.5 band of the recorded `-14213.871292` (`22`).
+- The stage-2 drift-band case (the model-level drift-tolerant band; requires
+  the same `VT_FLINT_KEEP_QUANT=1` lane env): PASS 11/11; host rel_rms
+  2.159e-1 / max_abs 3.171e+1 (the recorded value), device 3.271e-2 /
+  6.709e+0 (the stacked-tree reading: every device arm now identical
+  whatever its in-process predecessor) (`23-driftband-modelband`).
+  The #3619 permutation leg, default orders a,b,c,d: PASS 38/38, eight
+  `[flint-tt-perm]` lines, every value finite, no chain flip, every device
+  arm 3.271e-2, host arms 2.159e-1 (`23-driftband-isolated`). #3623's
+  composed-RmsNorm case: PASS 406/406, `captured norm calls: first=197
+  second=197` (`24-composed-isolated`).
+- Two first-pass stage-2 legs (the permutation and composed cases) died at
+  their `REQUIRE` for the missing `VT_FLINT_KEEP_QUANT=1` lane env -- the
+  same lane-env omission class the KEEPQUANT-PREFETCH rebase recorded for
+  its canary, not a code finding -- and both legs were rerun in full on the
+  same zone. An interim rerun lane accidentally ran the whole stage-2
+  binary in one process: all four cases PASS, 471/471 assertions (16 canary
+  + 11 drift-band + 38 permutation + 406 composed) -- the in-suite reading,
+  with the drift-band and canary values identical to their isolated legs
+  (`23-driftband-rerun`).
+- The W6 binding gates on the staged UD-IQ1_S artifact, run exactly as
+  recorded: the loader-acceptance case PASS (the full artifact loads through
+  the registry, 21,272,334,624 B, no refusal) (`25`); the full 40-layer
+  forward PASS 17/17 inside the re-adjudicated 0.25 / 2.7 band, and its
+  numbers are the recorded values to every digit: token 0 CPU id 760
+  margin 0.784313 == TT id 760 margin 0.592995, `rel_rms` 0.125648,
+  `max|CPU-TT|` 1.32248 on `max|CPU|` 16.895 (`26`); the greedy-chain case
+  RED at exactly the recorded OPEN gap: 31 of 36 agree, first disagreement
+  at position 1 (positions 1, 7, 25, 30, 34), classes 3 near-tie<=0.10 +
+  2 <=0.25 + 0 hard + 0 invalid, `CHECK(31 == 36)`, every disagreement line
+  identical to the recorded classification (`27`); the per-boundary device
+  memory peak case PASS (1/1) (`28`). The isolated leg reproduces the
+  single-token gate record bit-for-bit.
+- The serving-speed case was NOT re-run: no perf re-measurement in this
+  leg; the lever records are historical evidence on their own trees and
+  bit-exact survival is proven by the suites above.
+
+No stop condition fired: no existing encoding's checksum moved, and no
+W0-W6 gate failed for a new reason. The chain gate's recorded RED and the
+gguf_load_plan IQ4_NL expectation keep their recorded shapes unchanged by
+the rebase; the in-suite chain corruption class is NOT re-adjudicated here
+(the chain leg ran isolated, per its record).
 
 ## Owed
 
