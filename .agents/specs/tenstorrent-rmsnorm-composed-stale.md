@@ -251,6 +251,28 @@ The issue record `ISSUE-LOCAL-01M9BFFEN1DDDXZ9YRQ5983HA5` needs no change:
 its variant-2/variant-3 claims are the ones re-verified above and remain
 accurate on the rebased tree.
 
+### Addendum (2026-12-15 rebase onto `4146f9796`)
+
+The branch moved onto `362df8624` with zero conflicts; the delta
+`362df8624..4146f9796` is the #3630 keep-quant dot-micro series (fused Q6_K
+unpack, scale hoist, multi-core occupancy records), whose only product-code
+file is the keep-quant kernel header JIT-included by `tenstorrent_ops.cpp`.
+Because the accessor gates exercise that int8-dot path, the six gate legs
+were re-run, not assumed: `~/.cache/tt-metal-cache/*` wiped first (the
+#3630 header edit does not invalidate it reliably), the kernel header
+recompiled and the three binaries relinked, zone 32-63, one lane, logs
+`/tmp/tt-rmsnorm-stale-rebase2-logs/`. Every leg reproduced the
+2026-12-14 record byte-for-byte: band 11/11 (host 2.159e-1/3.171e+1,
+device 2.265e-2/2.592 — the recorded spread intact, no out-slice
+collapse), accessor 406/406 (first=197 second=197, 0 oracle failures, 0
+repeat mismatches), permutation default 38/38 with eight `[flint-tt-perm]`
+lines and every device arm chaining 12834, per-order a/b/c 10/10 (D
+3.643e-2), 14/14 (H 2.159e-1 then D 1.117e-1), 14/14 (D 3.643e-2 then D
+1.855e-1), probe 64/64 per-head slices both window modes (t=600 worst
+head 6 5.348e-3, t=96 worst head 17 3.309e-3, band 0.0792), and
+`test_flint_paged` 208/208. #3630's dot-micro is bit-exact against this
+row's recorded numbers, so no band, gate, or issue record changed.
+
 
 ## Gates
 
