@@ -254,11 +254,7 @@ accurate on the rebased tree.
 
 ## Gates
 
-- `test_flint_tt_stage2_gate`: the stage2 permutation matrix orders a/b/c at
-  chain 1 and 8; the recorded history spread must collapse and no chain may
-  flip under the default. (Present on main since `d9ec559eb`; run on the
-  rebased tree at the 1-step chain default and per-order, recorded in the
-  2026-12-14 rebase re-verification above.)
+-     `test_flint_tt_stage2_gate`: the stage2 permutation matrix orders a/b/c at chain 1 and 8; the recorded history spread must collapse and no chain may flip under the default. No chain flip held on the 2026-12-14 rebase run (38/38 default, a/b/c 10/10, 14/14, 14/14, zero flips); the history-spread collapse was NOT produced by this row's composed fix — its own rebase recorded the spread intact — and is owned by the stacked row BACKEND-TENSTORRENT-KEEPQUANT-OUT-SLICE (the out-slice bound), measured 2026-12-15 on the stacked branch (all device arms 3.271e-2, single-delta proof: the only production delta between this branch and the stacked one is tenstorrent_keepquant.cpp's bound). Until that row lands, this branch's tree keeps the spread; the expectation transfers to the stacked row's own gates.
 - `test_flint_tt_attention_probe`: 64/64, both window modes.
 - `test_flint_paged`: 208/208.
 - The qwen3.5 and kolibri TT suites that consume the composed norm.
