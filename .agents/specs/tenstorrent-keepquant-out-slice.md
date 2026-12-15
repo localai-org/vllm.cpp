@@ -3,6 +3,11 @@
 Row: `BACKEND-TENSTORRENT-KEEPQUANT-OUT-SLICE`. The roadmap carries no row for
 this work yet; the local issue lives under `_owed` and this spec owns it (see
 `## Owed`). Parent: `BACKEND-TENSTORRENT-KEEPQUANT`.
+Rebased (2026-12-15) without changing scope onto the stacked target
+`81e617d98`, the pushed head of
+row/BACKEND-TENSTORRENT-RMSNORM-COMPOSED-STALE (#3623, itself rebased onto
+`origin/main` `362df8624`); the original base was `39786ce9b9`. See the rebase
+re-verification section.
 
 ## Problem (measured 2026-12-09)
 
@@ -100,6 +105,87 @@ poison instead of removing it).
   checkouts moved; the same check fails on the shared checkout, independent of
   this branch) and one is `check-windows-portability.py` (the host has no
   dotnet).
+
+## Rebase re-verification (2026-12-15, P150/thalia, rebased onto `81e617d98`)
+
+The rebase conflicts in exactly one file,
+`tests/vllm/models/test_flint_tt_stage2_gate.cpp`, where this row, #3619 and
+#3623 all append cases. The resolution is a pure append:
+`git diff 81e617d98..HEAD -- tests/vllm/models/test_flint_tt_stage2_gate.cpp`
+contains only additions — the 3-include preamble addition plus the out-slice
+canary case — and zero deletions, in the deliberate order the stack already
+established: the drift-band case, then #3619's permutation case immediately
+after it and #3623's composed-RmsNorm case after that, each exactly where
+`81e617d98` holds them (so the #3619 record's in-process history keeps its
+recorded placement), and this row's out-slice canary LAST, which is also the
+position its own W1 record used (end of file). The appended canary region is
+byte-identical to its source in `61594856c8`; the stacks' two regions are
+byte-identical to `81e617d98`'s. `tenstorrent_keepquant.cpp` rebased clean: the
+HEAD blob's sha256
+`f45c54a762dd1750c7ee8bd8e1701977e01f76d072b763d8705901602e5e56ae` equals
+`61594856c8`'s.
+
+Gates re-run on the rebased tree, build
+`/tmp/build-tt-kq-outfix` (`-DVLLM_CPP_TENSTORRENT=ON`,`CMAKE_PREFIX_PATH=/tmp/ttmetal-freshen/install/lib64/cmake;/tmp/ttmetal-freshen/install/share/cmake`),
+one lane under `flock -x $HOME/gpu.lock`, `luwen` reset + sleep 15 +
+`/dev/shm` cleanup, `TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen/wt`,
+source-root CWD, NUMA zone `taskset -c 32-63` (node 1 idle, no zone change
+needed), no timeout guards; logs `/tmp/tt-kq-outfix-logs/`:
+
+- Out-slice canary (`test_flint_tt_stage2_gate -tc='*int8dot out write*'`):
+  PASS 16/16, all four L0 gate sums identical (displayed -14213.9, within the
+  0.5 band of the recorded -14213.871292).
+- Drift-band case: PASS 11/11; host rel_rms 2.159e-1 / max_abs 3.171e+1 (the
+  #3623 rebase record unchanged), device 3.271e-2 / max_abs 6.709e+0.
+- #3619 permutation case, default orders `a,b,c,d` in one process: PASS
+  38/38; every value finite, every chain token recorded, NO chain flip. The
+  in-suite order dependence this row's class owned is gone: every device arm
+  reads the SAME rel_rms 3.271e-2 whatever its in-process predecessor
+  (`04-perm-def.log`). Per-order: a PASS 10/10 (D 3.271e-2), b PASS 14/14
+  (H 2.159e-1, then D 3.271e-2), c PASS 14/14 (D 3.271e-2, then D 3.271e-2).
+  The #3619 (#`d9ec559eb`) finding recorded fresh 2.540e-2, host-then-device
+  2.200e-1 and device-then-device 5.050e-1, and #3623's rebase record carried
+  c's second arm at 1.855e-1; those records measured trees without this fix,
+  and the permutation case fences no band (order-independent invariants only),
+  so the collapse this fix produces — the device-then-device distance falling
+  to the fresh-process 3.271e-2 — is recorded here, under this row, not
+  re-banded or adjudicated against #3619's record.
+- #3623 composed-RmsNorm case: PASS 406/406; `captured norm calls: first=197
+  second=197`, oracle failures 0, repeat mismatches 0.
+- `test_flint_paged`: PASS 208/208.
+- `test_tenstorrent_backend -tc='*eep*uant*'`: 29 passed, 0 failed, 104
+  skipped, 749272 assertions — the W1 record exactly.
+- Flint keep-quant paged token gate (`test_flint_gguf -tc='*paged arm replays
+  the oracle golden in-band*'`): 53/60 exact, 7 near-tie, 0 hard, worst gap
+  2.48648 — the W1 record exactly.
+
+Mutation re-proof on the rebased tree: the bound restored to
+`g < tcols / 4` (the only change,
+`src/vt/tenstorrent/tenstorrent_keepquant.cpp:2087`), the canary FAILS for
+the intended reason — first forward -14127.8 against later -14213.2,
+"a previous GEMM wrote past its slice", and -14127.8 outside the
+recorded-correct band; 12/16 assertions, 4 failed (`12-mutation-red.log`).
+The W1 red record read -14213.9/-14198.1 x3 with 3 of 16 failed; the corrupted
+value is allocator-state dependent, as the Measured section and the canary's
+own comment record (the measured report's first forward read -14127.841193,
+the value class this run reproduced), so the spread's shape, not its exact
+values, is the recorded guarantee. Restored byte-for-byte (sha256
+`f45c54a762dd1750c7ee8bd8e1701977e01f76d072b763d8705901602e5e56ae`, verified
+equal to HEAD before the rebuild), rebuilt, PASS 16/16 again
+(`13-mutation-full.log`), tree clean.
+
+`scripts/agent-preflight.sh` keeps its host-owned failure set on this branch:
+`check-windows-portability.py` (no dotnet on this host). A run may also
+surface `check-agent-record`'s dangling-link message: that is the known
+`test_agent_record.py` in-place mutation of `.agents/benchmark-record.md`
+leaked mid-suite by the first preflight run of this session (the
+CHECKER-HARDENING-2 defect recorded by the operator's 2026-12-14 review
+pass; its issue file is not yet committed to this lineage, so it is named,
+not referenced); the tracked file is clean at HEAD and
+`git checkout -- .agents/benchmark-record.md` restores it. The first session
+run also still failed `upstream-inventory`/`test_upstream_inventory` (the
+shared upstream checkouts moved, branch-independent); that pair did not recur
+in the final staged run.
 
 ## Stop conditions
 
