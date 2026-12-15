@@ -187,6 +187,92 @@ run also still failed `upstream-inventory`/`test_upstream_inventory` (the
 shared upstream checkouts moved, branch-independent); that pair did not recur
 in the final staged run.
 
+### Addendum (2026-12-15 rebase onto `8d0c29c02`)
+
+The stacked base moved again: the composed row rebased onto `4146f9796`,
+which carries #3630's keep-quant dot-micro series (fused Q6_K unpack, scale
+hoist, occupancy records). This branch rebased its two own commits onto
+`8d0c29c02`, the stacked row's rebased head, and the rebase was fully clean:
+git recognised the sibling's rebased series (`67c3c3958`, `d722542f1`,
+`7506c2d40`) as patch-identical to the three commits this branch already
+carried (`f01ef5ff0`, `2b666360d`, `81e617d98`) and skipped them, so only
+`46d3388b0` and `580237605` replayed (now `5f0a2f065` and `ee4d3d3e1`,
+content unchanged, parents moved). No textual conflict materialised:
+#3630's only product-code delta is `src/vt/tenstorrent/kernels/keepquant_kernel_code.h`
+plus its test additions; `tenstorrent_keepquant.cpp` is untouched between
+`362df8624` and `8d0c29c02`, so the bound landed byte-identical — the HEAD
+blob sha256 is still
+`f45c54a762dd1750c7ee8bd8e1701977e01f76d072b763d8705901602e5e56ae`, the
+recorded value. The out-write bound's semantics are therefore untouched by
+#3630's reorganisation (which lives in the kernel header's unpack/scale
+lines), so the stop condition for a semantic change did not fire. The test
+union resolution is intact without any merge work:
+`git diff 8d0c29c02..HEAD -- tests/vllm/models/test_flint_tt_stage2_gate.cpp`
+is still pure additions (135 lines, zero deletions), the populations hold the
+recorded order — drift-band, then #3619 permutation, then #3623 composed, then
+this row's canary last — and the canary region is byte-identical to its
+version at `580237605`.
+
+Every gate re-ran on the rebased tree with #3630's dot-micro in place.
+`~/.cache/tt-metal-cache/*` wiped first (the #3630 header edit does not
+invalidate it reliably), same build and reset ritual, one `flock -x`
+lane, source-root CWD, no timeout guards; logs
+`/tmp/tt-kq-outfix-rebase2-logs/`. Zone split by leg: node 1 was free when
+the flock lane started, so the whole gate leg ran under `taskset -c 32-63`;
+a peer session reserved node 1 mid-leg for a clean-build sweep, and per the
+zone protocol the mutation leg that followed ran on node 3
+(`taskset -c 96-127`). Every correctness band in this spec is zone-insensitive
+and no recorded value moved on either zone. Outcomes, every one equal to the
+2026-12-15 record except where named:
+
+- Out-slice canary (`test_flint_tt_stage2_gate -tc='*int8dot out write*'`):
+  PASS 16/16, all four L0 gate sums -14213.9 displayed, within the 0.5 band of
+  the recorded -14213.871292 (`02-focused.log`, zone 1).
+- Drift-band case: PASS 11/11; host rel_rms 2.159e-1 / max_abs 3.171e+1,
+  device 3.271e-2 / max_abs 6.709e+0 — the recorded numbers exactly, including
+  the out-slice collapse class this row owns (`03-band.log`, zone 1).
+- #3619 permutation default orders: PASS 38/38, eight `[flint-tt-perm]`
+  lines, every device arm 3.271e-2 chaining 12834, NO chain flip
+  (`04-perm-def.log`, zone 1). Per-order: a PASS 10/10 (D 3.271e-2), b PASS
+  14/14 (H 2.159e-1, then D 3.271e-2), c PASS 14/14 (D 3.271e-2, then D
+  3.271e-2) (`05`–`07`, zone 1).
+- #3623 composed-RmsNorm case: PASS 406/406; `captured norm calls: first=197
+  second=197`, oracle failures 0, repeat mismatches 0 (`08-composed.log`,
+  zone 1).
+- Probe (`test_flint_tt_attention_probe`): PASS, 4/4 assertions carrying the
+  64/64 per-head slices over both window modes — t=600 worst head 6 rel_rms
+  5.348e-3, t=96 worst head 17 rel_rms 3.309e-3, band 0.0792 (`09-probe.log`,
+  zone 1).
+- `test_flint_paged`: PASS 208/208 (`10-paged.log`, zone 1).
+- `test_tenstorrent_backend -tc='*eep*uant*'`: 29 passed, 0 failed, 749272
+  assertions — passed set and assertion count identical to the record; the
+  skipped count moved 104 -> 105 because #3630's `b0238f3af` added the
+  `int8-dot dot microbench` TEST_CASE to the binary and it does not match this
+  filter (`11-kq-unit.log`, zone 1).
+- #3630's own dot-micro obligations in the same binary (`-tc='*int8-dot*'`:
+  the bit-exact registered-set sweep, the default-path arms, both capture
+  legs, and the dot microbench): 15 cases, 251983 assertions, all green. The
+  microbench checksums
+  `18232310463427528159` (2048/4096), `14393400252402523721` (2048/2048),
+  `1323775576535217027` (256/4096), `17483341606387527231` (256/256) are
+  bit-identical to #3630's record, so dot-micro is bit-exact on this tree with
+  the out-slice bound in place — the interference question this rebase owed
+  (`12-kq-dot.log`, zone 1).
+- Flint keep-quant paged token gate (`test_flint_gguf -tc='*paged arm replays
+  the oracle golden in-band*'`): 53/60 exact, 7 near-tie, 0 hard, worst gap
+  2.48648 — the record exactly (`13-token.log`, zone 1).
+
+Mutation re-proof on the rebased tree, zone 3 (`96-127`): the bound restored
+to `g < tcols / 4` (the only change,
+`src/vt/tenstorrent/tenstorrent_keepquant.cpp:2087`), the canary FAILS for the
+intended reason — first forward -14127.8 against later -14213.2, the
+recorded value class ("a previous GEMM wrote past its slice", -14127.8
+outside the recorded band), 12/16 assertions, 4 failed
+(`14-mutation-red.log`). Restored byte-for-byte (sha256
+`f45c54a762dd1750c7ee8bd8e1701977e01f76d072b763d8705901602e5e56ae`, verified
+equal to HEAD), rebuilt, PASS 16/16 again (`15-mutation-full.log`), tree
+clean.
+
 ## Stop conditions
 
 - `NEEDS_DECISION` if the correct bound needs a semantic change beyond the
