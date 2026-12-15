@@ -102,3 +102,68 @@ One pull request (spec + fix + test), branch
 ## Owed
 
 - `ISSUE-LOCAL-01M9KEWA23TQAWDSXDV55XYGF3` - the borrowed-mmap keep-quant shadow retention (this spec).
+
+### Addendum (2026-12-15 rebase onto `0757a1433`)
+
+The row was moved from its gated head `8a8d34207` onto `0757a1433`, the
+out-slice row's head, whose base is origin/main `4146f9796` (carrying #3630's
+keep-quant dot-micro series, #3623's composed-RmsNorm fix, and #3625's
+out-of-slice bound). Heads after the rebase: fix `7495ebf2c` -> `3725a53ac`,
+records `8a8d34207` -> `f9d709d1b`. The rebase raised zero conflicts (the
+merge-tree prediction held) and the fix's hunks are patch-identical: every
+added and removed line of all nine files in `3725a53ac` is byte-equal to
+`7495ebf2c`'s, with only the test file's include-block context shifted by the
+new base's `<utility>` include (the range-diff `=` record of the records
+commit is untouched). The semantics survive the merged tree: the
+`tenstorrent_keepquant.cpp` delta is a pure addition (`DropKeepQuantShadowsInRange`
+plus the two test probes, 59 lines) and does not touch the out-slice bound or
+the dot-micro kernel header, and the `NotifyHostRangeReleased` seam
+(`include/vt/backend.h`, `src/vt/backend.cpp`,
+`read_only_file_mapping.cpp`) is intact at the merged locations.
+
+Gates re-run on the rebased tree, build `/tmp/tt-shadow-build`
+(`-DVLLM_CPP_TENSTORRENT=ON`, `CMAKE_PREFIX_PATH=/tmp/ttmetal-freshen/install/lib64/cmake;/tmp/ttmetal-freshen/install/share/cmake`),
+`~/.cache/tt-metal-cache/*` wiped first, one `flock -x $HOME/gpu.lock` lane
+per sweep, `luwen` reset + sleep 15 + `/dev/shm` cleanup,
+`TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen/wt`, source-root CWD, no timeout
+guards; logs `/tmp/tt-shadow-rebase-logs/`. Zone: every completed leg ran on
+NUMA zone 1 (`taskset -c 32-63`). A peer briefly re-reserved node 1
+mid-sweep; the first `*eep*uant*` leg was cut short and restarted in full on
+the freed node, and no further reservation landed before the remaining legs,
+so no leg ran elsewhere. Outcomes, each against the recorded number:
+
+- Gate 1, the shadow case (`test_tenstorrent_backend -tc='*shadows die with
+  the borrowed mmap*'`): PASS, 1 case, 14/14 assertions - the recorded
+  14/14 exactly (`02-shadow.log`).
+- Gate 2 (`-tc='*eep*uant*'`): 30 passed, 0 failed, 105 skipped, 749286
+  assertions - the recorded 29 passed / 749272 assertions plus exactly this
+  row's new case (the filter also matches "keep-quant"; its 14 assertions
+  account for the deltas) (`03-kq-unit.log`).
+- Coexistence, #3630 dot-micro (`-tc='*int8-dot*'`): 15 cases, 251983
+  assertions, all green; the microbench checksums
+  `18232310463427528159` (2048/4096), `14393400252402523721` (2048/2048),
+  `1323775576535217027` (256/4096), `17483341606387527231` (256/256) are
+  bit-identical to #3630's record (`04-kq-dot.log`).
+- Coexistence, #3625 out-slice canary (`test_flint_tt_stage2_gate -tc='*int8dot
+  out write*'`): PASS 16/16; all four L0 gate sums -14213.9 displayed, within
+  the 0.5 band of the recorded -14213.871292 (`05-canary.log`).
+- Gate 3, the W0-W6 Qwen4 TT suites: hc_device 11/11, matmul_bt_dtype 3/3,
+  gguf_weights 19/19, scaffold 12/12, layer_loop 14/14, runner 5/5, and
+  gguf_load_plan 9/10 with the ONE failure the pre-rebase records already
+  carry - the pre-existing IQ4_NL stacked-expert residency expectation
+  (`test_qwen4_exp_gguf_load_plan.cpp:452`), identical on the old base
+  (`06`-`12-qw-*`, all zone 1).
+- Gate 4 REMAINS PENDING, unchanged: the 3.321 GiB full-forward probe still
+  needs a 27B checkpoint that is not on this host, and the unit-scale
+  2 -> 1 -> 0 verification above again stands in for it. Not closed by this
+  rebase.
+
+Mutation re-proof on the rebased tree, the spec's own red-first mutation
+(the `NotifyHostRangeReleased` call dropped from
+`ReadOnlyFileMapping::~ReadOnlyFileMapping`, the only change): the shadow
+case FAILS for the intended reason - 8 passed, 6 failed of the 14 assertions,
+the recorded red shape exactly (the post-release drops never fire)
+(`14-mutation-red.log`, zone 1). Restored byte-for-byte (git blob
+`15d6b9cf9162c1e73740bc3980f8449cfdd5a3f6`, verified equal to HEAD before
+the rebuild), rebuilt, PASS 14/14 again (`15-mutation-full.log`), tree clean.
+
