@@ -181,8 +181,22 @@ reps per arm:
   and a CUDA-capable gate. This row does not declare that a ceiling.
 - Correctness gates rerun with the cached path wired: keep-quant paged token
   gate 53/60 exact, 0 hard, worst gap 2.48648; `test_flint_paged` 208/208;
-  `test_flint_forward` 9/9; `test_ops_rope` 6/6; `test_ops_rope_cache` 7/7
-  including the new bitwise-equality case; `check-agent-record.py` OK.
+  `test_flint_forward` 9/9; `test_ops_rope` 6/6; recorded at the time as
+  "`test_ops_rope_cache` 7/7 including the new bitwise-equality case".
+  **2026-12-15, falsified with provenance (fresh review F1): that count
+  miscounted this row's own tree.** This row's own perf commit
+  (`d01bb72e3`, rebased to `3fdc58e0c`, whose diff shows
+  `tests/vt/test_ops_rope_cache.cpp` `+186` lines) added TWO bitwise cases —
+  `:376` "rope_from_cache over RopeCosSinCache is bitwise RopeNeox (flint
+  shape)" and `:462` "…at far positions" — on top of the six base cases, so
+  the tree already had **8** cases before the `4146f9796` rebase. Nothing
+  changed in that file between bases `39786ce9b9` and `4146f9796`: the
+  base-range log is empty (`git log 39786ce9b9..4146f9796 --
+  tests/vt/test_ops_rope_cache.cpp`) and both base blobs are
+  `85ddf8106ef3c1e64f717ba04831e62aeff73d8f` (`git rev-parse
+  39786ce9b9:… 4146f9796:…`). The count 8 belongs entirely to this row; the
+  2026-12-15 re-adjudication re-measured **8/8** cases, 6704 assertions;
+  `check-agent-record.py` OK.
 - Rejected: a bf16 table (loses the bit identity); reusing
   `BuildStepInputs`' per-step cache (keyed on `HfConfig::rotary_dim`, which
   Flint does not define as its rotary width); the float-math
