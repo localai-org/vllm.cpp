@@ -193,6 +193,72 @@ reps per arm:
   stays as the no-table fallback so a caller that never prepared is slow,
   never wrong.
 
+## Re-adjudication at 4146f9796
+
+Rebased from `1521714e5` onto `origin/main` `4146f9796` and re-adjudicated on
+2026-12-15, because #3620 (`e7c5944b1`, `FLINT-KQ-ROUTED-GROUPED`, with the
+#3619 stage2-gate test) landed in the same files this row touches and moved
+the decode step cost every recorded delta was measured against.
+
+- **Rebase resolution**: clean, zero conflicts. #3620's grouped routed-expert
+  call site (`g_routed_grouped_calls`, `flint.cpp:1039-1045`) and this row's
+  shared table (`rope_cache` staging + `BuildRopeCache`,
+  `flint.cpp:1254-1353, 1575-1602`) co-exist, neither side's logic deleted.
+  The rebased row hunks are hunk-normalized identical to `1521714e5`'s
+  (`git diff 3fdc58e0c^ 3fdc58e0c` against `git diff d01bb72e3^ d01bb72e3`,
+  +/− lines byte-equal apart from context drift). The keepquant filter is 2/2
+  cases green, which includes #3620's stage2-gate case ("a decode step reaches
+  the grouped routed branch and matches the per-expert path bitwise"), so the
+  merged tree keeps both levers reachable.
+- **The 2026-12-08/09 tables above stay as history and are falsified by
+  provenance, not rewritten.** They describe the pre-#3620 step cost:
+  `attn_sliding` at 23.97/19.85 ms and 10.6-12.5 tok/s belong to an expert
+  loop that scanned all 256 experts per layer. On the rebased tree the decode
+  step runs the grouped GEMM (`moe_routed` ~15-16 ms, forward wall ~61-64 ms
+  in the same zone), so those absolute numbers no longer describe the step.
+- **Correctness re-verified at rebased head `463931d80`** (clean Release
+  build, logs in `/tmp/flint-rope-cache-rebase-logs/`, one log per gate):
+  keep-quant paged token gate **53/60 exact, 7 near-tie, 0 hard, worst gap
+  2.48648** — identical to the recorded adjudication, in production scalar
+  mode and under `VT_CPU_PAGED_ATTN_NEON=1` (that lane stays opt-in);
+  `test_flint_paged` 4/4 cases, **208/208** assertions; `test_flint_forward`
+  **9/9**; `test_ops_rope` **6/6**; `test_ops_rope_cache` **8/8** cases,
+  6704 assertions, including the bitwise `RopeFromCache == RopeNeox` cases.
+  The six A/B bench token streams are byte-identical (md5
+  `0385c3bffc566dccb925f76916a7b70e`). Pitfall recorded: invoking the whole
+  `test_flint_gguf` binary under an outer `VT_FLINT_KEEP_QUANT=1` makes the
+  non-keepquant CPU reference-arm case throw by design (its error names the
+  reload); the token gate runs under the `--test-case='flint keepquant:*'`
+  filter, which sets the env in RAII.
+- **Perf re-adjudicated per this spec's own methodology** (thalia, governor
+  `performance`, 32 threads `taskset -c 32-95` NUMA nodes 1+2, 3 interleaved
+  reps per arm, mutation = the production call site forced back to the
+  inline `RopeNeox` in the scratch tree `/tmp/flint-rope-cache-mut`; box
+  otherwise idle, host load average 5-19 was self-load only, recorded as the
+  contention state):
+
+  | rep | arm | tok/s | TPOT ms | attn_sliding ms | decode fwd wall ms |
+  |---:|---|---:|---:|---:|---:|
+  | 0 | cached | 15.94 | 61.14 | 18.940 | 61.215 |
+  | 0 | mutation (RopeNeox restored) | 15.68 | 62.24 | 21.944 | 62.328 |
+  | 1 | cached | 15.73 | 62.00 | 19.134 | 62.076 |
+  | 1 | mutation | 15.14 | 64.53 | 22.927 | 64.606 |
+  | 2 | cached | 16.03 | 60.83 | 19.215 | 60.907 |
+  | 2 | mutation | 15.95 | 61.10 | 21.877 | 61.196 |
+
+  Medians (per-rep decode-step means over the 199 batch=1 steps):
+  `attn_sliding` 21.944 -> 19.134 ms, **−2.810 ms (−12.8%)**; decode forward
+  wall 62.328 -> 61.215 ms (−1.8%); output throughput 15.677 -> 15.943 tok/s
+  (+1.7%); TPOT 62.24 -> 61.14 ms. Within-arm spread is ~0.15 ms (cached) and
+  ~0.5 ms (mutation), so the phase delta is several times the run-to-run
+  noise, and the mutation arm reddens the phase counter back toward the
+  inline cost exactly as the spec's mutation gate requires.
+- **Keep decision**: the lever still earns its keep on the rebased step. The
+  reduced share (−17% -> −12.8% of `attn_sliding`, +5.4% -> +1.7% tok/s) is
+  the expected consequence of the cheaper post-#3620 step, not a sign change
+  or a noise-level effect: the binding claims — bitwise-identical outputs and
+  a phase delta far above noise — both hold at `4146f9796`.
+
 ## Now
 
 Row `DONE`: spec, issue, implementation, the bitwise unit test and the
