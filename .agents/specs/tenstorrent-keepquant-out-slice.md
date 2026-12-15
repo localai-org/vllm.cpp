@@ -273,6 +273,19 @@ outside the recorded band), 12/16 assertions, 4 failed
 equal to HEAD), rebuilt, PASS 16/16 again (`15-mutation-full.log`), tree
 clean.
 
+Replay note (2026-12-15, same day): while this row's gates were running,
+the sibling row's branch was repaired (one commit-message reword adding
+the bare `FOLLOWING_AGENTS_PROTOCOL` paragraph — no tree change — and one
+records word-fix naming the JIT includer of the keep-quant kernel header),
+moving its head from `8d0c29c02` to `64dba7251`. This branch was then
+mechanically replayed onto `64dba7251` (new own-commit shas `ff3017b9b`,
+`8d9a9bd7a`, `4e11ea2f9`, content identical; the tree delta over the gated
+tree is exactly the sibling's two-line word-fix in
+`tenstorrent-rmsnorm-composed-stale.md`). Product code is unchanged —
+`tenstorrent_keepquant.cpp` blob `f45c54a7…5e56ae` at every point — so
+every gate recorded above ran on a tree identical in all product code and
+stands without re-running.
+
 ## Stop conditions
 
 - `NEEDS_DECISION` if the correct bound needs a semantic change beyond the
