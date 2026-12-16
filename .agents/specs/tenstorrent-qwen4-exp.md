@@ -2135,3 +2135,17 @@ the rebase; the in-suite chain corruption class is NOT re-adjudicated here
 - The row itself: `BACKEND-TENSTORRENT-QWEN4-EXP` is not in the backend matrix.
 - ISSUE-LOCAL-01M9FVZV5J4X912W7MFV06GB0C owns the arm and is listed here as its
   single `_owed` spec.
+
+### Skip-rebase addendum (2026-12-16, onto `29e302023`)
+
+#3624 (flint rope cache), #3625 (out-of-slice bound) and #3626 (oracle
+re-pin) landed on main as rebase series, so this branch skip-rebased onto
+the re-stacked prefetch head `29e302023` (26 commits replayed unchanged).
+The tree grew by the landed rows' content; the gate in this row's records
+that consumes it is the flint keepquant token gate (`flint.cpp` gained the
+bit-exact rope cache, its own re-adjudication in `flint-cpu-rope-cache.md`),
+re-run on this row's merged tree -- which also carries this row's grouped
+keep-quant encodings -- at 53/60 greedy tokens exact, 7 near-tie, 0 hard,
+worst gap 2.48648, identical to the leg-F record. The TT suites and the W6
+parity legs do not consume `flint.cpp` or the rope cache and stand as
+recorded.
