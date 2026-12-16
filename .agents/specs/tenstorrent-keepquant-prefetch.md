@@ -255,3 +255,20 @@ sweep. Outcomes, each against the recorded number:
   `test_qwen4_exp_matmul_bt_dtype` 3/3 (`07`, `08`). CPU consumer
   `test_gguf_keep_quant`: 63/63 cases, 12205 assertions — the recorded
   numbers exactly (`09`).
+
+### Skip-rebase addendum (2026-12-16, onto `ccd3ac621`)
+
+#3624 (flint rope cache), #3625 (the out-of-slice bound) and #3626 (the
+oracle re-pin) landed on main as rebase series, so this branch was
+skip-rebased onto `ccd3ac621`: the landed out-of-slice commits dropped as
+patch-identical and this row's own series replayed unchanged (new heads
+`8ee9091c6`/`b05d22427`/`2c1b02201` keep the shadow-retention row below
+this one, `a97c84142`/`88a251d30` are this row). The tree grew by the
+landed rows' content; the only product file this row's gates consume is
+`flint.cpp` (bit-exact rope cache, its own re-adjudication in
+`flint-cpu-rope-cache.md`), through the keepquant token gate. That gate
+was re-run on the merged tree: 53/60 greedy tokens exact, 7 near-tie,
+0 hard, worst gap 2.48648, 72204/72204 assertions (`VT_FLINT_KEEP_QUANT=1`,
+device ritual, node 1) -- identical to every recorded adjudication. The
+TT suites in this row's records do not consume `flint.cpp` or the rope
+cache and stand as recorded.
