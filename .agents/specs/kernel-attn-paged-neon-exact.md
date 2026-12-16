@@ -222,7 +222,7 @@ original off/on captures):
 |---|---|---|---|
 | `test_ops_paged_attn_neon` | 15,200,901, 0 failed | same (manages the knob itself) | `unit-neon.log` |
 | Flint keep-quant token gate | 53/60 exact, 7 near-tie, 0 hard, worst 2.48648 | byte-identical PASS | `neon-rebase-gate-flint-{off,on}.log` |
-| `test_flint_paged` | 208/208 | 208/208, logs identical below the per-arm annotation header (`diff` from line 2: empty; the full files differ only in the annotation) | `flint-paged-{off,on}.log`, `flint-paged-arms.diff` |
+| `test_flint_paged` | 208/208 | 208/208, logs identical below the per-arm annotation header (`diff` from line 2: empty; the full files differ only in the annotation) | `flint-paged-{off,on}.log`, `flint-paged-arms.diff.txt` |
 | `test_ops_paged_attn_ggml_flash_order` (main-touched) | 5 cases, 18 assertions | green | `flash-order.log` |
 | `tests/test_ops_paged_attn` | 1840, 0 failed | (shared scalar sweep) | `ops-paged-attn.log` |
 | kolibri1 W3 ARGMAX chain | 1024/1024 | 1024/1024, log byte-identical | `neon-rebase-gate-kolibri-w3-{off,on}.log` |
