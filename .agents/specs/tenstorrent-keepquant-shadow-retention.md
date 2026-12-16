@@ -167,3 +167,18 @@ the recorded red shape exactly (the post-release drops never fire)
 `15d6b9cf9162c1e73740bc3980f8449cfdd5a3f6`, verified equal to HEAD before
 the rebuild), rebuilt, PASS 14/14 again (`15-mutation-full.log`), tree clean.
 
+### Skip-rebase addendum (2026-12-16, onto `ccd3ac621`)
+
+#3624 (flint rope cache), #3625 (the out-of-slice bound) and #3626 (the
+oracle re-pin) landed on main as rebase series, so this branch was
+skip-rebased onto `ccd3ac621`: the landed out-of-slice commits dropped as
+patch-identical and this row's series replayed unchanged (`017532258`,
+`8cfa05711`, `7a757ee3c`). The tree grew by the landed rows' content.
+`git diff` over this row's gate surfaces (`src/vt/`, `tests/vt/`,
+`tests/vllm/models/test_qwen4_exp*`) is empty except one file:
+`tests/vt/test_ops_rope_cache.cpp` (+186), the landed
+FLINT-CPU-ROPE-CACHE row's own new test file, which none of this row's
+gates run. The shadow case, the
+`*eep*uant*` and `*int8-dot*` coexistence legs, the W0-W6 set and the
+mutation record all stand as re-verified at the previous trap. Gate 4
+remains PENDING (27B checkpoint).
