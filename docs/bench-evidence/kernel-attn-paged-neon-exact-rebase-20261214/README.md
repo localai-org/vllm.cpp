@@ -24,7 +24,7 @@ FAIL on both arms, pre-existing on main, and byte-identical between arms).
 | `unit-neon.log` | `tests/vt/test_ops_paged_attn_neon` | 15,200,901/15,200,901 assertions, 0 failed (the test manages the knob itself) |
 | `flint-paged-off.log` | `test_flint_paged`, `VT_CPU_PAGED_ATTN_NEON=0` | 4 cases, 208/208 assertions |
 | `flint-paged-on.log` | `test_flint_paged`, `VT_CPU_PAGED_ATTN_NEON=1` | 4 cases, 208/208 assertions |
-| `flint-paged-arms.diff` | the two logs above | identical below the per-arm annotation header (`diff` from line 2: empty; the full files differ only in the annotation) |
+| `flint-paged-arms.diff.txt` | the two logs above | identical below the per-arm annotation header (`diff` from line 2: empty; the full files differ only in the annotation) |
 | `flash-order.log` | `tests/vt/test_ops_paged_attn_ggml_flash_order` (main-touched by `ebc27b530`) | 5 cases, 18/18 assertions |
 | `ops-paged-attn.log` | `tests/test_ops_paged_attn` (shared scalar sweep) | 16 cases, 1840/1840 assertions |
 | `mutation-red.log` | `cpu_paged_attn.cpp` restored to `origin/main` (`3924575ed`), `test_ops_paged_attn_neon` rebuilt | exit 1, 1 failed assertion at the first memcmp case (bit-diff 2232/28672) |
