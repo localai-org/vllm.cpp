@@ -294,6 +294,8 @@ only when it appears in this table and has a recorded pin:
 | `Contrastive-LM/CLM` | `clm` | the CLM bi-encoder decision model (Qwen3-8B pooling + state/action projection heads), which neither vLLM nor vLLM-Omni registers |
 | `OVHaiLLM/Olala-v1.0-mini-7A1B` (transformers custom code) | `olala-transformers` | the `olala` architecture's reference forward (Mamba3-MIMO + differential attention + geodesic norm + latent MoE), which vLLM registers at no pin — behavior oracle for the port |
 | `OVHai-LLM/llama.cpp` `olala-master` | `llama-cpp-olala` | the `olala` GGUF architecture, its conversion and graph, and the CPU quant-matched floor on an olala checkpoint — the only llama.cpp that loads the published olala GGUFs |projection heads), which neither vLLM nor vLLM-Omni registers |
+| Mistral's vLLM fork for NemoChonk | `mistral5-vllm-fork` | the Mistral Large 5 / NemoChonk architecture, its params.json remap, hybrid layer pattern, DSA indexer, GDP mixer, MXFP4 latent MoE, wide residual and MTP, which upstream vLLM at the parity pin does not register; source reference only on non-Blackwell/Hopper hardware |
+| ggml-org/llama.cpp PR #35028 | `llama-cpp-nemochonk` | the `nemochonk` architecture's GGUF conversion and text graph, which no released llama.cpp defines; an open draft, never a throughput denominator |
 
 <!-- oracle-registry:end -->
 

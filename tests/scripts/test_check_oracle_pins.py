@@ -288,6 +288,17 @@ class GateabilityTests(unittest.TestCase):
         errs = errors_for({"vllm": GOOD_PRIMARY, "fixture": mutated}, ["vllm", "fixture"])
         self.assertTrue(any("issue" in e for e in errs), errs)
 
+    def test_gateable_no_accepts_the_canonical_local_issue_id(self) -> None:
+        # AGENTS.md makes the tracked local issue the authority and GitHub an
+        # optional mirror, so `ISSUE-LOCAL-<ULID>` is an owing issue reference
+        # exactly as `#N` is. The checker read only `#N` and refused the honest
+        # local record.
+        mutated = GOOD_SECONDARY.replace(
+            "evidence = #647", "evidence = ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN"
+        )
+        errs = errors_for({"vllm": GOOD_PRIMARY, "fixture": mutated}, ["vllm", "fixture"])
+        self.assertEqual([e for e in errs if "fixture" in e], [])
+
     def test_gateable_must_be_yes_or_no(self) -> None:
         mutated = GOOD_SECONDARY.replace("gateable = no", "gateable = partly")
         errs = errors_for({"vllm": GOOD_PRIMARY, "fixture": mutated}, ["vllm", "fixture"])

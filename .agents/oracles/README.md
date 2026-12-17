@@ -34,7 +34,7 @@ any order, one `key = value` per line:
 | `pin_label` | the human name of that revision (`v0.5.15`, `b9892`, `none`) |
 | `pinned_on` | ISO date the pin was recorded or measured |
 | `gateable` | `yes` only once it demonstrably builds and runs the model |
-| `evidence` | a repo path that exists when `gateable = yes`; the issue that owes the measurement (`#N`) when `gateable = no` |
+| `evidence` | a repo path that exists when `gateable = yes`; the issue that owes the measurement (`#N`, `ISSUE-GH-<n>` or `ISSUE-LOCAL-<ULID>`) when `gateable = no` |
 
 `scripts/check-oracle-pins.py` enforces all of it, including that the AGENTS.md
 table and this directory name the same set of ids. Run it with `--self-test` to
