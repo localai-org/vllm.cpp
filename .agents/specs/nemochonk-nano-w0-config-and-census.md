@@ -121,7 +121,10 @@ refusal message and the spec so the next wave can reconcile it with the fork.
   entries from `{off, shared, full}`, every `full`/`shared` sits on a `*`, and
   `full` positions on the pinned file are `[5, 12, 21, 30, 39, 48, 57, 64]`.
 - `dsa.topk` in `(0, 2048]`, `dsa.n_heads > 0`, `dsa.head_dim > 0`,
-  `dsa.match_nope` true; `mtp.dsa.topk` in `(0, 2048]`.
+  `dsa.match_nope` true; `dsa.rope_head_dim` and `dsa.norm_eps` are REQUIRED
+  fields (no optional default: the pinned file carries both in the trunk and the
+  MTP group, and a missing one is refused by name); `mtp.dsa.topk` in
+  `(0, 2048]`.
 - `gdp.n_qk_heads == gdp.n_v_heads`, `output_gate == "mamba2"`,
   decay activation `"softplus"`, `num_householder >= 1` (the fork's own three
   requirements plus the Householder depth).
@@ -201,7 +204,9 @@ enforces, found in flow, so it is repaired in flow: `ISSUE_REF` also accepts
 `ISSUE-GH-<n>` and `ISSUE-LOCAL-<ULID>`, a case in
 `tests/scripts/test_check_oracle_pins.py` pins the local form (RED against the
 old regex, GREEN after), and `.agents/oracles/README.md`'s one-line description
-of `evidence` is updated. No other checker behavior changes.
+of `evidence` is updated. No other checker behavior changes. The defect and its
+resolution are tracked by `ISSUE-LOCAL-01MA30Q9BX390J0VB2SEE755Z7` (filed and
+closed by this branch).
 
 ## Component map (verified study facts)
 
@@ -252,14 +257,19 @@ new checkpoint field is refused by name rather than ignored.
 
 ## Tests / gates
 
-1. `tests/vllm/models/test_nemochonk_config.cpp` (red first, then green):
+1. `tests/vllm/models/test_nemochonk.cpp` (red first, then green):
    - parses the pinned params values (a committed params fixture or the real
      file when mounted; the fixture keeps CI hermetic);
    - hybrid pattern: counts, `E`/`-` placement, an unexpected symbol, two FFNs
      after one mixer, and a leading FFN are refused (ports of the fork's
      `parse_hybrid_layer_pattern` behaviors);
    - `dsa.sharing` length and full positions; `nope` refusal; `topk > 2048`
-     refusal; `gdp` head mismatch; unknown top-level key refused BY NAME;
+     refusal; `dsa.match_nope` false, `dsa.n_heads` 0, `dsa.head_dim` 0, a
+     missing `dsa.rope_head_dim`/`dsa.norm_eps`, an empty
+     `moe.renorm_strategy` and `moe.num_shared_experts` -1 each assert their
+     exact named refusal (one mutated field at a time from the committed
+     fixture, with the unmutated parse as the control); `gdp` head mismatch;
+     unknown top-level key refused BY NAME;
    - `NemoChonkHfConfig` field mapping; `NemoChonkForwardRefusal()` names the
      model, the row and the issue.
    - census: the fixture expands to 60,861 names; class counts match the
