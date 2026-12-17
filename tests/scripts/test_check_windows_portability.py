@@ -579,6 +579,13 @@ class WindowsPortabilityCheckerTest(unittest.TestCase):
             "src/vllm/model_executor/models/inkling2_loop_paged.cpp": (
                 "int64_t kv_group = -1"
             ),
+            "src/vllm/model_executor/models/kolibri1_tt_forward.cpp": (
+                "hash = (hash ^ i) * 16777619u;"
+            ),
+            "src/vllm/model_executor/models/kolibri1_registry.cpp": (
+                "VT_CHECK(kolibri11::kSparseSink == 8 && "
+                "kolibri11::kSparseRecent == 128,"
+            ),
         }
         for relative, token in forbidden.items():
             with self.subTest(relative=relative):
@@ -594,6 +601,24 @@ class WindowsPortabilityCheckerTest(unittest.TestCase):
         ):
             with self.subTest(token=token):
                 self.assertNotIn(token, inkling2_paged)
+
+        kolibri1_registry = (
+            REPO / "src/vllm/model_executor/models/kolibri1_registry.cpp"
+        ).read_text(encoding="utf-8")
+        for token in (
+            "VT_CHECK(kolibri11::kSparseSink",
+        ):
+            with self.subTest(token=token):
+                self.assertNotIn(token, kolibri1_registry)
+
+        kolibri1_tt_forward = (
+            REPO / "src/vllm/model_executor/models/kolibri1_tt_forward.cpp"
+        ).read_text(encoding="utf-8")
+        for token in (
+            "(hash ^ i)",
+        ):
+            with self.subTest(token=token):
+                self.assertNotIn(token, kolibri1_tt_forward)
 
         threadpool = (REPO / "src/vt/cpu/cpu_threadpool.h").read_text(
             encoding="utf-8"

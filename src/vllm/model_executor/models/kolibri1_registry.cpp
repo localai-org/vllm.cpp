@@ -160,8 +160,12 @@ Kolibri1Params ParseKolibri1Params(const HfConfig& config) {
              "kolibri1: leading_dense_block_count must be 2 (oracle PR #32891)");
     VT_CHECK(p.kv_cache_qat,
              "kolibri1: kv_cache_qat must be true for indexed_attention (oracle PR #32891)");
-    VT_CHECK(kolibri11::kSparseSink == 8 && kolibri11::kSparseRecent == 128,
-             "kolibri1: sink/recent must be 8/128 (oracle PR #32891)");
+    // The sink/recent pair is constexpr, so this guard is a compile-time
+    // invariant: it can never depend on the parsed config. A static_assert
+    // checks the same condition MSVC C4127 could not evaluate without
+    // warning that a conditional expression is constant.
+    static_assert(kolibri11::kSparseSink == 8 && kolibri11::kSparseRecent == 128,
+                  "kolibri1: sink/recent must be 8/128 (oracle PR #32891)");
     VT_CHECK(static_cast<int64_t>(p.indexer_types.size()) == layers,
              "kolibri1: indexer_types length must equal num_hidden_layers");
     for (int64_t t : p.indexer_types)

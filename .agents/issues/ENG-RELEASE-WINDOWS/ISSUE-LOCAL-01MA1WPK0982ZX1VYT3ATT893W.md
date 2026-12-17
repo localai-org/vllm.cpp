@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MA1WPK0982ZX1VYT3ATT893W
 Title: The Windows MSVC lanes red on a C4244 fnv narrowing and a constant VT_CHECK in kolibri1
 Row: ENG-RELEASE-WINDOWS
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-17
 Updated: 2026-12-17
-Closed: -
+Closed: 2026-12-17
 
 ## Problem
 
@@ -16,4 +16,4 @@ The windows-msvc-cpu job on main fails under /W4 /WX before linking. MSVC report
 
 ## Resolution
 
-As-intended-to-verify: the StageDump position-hash narrows i to its low 32 bits in the uint32_t domain, which is value-identical because the assigned hash only depends on the low 32 bits of the mix, and the constant sparse-window assertion becomes a static_assert evaluated at compile time. The regression test gains forbidden-map entries and assertNotIn tokens for both sites, fails when the sources are mutated back, and the full Windows portability suite plus g++ -std=c++20 -fsyntax-only on both edited translation units pass.
+The StageDump position hash now narrows the loop index inside the uint32_t domain — `(hash ^ static_cast<uint32_t>(i)) * 16777619u` — and the constant sparse-window guard is a static_assert with the same message. Red before: main-era CI run 49854085468 (job windows-msvc-cpu, pulled 2026-12-16) reports error C2220 / warning C4244 at kolibri1_tt_forward.cpp:131,25 and error C2220 / warning C4127 at kolibri1_registry.cpp:163,5 (re-read via gh); the new focused regression unittest failed with 4 failures on this tree before the source edit. Green after: python3 -m unittest tests.scripts.test_check_windows_portability.WindowsPortabilityCheckerTest.test_real_tree_closes_observed_msvc_source_warnings passes, and the full tests.scripts.test_check_windows_portability suite passes 106/106. Mutating the hash mix back to `hash = (hash ^ i) * 16777619u;` makes the focused unittest fail twice before the source is restored, and mutating the sparse-window guard back to VT_CHECK makes it fail twice again; both restores are byte-identical. Both edited translation units also pass `g++ -std=c++20 -fsyntax-only` with the production include roots (include, src, third_party). No behavior change is intended: the hash value is provably identical because the assigned uint32_t depends only on the low 32 bits of the mix (XOR is bitwise and the low 32 bits of the FNV product depend only on the low 32 bits of its operands), and the sparse-window condition is a compile-time constant that already holds, so the static_assert never changes what runs.
