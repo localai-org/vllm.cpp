@@ -833,6 +833,9 @@ add_library(vllm STATIC
   src/vllm/model_executor/models/inkling2_loop_paged.cpp
   src/vllm/model_executor/models/inkling2_loop_registry.cpp
   src/vllm/model_executor/models/maxwell_config.cpp
+  src/vllm/model_executor/models/nemochonk_config.cpp
+  src/vllm/model_executor/models/nemochonk_census.cpp
+  src/vllm/model_executor/models/nemochonk_registry.cpp
   src/vllm/model_executor/models/qwen4_exp_hc.cpp
   src/vllm/model_executor/models/deepseek_v2_registry.cpp
   src/vllm/model_executor/models/deepseek_v2_weights.cpp

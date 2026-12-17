@@ -1,0 +1,482 @@
+// vllm.cpp ORIGINAL - the NemoChonk (Mistral 5 Nano) params.json parser and
+// HfConfig mapping. Mirrors Mistral's vLLM fork
+// vllm/transformers_utils/configs/mistral.py::_remap_mistral_large5_args and
+// vllm/models/mistral/common/layer_pattern.py::parse_hybrid_layer_pattern, and
+// refuses every top-level key the pinned params.json does not carry.
+#include "vllm/model_executor/models/nemochonk.h"
+
+#include <fstream>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace vllm {
+namespace {
+
+using nlohmann::json;
+
+[[noreturn]] void Bad(const std::string& message) {
+  throw std::runtime_error("NemoChonk params.json: " + message);
+}
+
+const json& Req(const json& object, const char* key, const char* where) {
+  const auto it = object.find(key);
+  if (it == object.end()) {
+    Bad(std::string(where) + " carries no field '" + key + "'");
+  }
+  return *it;
+}
+
+int64_t ReqInt(const json& object, const char* key, const char* where) {
+  const json& value = Req(object, key, where);
+  if (!value.is_number_integer()) {
+    Bad(std::string(where) + "." + key + " is not an integer");
+  }
+  return value.get<int64_t>();
+}
+
+int64_t OptInt(const json& object, const char* key, int64_t fallback) {
+  const auto it = object.find(key);
+  if (it == object.end() || it->is_null()) return fallback;
+  if (!it->is_number_integer()) {
+    Bad(std::string("optional field '") + key + "' is not an integer");
+  }
+  return it->get<int64_t>();
+}
+
+double ReqDouble(const json& object, const char* key, const char* where) {
+  const json& value = Req(object, key, where);
+  if (!value.is_number()) {
+    Bad(std::string(where) + "." + key + " is not a number");
+  }
+  return value.get<double>();
+}
+
+double OptDouble(const json& object, const char* key, double fallback) {
+  const auto it = object.find(key);
+  if (it == object.end() || it->is_null()) return fallback;
+  if (!it->is_number()) {
+    Bad(std::string("optional field '") + key + "' is not a number");
+  }
+  return it->get<double>();
+}
+
+bool ReqBool(const json& object, const char* key, const char* where) {
+  const json& value = Req(object, key, where);
+  if (!value.is_boolean()) {
+    Bad(std::string(where) + "." + key + " is not a boolean");
+  }
+  return value.get<bool>();
+}
+
+std::string ReqString(const json& object, const char* key, const char* where) {
+  const json& value = Req(object, key, where);
+  if (!value.is_string()) {
+    Bad(std::string(where) + "." + key + " is not a string");
+  }
+  return value.get<std::string>();
+}
+
+const json& ReqObject(const json& object, const char* key, const char* where) {
+  const json& value = Req(object, key, where);
+  if (!value.is_object()) {
+    Bad(std::string(where) + "." + key + " is not an object");
+  }
+  return value;
+}
+
+// The top-level key set of the PINNED params.json. A new checkpoint field is
+// refused by name rather than silently ignored, which is the strict reading the
+// row asked for; adding one here is a deliberate port decision.
+const std::set<std::string>& KnownTopLevelKeys() {
+  static const std::set<std::string> kKeys = {
+      "converted",
+      "dim",
+      "dsa",
+      "ffn_type",
+      "gdp",
+      "head_dim",
+      "hidden_dim",
+      "hybrid_layer_pattern",
+      "kv_lora_rank",
+      "kv_sharing",
+      "layer_naming_convention",
+      "lerope",
+      "llama_4_scaling",
+      "max_position_embeddings",
+      "moe",
+      "mtp",
+      "n_heads",
+      "n_kv_heads",
+      "n_layers",
+      "nope",
+      "norm_eps",
+      "q_lora_rank",
+      "qk_nope_head_dim",
+      "qk_rope_head_dim",
+      "quantization",
+      "ragged_attention",
+      "residual",
+      "rope_theta",
+      "softmax_tanh_gating",
+      "squared_relu_tanh_clamp_scale",
+      "ssmax_scaling",
+      "tied_embeddings",
+      "unemb_logits_in_fp32",
+      "v_head_dim",
+      "vision_encoder",
+      "vocab_size",
+      "yarn",
+  };
+  return kKeys;
+}
+
+NemoChonkDsaConfig ParseDsa(const json& object, const char* where) {
+  const json& dsa = ReqObject(object, "dsa", where);
+  NemoChonkDsaConfig c;
+  c.topk = ReqInt(dsa, "topk", "dsa");
+  c.n_heads = ReqInt(dsa, "n_heads", "dsa");
+  c.head_dim = ReqInt(dsa, "head_dim", "dsa");
+  c.rope_head_dim = OptInt(dsa, "rope_head_dim", 0);
+  c.norm_eps = OptDouble(dsa, "norm_eps", 0.0);
+  c.match_nope = ReqBool(dsa, "match_nope", "dsa");
+  c.fp8_indexer = ReqBool(dsa, "fp8_indexer", "dsa");
+  c.fp8_kv_cache = ReqBool(dsa, "fp8_kv_cache", "dsa");
+  const auto sharing = dsa.find("sharing");
+  if (sharing != dsa.end() && !sharing->is_null()) {
+    if (!sharing->is_string()) Bad("dsa.sharing is not a string");
+    const std::string& text = sharing->get<std::string>();
+    std::string entry;
+    for (const char ch : text) {
+      if (ch == ',') {
+        c.sharing.push_back(entry);
+        entry.clear();
+      } else {
+        entry.push_back(ch);
+      }
+    }
+    c.sharing.push_back(entry);
+  }
+  return c;
+}
+
+NemoChonkSchedule ParseSchedule(const std::string& pattern) {
+  NemoChonkSchedule s;
+  s.pattern = pattern;
+  for (size_t i = 0; i < pattern.size(); ++i) {
+    const char symbol = pattern[i];
+    if (symbol == 'M' || symbol == '*') {
+      s.block_of_sublayer.push_back(s.num_blocks++);
+      s.mixer_types.push_back(symbol == 'M' ? "linear_attention" : "full_attention");
+      s.ffn_types.push_back("none");
+      ++(symbol == 'M' ? s.gdp_sublayers : s.dsa_sublayers);
+    } else if (symbol == '-' || symbol == 'E') {
+      if (s.ffn_types.empty()) {
+        Bad(std::string("hybrid_layer_pattern has an FFN symbol at position ") +
+            std::to_string(i) + " with no preceding mixer");
+      }
+      if (s.ffn_types.back() != "none") {
+        Bad(std::string("hybrid_layer_pattern has two FFN symbols after the "
+                        "mixer of block ") +
+            std::to_string(s.num_blocks - 1));
+      }
+      s.ffn_types.back() = symbol == '-' ? "dense" : "moe";
+      s.block_of_sublayer.push_back(s.num_blocks - 1);
+      ++(symbol == '-' ? s.dense_ffn_sublayers : s.moe_sublayers);
+    } else {
+      Bad(std::string("hybrid_layer_pattern has an unexpected symbol at "
+                      "position ") +
+          std::to_string(i) + " (blocks are a mixer M/* and at most one "
+          "feed-forward -/E)");
+    }
+  }
+  return s;
+}
+
+}  // namespace
+
+NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
+  if (!params.is_object()) Bad("the document is not an object");
+  for (const auto& item : params.items()) {
+    if (KnownTopLevelKeys().count(item.key()) == 0) {
+      Bad("unknown top-level key '" + item.key() +
+          "' (strict: the pinned params.json does not carry it)");
+    }
+  }
+
+  NemoChonkConfig c;
+  c.raw = params;
+  c.dim = ReqInt(params, "dim", "params");
+  c.n_layers = ReqInt(params, "n_layers", "params");
+  c.head_dim = ReqInt(params, "head_dim", "params");
+  c.hidden_dim = ReqInt(params, "hidden_dim", "params");
+  c.n_heads = ReqInt(params, "n_heads", "params");
+  c.n_kv_heads = ReqInt(params, "n_kv_heads", "params");
+  c.vocab_size = ReqInt(params, "vocab_size", "params");
+  c.max_position_embeddings = ReqInt(params, "max_position_embeddings", "params");
+  c.rope_theta = ReqDouble(params, "rope_theta", "params");
+  c.norm_eps = ReqDouble(params, "norm_eps", "params");
+  c.tied_embeddings = ReqBool(params, "tied_embeddings", "params");
+  c.nope = ReqString(params, "nope", "params");
+  c.ffn_type = ReqString(params, "ffn_type", "params");
+  c.layer_naming_convention =
+      ReqString(params, "layer_naming_convention", "params");
+  c.squared_relu_tanh_clamp_scale =
+      ReqDouble(params, "squared_relu_tanh_clamp_scale", "params");
+
+  c.dsa = ParseDsa(params, "params");
+
+  {
+    const json& moe = ReqObject(params, "moe", "params");
+    c.moe.num_experts = ReqInt(moe, "num_experts", "moe");
+    c.moe.num_experts_per_tok = ReqInt(moe, "num_experts_per_tok", "moe");
+    c.moe.expert_hidden_dim = ReqInt(moe, "expert_hidden_dim", "moe");
+    c.moe.num_shared_experts = ReqInt(moe, "num_shared_experts", "moe");
+    c.moe.expert_latent_dim = ReqInt(moe, "expert_latent_dim", "moe");
+    c.moe.routed_scale = ReqDouble(moe, "routed_scale", "moe");
+    c.moe.expert_latent_rms_norm = ReqBool(moe, "expert_latent_rms_norm", "moe");
+    c.moe.shortcut_moe_pos1 = ReqBool(moe, "shortcut_moe_pos1", "moe");
+    c.moe.use_load_balancing_bias = ReqBool(moe, "use_load_balancing_bias", "moe");
+    c.moe.experts_fake_quant = ReqString(moe, "experts_fake_quant", "moe");
+    c.moe.renorm_strategy = ReqString(moe, "renorm_strategy", "moe");
+    c.moe.router_bias_space = ReqString(moe, "router_bias_space", "moe");
+  }
+
+  {
+    const json& gdp = ReqObject(params, "gdp", "params");
+    c.gdp.n_qk_heads = ReqInt(gdp, "n_qk_heads", "gdp");
+    c.gdp.n_v_heads = ReqInt(gdp, "n_v_heads", "gdp");
+    c.gdp.qk_head_dim = ReqInt(gdp, "qk_head_dim", "gdp");
+    c.gdp.v_head_dim = ReqInt(gdp, "v_head_dim", "gdp");
+    c.gdp.conv_kernel_size = ReqInt(gdp, "conv_kernel_size", "gdp");
+    c.gdp.num_householder = ReqInt(gdp, "num_householder", "gdp");
+    c.gdp.output_gate = ReqString(gdp, "output_gate", "gdp");
+    const json& decay = ReqObject(gdp, "decay", "gdp");
+    c.gdp.decay_activation = ReqString(decay, "activation", "gdp.decay");
+  }
+
+  {
+    const json& residual = ReqObject(params, "residual", "params");
+    const json& wide = ReqObject(residual, "wide_residual", "residual");
+    c.residual.num_residuals = ReqInt(wide, "num_residuals", "residual.wide_residual");
+    c.residual.write_init_scale =
+        ReqDouble(wide, "write_init_scale", "residual.wide_residual");
+    const json& retention =
+        ReqObject(wide, "retention", "residual.wide_residual");
+    c.residual.retention_init =
+        ReqDouble(retention, "init", "residual.wide_residual.retention");
+    c.residual.max_forget =
+        ReqDouble(retention, "max_forget", "residual.wide_residual.retention");
+  }
+
+  {
+    const json& mtp = ReqObject(params, "mtp", "params");
+    c.mtp.n_layers = ReqInt(mtp, "n_layers", "mtp");
+    c.mtp.depth = ReqInt(mtp, "depth", "mtp");
+    c.mtp.is_moe = ReqBool(mtp, "is_moe", "mtp");
+    c.mtp.dsa = ParseDsa(mtp, "mtp");
+  }
+
+  {
+    const json& vision = ReqObject(params, "vision_encoder", "params");
+    c.vision_encoder.hidden_size = ReqInt(vision, "hidden_size", "vision_encoder");
+    c.vision_encoder.intermediate_size =
+        ReqInt(vision, "intermediate_size", "vision_encoder");
+    c.vision_encoder.num_hidden_layers =
+        ReqInt(vision, "num_hidden_layers", "vision_encoder");
+    c.vision_encoder.num_attention_heads =
+        ReqInt(vision, "num_attention_heads", "vision_encoder");
+    c.vision_encoder.patch_size = ReqInt(vision, "patch_size", "vision_encoder");
+    c.vision_encoder.image_size = ReqInt(vision, "image_size", "vision_encoder");
+    c.vision_encoder.spatial_merge_size =
+        ReqInt(vision, "spatial_merge_size", "vision_encoder");
+  }
+
+  {
+    const json& quant = ReqObject(params, "quantization", "params");
+    c.quantization.qformat_weight =
+        ReqString(quant, "qformat_weight", "quantization");
+    c.quantization.qscheme_weight =
+        ReqString(quant, "qscheme_weight", "quantization");
+    c.quantization.block_size_in = ReqInt(quant, "block_size_in", "quantization");
+    c.quantization.block_size_out =
+        ReqInt(quant, "block_size_out", "quantization");
+    c.quantization.use_ue8m0_for_qscales =
+        ReqBool(quant, "use_ue8m0_for_qscales", "quantization");
+  }
+
+  c.schedule = ParseSchedule(ReqString(params, "hybrid_layer_pattern", "params"));
+
+  // --- invariants ---------------------------------------------------------
+  if (c.nope != "nope") {
+    Bad("nope must be \"nope\" (got \"" + c.nope +
+        "\"): NoPE attention is the only mode this row parses");
+  }
+  if (c.n_layers != static_cast<int64_t>(c.schedule.block_of_sublayer.size())) {
+    Bad("n_layers " + std::to_string(c.n_layers) +
+        " != hybrid_layer_pattern length " +
+        std::to_string(c.schedule.block_of_sublayer.size()));
+  }
+  if (c.dsa.topk <= 0 || c.dsa.topk > 2048) {
+    Bad("dsa.topk must be in (0, 2048], got " + std::to_string(c.dsa.topk));
+  }
+  if (c.mtp.dsa.topk <= 0 || c.mtp.dsa.topk > 2048) {
+    Bad("mtp.dsa.topk must be in (0, 2048], got " + std::to_string(c.mtp.dsa.topk));
+  }
+  if (c.dsa.sharing.size() != static_cast<size_t>(c.n_layers)) {
+    Bad("dsa.sharing has " + std::to_string(c.dsa.sharing.size()) +
+        " entries but n_layers is " + std::to_string(c.n_layers));
+  }
+  int64_t full_indexers = 0;
+  int64_t shared_indexers = 0;
+  for (size_t i = 0; i < c.dsa.sharing.size(); ++i) {
+    const std::string& mode = c.dsa.sharing[i];
+    if (mode == "full") {
+      ++full_indexers;
+    } else if (mode == "shared") {
+      ++shared_indexers;
+    } else if (mode != "off") {
+      Bad("dsa.sharing[" + std::to_string(i) + "] is '" + mode +
+          "', not one of off/shared/full");
+    }
+    if (mode != "off" && c.schedule.pattern[i] != '*') {
+      Bad("dsa.sharing[" + std::to_string(i) + "] is '" + mode +
+          "' but that sublayer is not a DSA mixer");
+    }
+  }
+  if (full_indexers + shared_indexers != c.schedule.dsa_sublayers) {
+    Bad("dsa.sharing names " + std::to_string(full_indexers + shared_indexers) +
+        " indexers but hybrid_layer_pattern has " +
+        std::to_string(c.schedule.dsa_sublayers) + " DSA mixers");
+  }
+  if (c.gdp.n_qk_heads != c.gdp.n_v_heads) {
+    Bad("gdp.n_qk_heads != gdp.n_v_heads: Mistral Large 5 requires equal heads");
+  }
+  if (c.gdp.output_gate != "mamba2") {
+    Bad("gdp.output_gate must be 'mamba2' (got '" + c.gdp.output_gate + "')");
+  }
+  if (c.gdp.decay_activation != "softplus") {
+    Bad("gdp.decay.activation must be 'softplus' (got '" +
+        c.gdp.decay_activation + "')");
+  }
+  if (c.gdp.num_householder < 1) {
+    Bad("gdp.num_householder must be >= 1");
+  }
+  if (c.moe.num_experts <= 0 || c.moe.num_experts_per_tok <= 0 ||
+      c.moe.num_experts_per_tok > c.moe.num_experts) {
+    Bad("moe.num_experts / num_experts_per_tok are not a sane top-k");
+  }
+  if (c.moe.expert_hidden_dim <= 0 || c.moe.expert_latent_dim <= 0) {
+    Bad("moe.expert_hidden_dim / expert_latent_dim must be positive");
+  }
+  if (c.quantization.block_size_in != 32 ||
+      c.quantization.block_size_out != 1) {
+    Bad("quantization block must be 32 in / 1 out");
+  }
+  if (c.quantization.qformat_weight != "fp8_e4m3") {
+    Bad("quantization.qformat_weight must be 'fp8_e4m3'");
+  }
+  if (!c.quantization.use_ue8m0_for_qscales) {
+    Bad("quantization.use_ue8m0_for_qscales must be true");
+  }
+  if (c.residual.num_residuals < 1 || c.residual.retention_init <= 0.0 ||
+      c.residual.retention_init > 1.0 || c.residual.max_forget < 0.0 ||
+      c.residual.max_forget >= 1.0) {
+    Bad("residual.wide_residual retention/forget bounds are out of range");
+  }
+  if (c.vision_encoder.num_hidden_layers <= 0) {
+    Bad("vision_encoder.num_hidden_layers must be positive");
+  }
+  // RECORDED, not fatal: n_heads * head_dim is 4096 over a 3072-wide model
+  // (16 Q heads x 256, ONE KV head). The same product mismatch is expected in
+  // olala (tpa_rank decomposition) and is carried in the config.
+  return c;
+}
+
+NemoChonkConfig ParseNemoChonkParamsFile(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) {
+    Bad("cannot open '" + path + "'");
+  }
+  json params;
+  try {
+    in >> params;
+  } catch (const json::exception& e) {
+    Bad("'" + path + "' is not valid JSON: " + e.what());
+  }
+  return ParseNemoChonkParamsJson(params);
+}
+
+bool IsNemoChonkParamsFile(const std::string& path) {
+  std::ifstream in(path);
+  if (!in) return false;
+  json params;
+  try {
+    in >> params;
+  } catch (const json::exception&) {
+    return false;
+  }
+  return params.is_object() && params.contains("hybrid_layer_pattern") &&
+         params.contains("dsa") && params.contains("moe") &&
+         params.contains("gdp");
+}
+
+HfConfig NemoChonkHfConfig(const NemoChonkConfig& config) {
+  HfConfig c;
+  c.model_type = kNemoChonkModelType;
+  c.architectures = {kNemoChonkArchitecture};
+  c.hidden_size = config.dim;
+  // The BLOCK count, mirroring _remap_mistral_large5_args
+  // (`num_hidden_layers = len(layer_types)`). NemoChonkConfig::n_layers keeps
+  // the 72-sublayer count.
+  c.num_hidden_layers = config.schedule.num_blocks;
+  c.vocab_size = config.vocab_size;
+  c.num_attention_heads = config.n_heads;
+  c.num_key_value_heads = config.n_kv_heads;
+  c.head_dim = config.head_dim;
+  c.rope_theta = config.rope_theta;
+  c.rms_norm_eps = config.norm_eps;
+  c.max_position_embeddings = config.max_position_embeddings;
+  c.intermediate_size = config.hidden_dim;
+  c.num_experts = config.moe.num_experts;
+  c.num_experts_per_tok = config.moe.num_experts_per_tok;
+  c.moe_intermediate_size = config.moe.expert_hidden_dim;
+  c.linear_num_key_heads = config.gdp.n_qk_heads;
+  c.linear_num_value_heads = config.gdp.n_v_heads;
+  c.linear_key_head_dim = config.gdp.qk_head_dim;
+  c.linear_value_head_dim = config.gdp.v_head_dim;
+  c.linear_conv_kernel_dim = config.gdp.conv_kernel_size;
+  c.layer_types = config.schedule.mixer_types;
+  c.raw = config.raw;
+  return c;
+}
+
+bool IsNemoChonkConfig(const HfConfig& config) {
+  if (config.model_type == kNemoChonkModelType) return true;
+  for (const std::string& architecture : config.architectures) {
+    if (architecture == kNemoChonkArchitecture) return true;
+  }
+  return false;
+}
+
+std::string NemoChonkForwardRefusal() {
+  return std::string(
+      "NemoChonk (Mistral 5 Nano): the params.json config parsed "
+      "(ParseNemoChonkParamsFile) and the architecture is registered; the "
+      "FORWARD is not implemented in this build and is owed to row "
+      "NEW-CANDIDATE-PORTS (issue "
+      "ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN). Refused at the forward "
+      "boundary - nothing ran.");
+}
+
+std::string NemoChonkWeightsRefusal() {
+  return std::string(
+      "NemoChonk (Mistral 5 Nano): the Mistral-native consolidated safetensors "
+      "layout (consolidated-*.safetensors with Megatron tensor names) is not "
+      "readable in this build; the weight map is owed to row "
+      "NEW-CANDIDATE-PORTS (issue "
+      "ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN).");
+}
+
+}  // namespace vllm

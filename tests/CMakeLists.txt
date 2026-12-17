@@ -121,6 +121,11 @@ vllm_cpp_add_test(test_model_loader_gguf vllm/test_model_loader_gguf.cpp)
 # test_dots3_note_scaffold uses.
 target_include_directories(test_model_loader_gguf PRIVATE ${CMAKE_SOURCE_DIR}/src)
 vllm_cpp_add_test(test_model_registry vllm/models/test_model_registry.cpp)
+# NEW-CANDIDATE-PORTS W0 NemoChonk (Mistral 5 Nano): params.json parser,
+# hybrid schedule, registration, refusals and the published-index census.
+vllm_cpp_add_test(test_nemochonk vllm/models/test_nemochonk.cpp)
+target_compile_definitions(test_nemochonk PRIVATE
+  NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
 # MODEL-TEXT-mimo-v2 W1 gate (ISSUE-LOCAL-01M3F82S8ZYCTTDSKPFF5PGAH7):
 # config parses, KV-cache spec builds, model is discoverable.
 vllm_cpp_add_test(test_mimov2_w1 vllm/models/test_mimov2_w1.cpp)

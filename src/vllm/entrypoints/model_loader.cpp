@@ -48,6 +48,7 @@
 #include "vllm/model_executor/models/inkling2_loop.h"  // inkling2_loop W1 census/validation
 #include "vllm/model_executor/models/inkling2_loop_gguf_config.h"  // inkling2_loop GGUF arm
 #include "vllm/model_executor/models/maxwell_config.h"  // maxwell_moe config.json arm (parse-only)
+#include "vllm/model_executor/models/nemochonk.h"  // NemoChonk params.json arm (parse-only)
 #include "vllm/model_executor/models/muse_glimmer_gguf_weights.h"  // muse-glimmer GGUF arm
 #include "vllm/model_executor/models/qwen4_exp_gguf_weights.h"  // qwen4exp GGUF arm
 #include "vllm/model_executor/models/nemotron_h.h"  // the OWED nemotron_h* GGUF refusal (#809)
@@ -3505,6 +3506,18 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
       config_path = rl_path;
     }
   }
+  // NemoChonk (Mistral 5 Nano, row NEW-CANDIDATE-PORTS) ships Mistral's
+  // params.json instead of config.json. Only a file carrying the NemoChonk
+  // signature is taken, so a plain-Mistral params.json keeps the ordinary
+  // missing-config.json error rather than a misleading NemoChonk one.
+  bool nemochonk_params = false;
+  if (!fs::exists(config_path)) {
+    const std::string params_path = (dir / "params.json").string();
+    if (fs::exists(params_path) && vllm::IsNemoChonkParamsFile(params_path)) {
+      config_path = params_path;
+      nemochonk_params = true;
+    }
+  }
   // Root tokenizer.json, else tokenizer/tokenizer.json (MODEL-LAYA ships it
   // there). ISSUE-LOCAL-01M3SDXGYYTS9FDXKZDAE24N0R.
   const std::string tokenizer_path =
@@ -3541,7 +3554,10 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
           "points.");
     }
   }
-  HfConfig config = vllm::LoadHfConfig(config_path);
+  HfConfig config = nemochonk_params
+                        ? vllm::NemoChonkHfConfig(
+                              vllm::ParseNemoChonkParamsFile(config_path))
+                        : vllm::LoadHfConfig(config_path);
   // PARSE-ONLY row (NEW-CANDIDATE-PARSERS): Maxwell enters on config.json +
   // safetensors headers, the remote code in its auto_map is NEVER executed,
   // and the forward is owed to row NEW-CANDIDATE-PORTS. The full parse and
@@ -3552,6 +3568,14 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
     throw std::runtime_error(vllm::MaxwellForwardRefusal());
   }
   const ModelRegistration& registration = ModelRegistry::Resolve(config);
+  // NemoChonk (Mistral 5 Nano, row NEW-CANDIDATE-PORTS): the params.json parsed
+  // and the architecture resolved, so this refusal is reached after the
+  // registration and BEFORE any shard is opened. The Mistral-native
+  // consolidated safetensors layout has no weight-map reader in W0, and the
+  // factory behind this registration refuses it by name as well.
+  if (vllm::IsNemoChonkConfig(config)) {
+    throw std::runtime_error(vllm::NemoChonkForwardRefusal());
+  }
   // #2314, and see the GGUF branch above for why this precedes weight I/O.
   // No `GgufFile` on this path: `--fit` refuses by name rather than resolving to
   // nothing, because the safetensors footprint is not knowable here.

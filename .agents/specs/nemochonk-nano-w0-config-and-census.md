@@ -279,6 +279,14 @@ new checkpoint field is refused by name rather than ignored.
   the committed tool; the fixture is the committed record.
 - The parsed params values are the pinned file's, quoted above.
 - No performance evidence: W0 runs nothing.
+- Public documents: registering `NemoChonkForCausalLM` makes
+  `scripts/check-supported-models.py` require a supported-arch row, so W0 adds
+  one row to `docs/FEATURES.md` (checkpoint, gate, no speed) and a parse-status
+  row to `docs/USAGE.md` (architecture, refusal, weights repo). The checkpoint
+  weights are documented by repo AND revision, and no arm is claimed loadable.
+- The `ENG-MOE-LOADSTREAM` roadmap anchor `model_loader.cpp:2673` moved to
+  `:2674` because the new include shifted the file; the citation was repaired,
+  never the anchor baseline.
 
 ## Stop conditions
 

@@ -1,0 +1,377 @@
+// NemoChonk (Mistral 5 Nano) W0 gate: the params.json parser, the hybrid
+// schedule, the HfConfig mapping, the registration, the refusals, and the
+// published-index tensor census expanded from the committed fixture.
+//
+// The fixture is generated from the real 60,861-tensor index by
+// tools/nemochonk-index-census.py; the 5 MB index itself is never committed.
+// Row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.
+#include "vllm/entrypoints/model_loader.h"
+#include "vllm/model_executor/models/model_registry.h"
+#include "vllm/model_executor/models/nemochonk.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace {
+
+using nlohmann::json;
+using vllm::NemoChonkCensus;
+using vllm::NemoChonkConfig;
+using vllm::NemoChonkTensorClass;
+
+std::string FixturePath(const char* name) {
+  return std::string(NEMOCHONK_FIXTURE_DIR) + "/" + name;
+}
+
+json LoadJson(const std::string& path) {
+  std::ifstream in(path);
+  REQUIRE_MESSAGE(in, "cannot open ", path);
+  json document;
+  in >> document;
+  return document;
+}
+
+NemoChonkConfig PinnedConfig() {
+  return vllm::ParseNemoChonkParamsFile(FixturePath("params.json"));
+}
+
+NemoChonkTensorClass ClassNamed(const std::string& name) {
+  for (int i = 0; i <= static_cast<int>(NemoChonkTensorClass::kUnknown); ++i) {
+    const auto value = static_cast<NemoChonkTensorClass>(i);
+    if (name == vllm::NemoChonkTensorClassName(value)) return value;
+  }
+  throw std::runtime_error("no tensor class named " + name);
+}
+
+// The inverse of tools/nemochonk-index-census.py::expand: the fixture stands
+// for the full published index, so the test reconstructs every name from it.
+std::vector<std::string> ExpandIndex(const json& fixture) {
+  std::vector<std::string> names;
+  for (const auto& name : fixture.at("globals")) {
+    names.push_back(name.get<std::string>());
+  }
+  for (const auto& entry : fixture.at("layer_groups").items()) {
+    const json& group = entry.value();
+    for (const auto& index : group.at("indices")) {
+      for (const auto& suffix : group.at("suffixes")) {
+        const std::string s = suffix.get<std::string>();
+        if (s.rfind("experts.", 0) == 0) continue;  // expanded below
+        names.push_back("layers." + std::to_string(index.get<int64_t>()) + "." + s);
+      }
+    }
+  }
+  std::set<int64_t> moe_layers;
+  for (const char* group : {"gdp_moe", "dsa_moe"}) {
+    for (const auto& index : fixture.at("layer_groups").at(group).at("indices")) {
+      moe_layers.insert(index.get<int64_t>());
+    }
+  }
+  const int64_t experts = fixture.at("mtp").at("num_experts").get<int64_t>();
+  const std::vector<std::string> expert_suffixes = {
+      "w1.weight", "w1.weight_scale", "w2.weight", "w2.weight_scale"};
+  for (const int64_t layer : moe_layers) {
+    for (int64_t e = 0; e < experts; ++e) {
+      for (const std::string& suffix : expert_suffixes) {
+        names.push_back("layers." + std::to_string(layer) + ".experts." +
+                        std::to_string(e) + "." + suffix);
+      }
+    }
+  }
+  const json& mtp = fixture.at("mtp");
+  const std::string mtp_prefix = mtp.at("prefix").get<std::string>();
+  for (const auto& suffix : mtp.at("non_expert_suffixes")) {
+    names.push_back(mtp_prefix + "." + suffix.get<std::string>());
+  }
+  for (int64_t e = 0; e < experts; ++e) {
+    for (const auto& suffix : mtp.at("expert_suffixes")) {
+      names.push_back(mtp_prefix + ".experts." + std::to_string(e) + "." +
+                      suffix.get<std::string>());
+    }
+  }
+  const json& vision = fixture.at("vision_encoder");
+  for (const auto& suffix : vision.at("top_level")) {
+    names.push_back("vision_encoder." + suffix.get<std::string>());
+  }
+  for (int64_t layer = 0; layer < vision.at("layers").get<int64_t>(); ++layer) {
+    for (const auto& suffix : vision.at("layer_suffixes")) {
+      names.push_back("vision_encoder.transformer.layers." +
+                      std::to_string(layer) + "." + suffix.get<std::string>());
+    }
+  }
+  for (const auto& entry : fixture.at("singleton_prefixes").items()) {
+    for (const auto& suffix : entry.value()) {
+      names.push_back(entry.key() + "." + suffix.get<std::string>());
+    }
+  }
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
+}  // namespace
+
+TEST_CASE("NemoChonk params.json parses the pinned released values") {
+  const NemoChonkConfig config = PinnedConfig();
+  CHECK(config.dim == 3072);
+  CHECK(config.n_layers == 72);
+  CHECK(config.head_dim == 256);
+  CHECK(config.hidden_dim == 12288);
+  CHECK(config.n_heads == 16);
+  CHECK(config.n_kv_heads == 1);
+  CHECK(config.vocab_size == 262144);
+  CHECK(config.max_position_embeddings == 1048576);
+  CHECK(config.rope_theta == doctest::Approx(10000.0));
+  CHECK(config.norm_eps == doctest::Approx(1e-5));
+  CHECK_FALSE(config.tied_embeddings);
+  CHECK(config.nope == "nope");
+  CHECK(config.ffn_type == "squared_relu");
+  CHECK(config.squared_relu_tanh_clamp_scale == doctest::Approx(16.0));
+  CHECK(config.layer_naming_convention == "megatron");
+
+  CHECK(config.dsa.topk == 2048);
+  CHECK(config.dsa.n_heads == 4);
+  CHECK(config.dsa.head_dim == 128);
+  CHECK(config.dsa.rope_head_dim == 0);
+  CHECK(config.dsa.match_nope);
+  CHECK(config.dsa.fp8_indexer);
+  CHECK(config.dsa.fp8_kv_cache);
+
+  CHECK(config.moe.num_experts == 512);
+  CHECK(config.moe.num_experts_per_tok == 10);
+  CHECK(config.moe.expert_hidden_dim == 4096);
+  CHECK(config.moe.expert_latent_dim == 768);
+  CHECK(config.moe.num_shared_experts == 1);
+  CHECK(config.moe.routed_scale == doctest::Approx(3.16));
+  CHECK(config.moe.renorm_strategy == "NORMALIZED_SIGMOID");
+  CHECK(config.moe.experts_fake_quant == "mxfp4");
+
+  CHECK(config.gdp.n_qk_heads == 24);
+  CHECK(config.gdp.n_v_heads == 24);
+  CHECK(config.gdp.qk_head_dim == 128);
+  CHECK(config.gdp.v_head_dim == 64);
+  CHECK(config.gdp.conv_kernel_size == 4);
+  CHECK(config.gdp.num_householder == 3);
+  CHECK(config.gdp.output_gate == "mamba2");
+  CHECK(config.gdp.decay_activation == "softplus");
+
+  CHECK(config.residual.num_residuals == 3);
+  CHECK(config.residual.retention_init == doctest::Approx(0.999));
+
+  CHECK(config.mtp.n_layers == 1);
+  CHECK(config.mtp.depth == 3);
+  CHECK(config.mtp.is_moe);
+  CHECK(config.mtp.dsa.topk == 2048);
+
+  CHECK(config.vision_encoder.num_hidden_layers == 30);
+  CHECK(config.vision_encoder.hidden_size == 2048);
+
+  CHECK(config.quantization.block_size_in == 32);
+  CHECK(config.quantization.block_size_out == 1);
+  CHECK(config.quantization.qformat_weight == "fp8_e4m3");
+  CHECK(config.quantization.use_ue8m0_for_qscales);
+}
+
+TEST_CASE("NemoChonk hybrid schedule mirrors parse_hybrid_layer_pattern") {
+  const vllm::NemoChonkSchedule& schedule = PinnedConfig().schedule;
+  CHECK(schedule.pattern.size() == 72);
+  CHECK(schedule.num_blocks == 40);
+  CHECK(schedule.gdp_sublayers == 32);
+  CHECK(schedule.dsa_sublayers == 8);
+  CHECK(schedule.moe_sublayers == 28);
+  CHECK(schedule.dense_ffn_sublayers == 4);
+  CHECK(schedule.mixer_types.size() == 40);
+  CHECK(schedule.ffn_types.size() == 40);
+  CHECK(schedule.block_of_sublayer.size() == 72);
+  // Sublayer 0 is the first mixer; sublayer 1 is the dense FFN of block 0.
+  CHECK(schedule.mixer_types[0] == "linear_attention");
+  CHECK(schedule.ffn_types[0] == "dense");
+  CHECK(schedule.block_of_sublayer[0] == 0);
+  CHECK(schedule.block_of_sublayer[1] == 0);
+  // Sublayer 5 is the first DSA mixer (block 3: mixers at 0, 2, 4 precede it),
+  // with the MoE at sublayer 6 attached to the same block.
+  CHECK(schedule.mixer_types[3] == "full_attention");
+  CHECK(schedule.ffn_types[3] == "moe");
+  CHECK(schedule.block_of_sublayer[5] == 3);
+  CHECK(schedule.block_of_sublayer[6] == 3);
+}
+
+TEST_CASE("NemoChonk dsa.sharing is the indexer plan") {
+  const NemoChonkConfig config = PinnedConfig();
+  REQUIRE(config.dsa.sharing.size() == 72);
+  std::vector<int64_t> full;
+  for (size_t i = 0; i < config.dsa.sharing.size(); ++i) {
+    if (config.dsa.sharing[i] == "full") full.push_back(static_cast<int64_t>(i));
+  }
+  CHECK(full == std::vector<int64_t>{5, 12, 21, 30, 39, 48, 57, 64});
+}
+
+TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
+  const json pinned = LoadJson(FixturePath("params.json"));
+
+  SUBCASE("an unknown top-level key is refused BY NAME") {
+    json mutated = pinned;
+    mutated["surprise_field"] = 1;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                        doctest::Contains("surprise_field"),
+                        std::runtime_error);
+  }
+  SUBCASE("a non-NoPE attention mode is refused") {
+    json mutated = pinned;
+    mutated["nope"] = "rope";
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("an index top-k above the DSA bound is refused") {
+    json mutated = pinned;
+    mutated["dsa"]["topk"] = 4096;
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("a sharing plan that disagrees with the layer count is refused") {
+    json mutated = pinned;
+    mutated["dsa"]["sharing"] = "off,off";
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("a sharing entry on a non-DSA sublayer is refused") {
+    json mutated = pinned;
+    std::string sharing = mutated["dsa"]["sharing"].get<std::string>();
+    sharing.replace(0, 3, "full");  // sublayer 0 is an M (GDP) mixer
+    mutated["dsa"]["sharing"] = sharing;
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("GDP with unequal qk/v heads is refused") {
+    json mutated = pinned;
+    mutated["gdp"]["n_v_heads"] = 8;
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("an FFN symbol with no preceding mixer is refused") {
+    json mutated = pinned;
+    mutated["hybrid_layer_pattern"] = "E" + std::string(71, 'M');
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("two FFN symbols after one mixer are refused") {
+    json mutated = pinned;
+    mutated["hybrid_layer_pattern"] = "M--";
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("an unexpected pattern symbol is refused") {
+    json mutated = pinned;
+    mutated["hybrid_layer_pattern"] = "M?M";
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("a pattern whose length disagrees with n_layers is refused") {
+    json mutated = pinned;
+    mutated["hybrid_layer_pattern"] =
+        mutated["hybrid_layer_pattern"].get<std::string>().substr(0, 71);
+    CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+}
+
+TEST_CASE("NemoChonk HfConfig mapping and registration") {
+  const vllm::HfConfig hf = vllm::NemoChonkHfConfig(PinnedConfig());
+  CHECK(hf.model_type == "nemochonk");
+  REQUIRE(hf.architectures.size() == 1);
+  CHECK(hf.architectures[0] == "NemoChonkForCausalLM");
+  CHECK(hf.hidden_size == 3072);
+  // The BLOCK count, not the 72-sublayer count (upstream sets
+  // num_hidden_layers = len(layer_types)).
+  CHECK(hf.num_hidden_layers == 40);
+  CHECK(hf.vocab_size == 262144);
+  CHECK(hf.num_attention_heads == 16);
+  CHECK(hf.num_key_value_heads == 1);
+  CHECK(hf.head_dim == 256);
+  CHECK(hf.num_experts == 512);
+  CHECK(hf.num_experts_per_tok == 10);
+  CHECK(hf.moe_intermediate_size == 4096);
+  CHECK(hf.linear_num_key_heads == 24);
+  CHECK(hf.linear_value_head_dim == 64);
+  CHECK(hf.layer_types.size() == 40);
+  CHECK(vllm::IsNemoChonkConfig(hf));
+  // The registration is reached by the same resolver the loader calls.
+  CHECK(std::string(vllm::ModelRegistry::Resolve(hf).architecture) ==
+        "NemoChonkForCausalLM");
+}
+
+TEST_CASE("NemoChonk FromModelDir reaches the parser and refuses") {
+  // The production entry point: a directory carrying only params.json must
+  // parse through the NemoChonk arm and refuse at the forward boundary with
+  // the exact message, before any shard is opened.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "nemochonk-w0-reach";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  std::filesystem::copy_file(FixturePath("params.json"), dir / "params.json");
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == vllm::NemoChonkForwardRefusal());
+}
+
+TEST_CASE("NemoChonk refusals name the model and the row") {
+  CHECK(vllm::NemoChonkForwardRefusal().find("NemoChonk") != std::string::npos);
+  CHECK(vllm::NemoChonkForwardRefusal().find("NEW-CANDIDATE-PORTS") !=
+        std::string::npos);
+  CHECK(vllm::NemoChonkForwardRefusal().find(
+            "ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN") != std::string::npos);
+  CHECK(vllm::NemoChonkWeightsRefusal().find("consolidated") != std::string::npos);
+}
+
+TEST_CASE("NemoChonk published-index census matches the parsed config") {
+  const json fixture = LoadJson(FixturePath("nemochonk-index-census.json"));
+  const std::vector<std::string> names = ExpandIndex(fixture);
+  CHECK(static_cast<int64_t>(names.size()) ==
+        fixture.at("tensor_count").get<int64_t>());
+
+  const NemoChonkCensus census = vllm::CensusNemoChonk(names);
+  CHECK(static_cast<int64_t>(names.size()) == 60861);
+  CHECK(census.Total() == 60861);
+  CHECK(census.unknown.empty());
+  for (const auto& entry : fixture.at("class_counts").items()) {
+    const NemoChonkTensorClass tensor_class = ClassNamed(entry.key());
+    INFO("class ", entry.key());
+    CHECK(census.Count(tensor_class) == entry.value().get<int64_t>());
+  }
+  CHECK(static_cast<int64_t>(census.populated_layer_indices.size()) == 44);
+  CHECK(static_cast<int64_t>(census.gdp_layers.size()) == 32);
+  CHECK(static_cast<int64_t>(census.dsa_indexer_layers.size()) == 8);
+  CHECK(static_cast<int64_t>(census.moe_layers.size()) == 28);
+  CHECK(static_cast<int64_t>(census.dense_ffn_layers.size()) == 4);
+  CHECK(census.Count(NemoChonkTensorClass::kMoeExperts) == 28 * 512 * 4);
+  CHECK(census.Count(NemoChonkTensorClass::kMtpExpert) == 512 * 4);
+
+  const NemoChonkConfig config = PinnedConfig();
+  CHECK_NOTHROW(vllm::ValidateNemoChonkCensus(config, census));
+}
+
+TEST_CASE("NemoChonk census validation fails when a count class is wrong") {
+  const NemoChonkConfig config = PinnedConfig();
+  // One layer's expert tensors are dropped: the MoE layer set shrinks and the
+  // expert total no longer equals moe_layers * num_experts * 4.
+  std::vector<std::string> names;
+  for (int64_t layer = 0; layer < 28; ++layer) {
+    for (int64_t e = 0; e < 512; ++e) {
+      for (const char* suffix : {"w1.weight", "w1.weight_scale", "w2.weight",
+                                 "w2.weight_scale"}) {
+        if (layer == 0) continue;
+        names.push_back("layers." + std::to_string(layer) +
+                        ".experts." + std::to_string(e) + "." + suffix);
+      }
+    }
+  }
+  const NemoChonkCensus mutated = vllm::CensusNemoChonk(names);
+  CHECK_THROWS_AS(vllm::ValidateNemoChonkCensus(config, mutated),
+                  std::runtime_error);
+}
