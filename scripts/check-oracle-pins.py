@@ -169,7 +169,13 @@ PARITY_FIELDS = (
 )
 FIELD = re.compile(r"^([a-z_]+)\s*=\s*(.*)$")
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-ISSUE_REF = re.compile(r"^#\d+$")
+# An owing issue, in any of the repository's canonical spellings: the GitHub
+# shorthand, the GitHub-mirrored id, or the tracked local id AGENTS.md makes
+# the authority (GitHub is an optional mirror). The ULID alphabet is
+# Crockford base32 and its first character is 0-7.
+ISSUE_REF = re.compile(
+    r"^(?:#\d+|ISSUE-GH-\d+|ISSUE-LOCAL-[0-7][0-9A-HJKMNP-TV-Z]{25})$"
+)
 # The AGENTS.md table between the registry markers; the `id` column is fenced.
 REGISTRY_REGION = re.compile(
     r"<!--\s*oracle-registry:begin\s*-->(.*?)<!--\s*oracle-registry:end\s*-->", re.S
@@ -324,7 +330,8 @@ def check_record(record: Record, errors: list[str]) -> None:
             errors.append(f"{name}: evidence path {evidence!r} does not exist in this tree")
     elif gateable == "no" and evidence and not ISSUE_REF.match(evidence):
         errors.append(
-            f"{name}: gateable = no must name the owing issue as `#N`, got {evidence!r}"
+            f"{name}: gateable = no must name the owing issue as `#N`, "
+            f"`ISSUE-GH-<n>` or `ISSUE-LOCAL-<ULID>`, got {evidence!r}"
         )
 
 
