@@ -128,7 +128,12 @@ void StageDump(const char* tag, int64_t layer, DBuf& buf, Dev d) {
       sum += v;
       sq += static_cast<double>(v) * v;
       if (std::fabs(v) > mx) mx = std::fabs(v);
-      hash = (hash ^ i) * 16777619u;  // position-hash: F32 has no 16-bit tail
+      // Narrowed in the uint32_t domain: the assigned hash depends only on
+      // the low 32 bits of the mix (XOR is bitwise; the low 32 bits of the
+      // FNV product depend only on the low 32 bits of the operands), so
+      // hashing uint32_t(i) yields exactly the value the widening mix
+      // truncated, with no int64_t operand left for MSVC's C4244.
+      hash = (hash ^ static_cast<uint32_t>(i)) * 16777619u;  // position-hash: F32 has no 16-bit tail
     }
     std::fprintf(stderr, "[STAGE][TT] L%lld %s sum=%.6f sq=%.6e hash=%08x max=%.6f first=[%.6f %.6f %.6f %.6f]\n",
                  static_cast<long long>(layer), tag, sum, sq, hash, mx, fp[0],
