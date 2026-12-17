@@ -217,6 +217,9 @@ TEST_CASE("NemoChonk dsa.sharing is the indexer plan") {
 
 TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
   const json pinned = LoadJson(FixturePath("params.json"));
+  // The unmutated fixture is the control: every refusal below is caused by the
+  // one field the subcase changes.
+  CHECK_NOTHROW(PinnedConfig());
 
   SUBCASE("an unknown top-level key is refused BY NAME") {
     json mutated = pinned;
@@ -234,6 +237,67 @@ TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
     json mutated = pinned;
     mutated["dsa"]["topk"] = 4096;
     CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
+  }
+  SUBCASE("dsa.match_nope false is refused") {
+    json mutated = pinned;
+    mutated["dsa"]["match_nope"] = false;
+    CHECK_THROWS_WITH_AS(
+        vllm::ParseNemoChonkParamsJson(mutated),
+        "NemoChonk params.json: dsa.match_nope must be true for NemoChonk: its "
+        "DSA indexer runs NoPE",
+        std::runtime_error);
+  }
+  SUBCASE("dsa.n_heads zero is refused") {
+    json mutated = pinned;
+    mutated["dsa"]["n_heads"] = 0;
+    CHECK_THROWS_WITH_AS(
+        vllm::ParseNemoChonkParamsJson(mutated),
+        "NemoChonk params.json: dsa.n_heads must be positive for NemoChonk, "
+        "got 0",
+        std::runtime_error);
+  }
+  SUBCASE("dsa.head_dim zero is refused") {
+    json mutated = pinned;
+    mutated["dsa"]["head_dim"] = 0;
+    CHECK_THROWS_WITH_AS(
+        vllm::ParseNemoChonkParamsJson(mutated),
+        "NemoChonk params.json: dsa.head_dim must be positive for NemoChonk, "
+        "got 0",
+        std::runtime_error);
+  }
+  SUBCASE("dsa.rope_head_dim is required") {
+    json mutated = pinned;
+    mutated["dsa"].erase("rope_head_dim");
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                        "NemoChonk params.json: dsa carries no field "
+                        "'rope_head_dim'",
+                        std::runtime_error);
+  }
+  SUBCASE("dsa.norm_eps is required") {
+    json mutated = pinned;
+    mutated["dsa"].erase("norm_eps");
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                        "NemoChonk params.json: dsa carries no field "
+                        "'norm_eps'",
+                        std::runtime_error);
+  }
+  SUBCASE("an empty moe.renorm_strategy is refused") {
+    json mutated = pinned;
+    mutated["moe"]["renorm_strategy"] = "";
+    CHECK_THROWS_WITH_AS(
+        vllm::ParseNemoChonkParamsJson(mutated),
+        "NemoChonk params.json: moe.renorm_strategy must not be empty for "
+        "NemoChonk: the router needs a renorm strategy",
+        std::runtime_error);
+  }
+  SUBCASE("a negative moe.num_shared_experts is refused") {
+    json mutated = pinned;
+    mutated["moe"]["num_shared_experts"] = -1;
+    CHECK_THROWS_WITH_AS(
+        vllm::ParseNemoChonkParamsJson(mutated),
+        "NemoChonk params.json: moe.num_shared_experts must be >= 0 for "
+        "NemoChonk, got -1",
+        std::runtime_error);
   }
   SUBCASE("a sharing plan that disagrees with the layer count is refused") {
     json mutated = pinned;

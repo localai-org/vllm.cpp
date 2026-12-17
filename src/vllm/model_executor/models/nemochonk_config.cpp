@@ -36,30 +36,12 @@ int64_t ReqInt(const json& object, const char* key, const char* where) {
   return value.get<int64_t>();
 }
 
-int64_t OptInt(const json& object, const char* key, int64_t fallback) {
-  const auto it = object.find(key);
-  if (it == object.end() || it->is_null()) return fallback;
-  if (!it->is_number_integer()) {
-    Bad(std::string("optional field '") + key + "' is not an integer");
-  }
-  return it->get<int64_t>();
-}
-
 double ReqDouble(const json& object, const char* key, const char* where) {
   const json& value = Req(object, key, where);
   if (!value.is_number()) {
     Bad(std::string(where) + "." + key + " is not a number");
   }
   return value.get<double>();
-}
-
-double OptDouble(const json& object, const char* key, double fallback) {
-  const auto it = object.find(key);
-  if (it == object.end() || it->is_null()) return fallback;
-  if (!it->is_number()) {
-    Bad(std::string("optional field '") + key + "' is not a number");
-  }
-  return it->get<double>();
 }
 
 bool ReqBool(const json& object, const char* key, const char* where) {
@@ -138,8 +120,11 @@ NemoChonkDsaConfig ParseDsa(const json& object, const char* where) {
   c.topk = ReqInt(dsa, "topk", "dsa");
   c.n_heads = ReqInt(dsa, "n_heads", "dsa");
   c.head_dim = ReqInt(dsa, "head_dim", "dsa");
-  c.rope_head_dim = OptInt(dsa, "rope_head_dim", 0);
-  c.norm_eps = OptDouble(dsa, "norm_eps", 0.0);
+  // Both are REQUIRED: the pinned params.json carries them in the trunk and the
+  // MTP group, and the spec declares no optional default for them. A missing
+  // field is refused by name rather than silently defaulted to 0.
+  c.rope_head_dim = ReqInt(dsa, "rope_head_dim", "dsa");
+  c.norm_eps = ReqDouble(dsa, "norm_eps", "dsa");
   c.match_nope = ReqBool(dsa, "match_nope", "dsa");
   c.fp8_indexer = ReqBool(dsa, "fp8_indexer", "dsa");
   c.fp8_kv_cache = ReqBool(dsa, "fp8_kv_cache", "dsa");
@@ -321,6 +306,17 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
   if (c.dsa.topk <= 0 || c.dsa.topk > 2048) {
     Bad("dsa.topk must be in (0, 2048], got " + std::to_string(c.dsa.topk));
   }
+  if (!c.dsa.match_nope) {
+    Bad("dsa.match_nope must be true for NemoChonk: its DSA indexer runs NoPE");
+  }
+  if (c.dsa.n_heads <= 0) {
+    Bad("dsa.n_heads must be positive for NemoChonk, got " +
+        std::to_string(c.dsa.n_heads));
+  }
+  if (c.dsa.head_dim <= 0) {
+    Bad("dsa.head_dim must be positive for NemoChonk, got " +
+        std::to_string(c.dsa.head_dim));
+  }
   if (c.mtp.dsa.topk <= 0 || c.mtp.dsa.topk > 2048) {
     Bad("mtp.dsa.topk must be in (0, 2048], got " + std::to_string(c.mtp.dsa.topk));
   }
@@ -369,6 +365,14 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
   }
   if (c.moe.expert_hidden_dim <= 0 || c.moe.expert_latent_dim <= 0) {
     Bad("moe.expert_hidden_dim / expert_latent_dim must be positive");
+  }
+  if (c.moe.renorm_strategy.empty()) {
+    Bad("moe.renorm_strategy must not be empty for NemoChonk: the router needs "
+        "a renorm strategy");
+  }
+  if (c.moe.num_shared_experts < 0) {
+    Bad("moe.num_shared_experts must be >= 0 for NemoChonk, got " +
+        std::to_string(c.moe.num_shared_experts));
   }
   if (c.quantization.block_size_in != 32 ||
       c.quantization.block_size_out != 1) {
