@@ -266,7 +266,13 @@ size; that is reclaimable and does not need to be budgeted, but it does make
 decide whether a model fits. `VT_VULKAN_ALLOC_STATS=1` prints the running device
 total and the `/proc` context if you need to see where it goes.
 A Tenstorrent build (`-DVLLM_CPP_TENSTORRENT=ON`) needs TT-Metalium and TT-NN
-on `CMAKE_PREFIX_PATH`. Blackhole currently runs OPT-125m through the shared
+on `CMAKE_PREFIX_PATH`. The tree targets the pinned tt-metal revision
+`9cca6a3e893` (2026-12-18), built at source head `6d4d8323dc` with three local
+portability commits on top (SFPI 8.6.0, tt-umd `f2b56bc7469a`). The reference
+install for the 2026-12-18 gate is `/tmp/ttmetal-freshen-20261218/install`, with
+runtime root `/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`; point
+`CMAKE_PREFIX_PATH` at its `lib64/cmake` and `share/cmake` directories. See
+[BUILD](BUILD.md#tenstorrent-build-blackhole). Blackhole currently runs OPT-125m through the shared
 engine and has the Qwen3-0.6B correctness gate wired with device-specific
 goldens. The full Qwen3 16x16 gate remains pending because paged attention is
 still host-bound. This is an active correctness backend, not a performance
