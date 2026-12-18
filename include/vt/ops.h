@@ -935,6 +935,11 @@ enum class OpId : uint8_t {
   kScaledRmsNorm,
   kSandwichRmsNorm,
   kCompiledGeluErfMul,
+  // Clamped squared-ReLU: out = relu(clamp * tanh(x / clamp))^2, NemoChonk's
+  // `squared_relu_tanh_clamp_scale` FFN activation (the clamp is a config
+  // scalar, so kMoeRelu2's two-operand signature cannot carry it). Appended
+  // before kCount so no existing op's id shifts.
+  kClampSquareRelu,
   kCount
 };
 
@@ -2461,6 +2466,10 @@ using MarlinDenseGemmFn =
 using MoeSiluMulFn = void (*)(Queue&, Tensor&, const Tensor&, const Tensor&);
 // kMoeRelu2: out[i] = relu(x[i])^2 — the NON-GATED MoE activation (one input).
 using MoeRelu2Fn = void (*)(Queue&, Tensor&, const Tensor&);
+// kClampSquareRelu: out[i] = relu(clamp * tanh(x[i] / clamp))^2. The clamp is
+// the model config's `squared_relu_tanh_clamp_scale`; it must be finite and
+// positive. One input plus the scalar, because kMoeRelu2 cannot carry it.
+using ClampSquareReluFn = void (*)(Queue&, Tensor&, const Tensor&, float);
 // --- Qwen3.6 elementwise "glue" ops (M0.9 forward). These replace host-side
 // loops so the decode step can run entirely on-device (CUDA-graph capture).
 // All math in f32; dims are inferred from the tensor shapes (no args structs).
@@ -3599,6 +3608,11 @@ void MoeSiluMul(Queue& q, Tensor& out, const Tensor& gate, const Tensor& up);
 // store — so a bf16 input with an f32 output keeps the FULL f32 square. x f32
 // or bf16, out f32/bf16. CPU + CUDA.
 void MoeRelu2(Queue& q, Tensor& out, const Tensor& x);
+
+// out = relu(clamp * tanh(x / clamp))^2, elementwise. `clamp` is a positive
+// finite scalar (NemoChonk's `squared_relu_tanh_clamp_scale`). x f32 or bf16,
+// out f32/bf16.
+void ClampSquareRelu(Queue& q, Tensor& out, const Tensor& x, float clamp);
 
 // out[T,H] = x[T,H] / sqrt(mean(x^2) + eps) * w  (or *(1+w) when gemma);
 // out f32 or bf16 (computed in f32, rounded on store).

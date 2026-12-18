@@ -1155,6 +1155,21 @@ void MoeRelu2(Queue& q, Tensor& out, const Tensor& x) {
   reinterpret_cast<MoeRelu2Fn>(GetOp(OpId::kMoeRelu2, q.device.type))(q, out, x);
 }
 
+void ClampSquareRelu(Queue& q, Tensor& out, const Tensor& x, float clamp) {
+  VT_CHECK(std::isfinite(clamp) && clamp > 0.0f,
+           "clamp_square_relu: clamp must be finite and positive");
+  VT_CHECK(x.Numel() == out.Numel(),
+           "clamp_square_relu: out/x must have the same element count");
+  VT_CHECK(IsFloat(x.dtype) && IsOutFloat(out.dtype),
+           "clamp_square_relu: float x, f32/bf16 out");
+  VT_CHECK(out.IsContiguous() && x.IsContiguous(),
+           "clamp_square_relu: contiguous tensors required");
+  VT_CHECK(out.device == q.device && x.device == q.device,
+           "clamp_square_relu: device mismatch (out/x/queue)");
+  reinterpret_cast<ClampSquareReluFn>(GetOp(OpId::kClampSquareRelu, q.device.type))(
+      q, out, x, clamp);
+}
+
 void RmsNorm(Queue& q, Tensor& out, const Tensor& x, const Tensor& weight,
              const RmsNormArgs& args, Tensor* residual) {
   VT_CHECK(x.rank == 2 && out.rank == 2 && weight.rank == 1, "rmsnorm: x/out rank-2, w rank-1");
