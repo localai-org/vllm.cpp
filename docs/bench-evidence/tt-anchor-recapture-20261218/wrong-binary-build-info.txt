@@ -1,0 +1,23 @@
+# The binary that rejected the 27B artifact on 2026-12-18 was not b10451
+
+## build-info of the local tree the reader was built against
+  version: 0.1.0-dev (build 7050, commit 215dac57c)
+  built with GNU 16.2.1 for Linux aarch64
+  (repair/oracle/src carries no .git; 215dac57c is the parent vllm.cpp checkout's commit.)
+
+## runtime library actually resolved with the ambient environment
+  $ echo $LD_LIBRARY_PATH
+  /home/lu_zero/.local/lib:/home/lu_zero/.local/lib64:/home/lu_zero/.local/lib:/home/lu_zero/.local/lib64:
+  $ ldd repair/oracle/llamacpp_oracle | grep libllama
+  	libllama.so.0 => /home/lu_zero/.local/lib64/libllama.so.0 (0x0000fffc8bf00000)
+  $ ls /home/lu_zero/.local/lib64/libllama.so.0*
+  /home/lu_zero/.local/lib64/libllama.so.0
+  /home/lu_zero/.local/lib64/libllama.so.0.0.8138
+  /home/lu_zero/.local/lib64/libllama.so.0.0.8541
+  /home/lu_zero/.local/lib64/libllama.so.0.0.8967
+  /home/lu_zero/.local/lib64/libllama.so.0.0.8980
+
+## behavior: ambient library vs the local 7050 build
+  ambient:        n_layer = 65, load fails: missing tensor 'blk.64.ssm_conv1d.weight'
+  local 7050:     n_layer = 64, n_layer_all = 65, llama_model_load_from_file succeeds
+  (the local 7050 build is not b10451 either; its build number is 7050.)

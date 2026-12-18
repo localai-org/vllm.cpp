@@ -1,0 +1,18 @@
+# b10451 oracle validation, 2026-12-18, host thalia (aarch64)
+# Artifact: /mnt/models/unsloth-qwen3.8-27B-gguf/Qwen3.8-27B-Q4_K_M.gguf
+#   sha256 7e78da5d7e3ae28d178121f58646953305f3e5bd3cb46f4a75584e8b6c6fe169 (matches tests/parity and .agents/oracles evidence)
+# Source: llama.cpp commit 10bf611e533d81f739128304991c5e133c6aebd8 (tag b10451), extracted with
+#   git archive 10bf611e | tar -x  from a local object store that contains the commit;
+#   the commit hash is the identity, and the object is the one .agents/oracles/llama-cpp.md's
+#   gateability evidence names. CPU-only, GGML_NATIVE=ON, BUILD_SHARED_LIBS=ON, tools off.
+# Build: cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_BLAS=OFF
+#   -DGGML_NATIVE=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF
+#   -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_BUILD_TOOLS=OFF; cmake --build -j24 --target llama ggml ggml-base
+# Run (the recorded command, reader scripts/llamacpp/llamacpp_oracle.cpp):
+#   LD_LIBRARY_PATH=/tmp/b10451-build/bin ./llamacpp_oracle <gguf> golden 16 16 32
+#   (LD_LIBRARY_PATH is required: the ambient /home/lu_zero/.local/lib64 shadows libllama.so.0)
+# Result: model loads, n_layer = 64, n_layer_all = 65 (nextn_predict_layers=1 read from the GGUF),
+#   all 16 prompts decoded greedily and teacher-forced, ORACLE_RC=0. Full log: b10451-load-run.log
+# Gap: pinned script scripts/qwen3-neartie-gap-llamacpp-oracle.py over b10451 logit dumps
+#   reproduced the committed TT-capture gap array at all 256 cells (max 62 mnats).
+#   See b10451-neartie-script.log; the reader's own gap array equals it too.
