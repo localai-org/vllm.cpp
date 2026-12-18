@@ -126,7 +126,7 @@ void DropKeepQuantShadowsInRange(const void* host, size_t bytes) {
   if (tt_capture_active()) return;
   // Same drain DropWeightViewShadowsInRange performs for a pool re-hand: no
   // queued op may still read a tensor this call is about to destroy.
-  SharedMeshDevice().mesh_command_queue().finish();
+  SharedMeshDevice().mesh_command_queue(uint8_t{0}).finish();
   std::lock_guard<std::mutex> g(KeepQuantWordMutex());
   for (const void* k : dead) {
     KeepQuantWordShadows().erase(k);
@@ -392,13 +392,13 @@ ttnn::Tensor EnsureKeepQuantWords(const Tensor& packed, DType enc, int64_t rows,
 void TTReclaimPlanes(MeshDevice& device,
                      std::initializer_list<ttnn::Tensor*> planes) {
   if (tt_capture_active()) return;
-  device.mesh_command_queue().finish();
+  device.mesh_command_queue(uint8_t{0}).finish();
   for (ttnn::Tensor* plane : planes)
     ttnn::deallocate(*plane, /*force=*/true);
 }
 void TTReclaimPlanes(MeshDevice& device, std::vector<ttnn::Tensor>& planes) {
   if (tt_capture_active()) return;
-  device.mesh_command_queue().finish();
+  device.mesh_command_queue(uint8_t{0}).finish();
   for (ttnn::Tensor& plane : planes)
     ttnn::deallocate(plane, /*force=*/true);
 }
@@ -3014,9 +3014,9 @@ std::optional<ttnn::Tensor> DecodeKeepQuantWordsFusedQK(
   // The eager drain (the int8dot dispatch's ordering contract); skipped
   // under capture — finish() records a mesh event ttnn forbids mid-capture.
   if (!tt_capture_active()) {
-    device.mesh_command_queue().finish();
+    device.mesh_command_queue(uint8_t{0}).finish();
   }
-  tt::tt_metal::distributed::EnqueueMeshWorkload(device.mesh_command_queue(),
+  tt::tt_metal::distributed::EnqueueMeshWorkload(device.mesh_command_queue(uint8_t{0}),
                                                  workload_it->second.workload,
                                                  /*blocking=*/false);
   return dev_out;
@@ -3439,9 +3439,9 @@ void MatmulBTQuantInt8DotKernel(Queue& q, Tensor& out, const Tensor& a,
   // mid-capture; the recorded ops carry the ordering (capture/replay tests
   // and the vehicle's token-exact gates hold without it).
   if (!tt_capture_active()) {
-    device.mesh_command_queue().finish();
+    device.mesh_command_queue(uint8_t{0}).finish();
   }
-  tt::tt_metal::distributed::EnqueueMeshWorkload(device.mesh_command_queue(),
+  tt::tt_metal::distributed::EnqueueMeshWorkload(device.mesh_command_queue(uint8_t{0}),
                                                  workload_it->second.workload,
                                                  /*blocking=*/false);
 
