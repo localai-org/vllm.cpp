@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MA5EDXS3XTJSF9K47CCGW3DM
 Title: main build-test-cpu red: the second stale supported-arch consumer in test_model_loader_gguf
 Row: NEW-CANDIDATE-PORTS
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-18
 Updated: 2026-12-18
-Closed: -
+Closed: 2026-12-18
 
 ## Problem
 
@@ -16,4 +16,4 @@ tests/vllm/test_model_loader_gguf.cpp:282 pins the full sorted supported-archite
 
 ## Resolution
 
--
+2026-12-18: fixed in this branch. Inserted 'NemoChonkForCausalLM' at its sorted position in the dict_keys pin at tests/vllm/test_model_loader_gguf.cpp:293 (the assertion stays exact and full). Tree-wide sweep: the only other full/partial arch-list pins are in tests/vllm/models/test_model_registry.cpp, already reconciled at f97a68b5 (#3639: kSortedArchs, kExampleConfigArchitectures and the dict_keys text, count 63); every other SupportedArchs() consumer is a membership check that tolerates additions. GREEN after (thalia aarch64, taskset -c 32-127): test_model_loader_gguf 16 cases / 71 assertions, test_model_registry 24 cases / 1299 assertions (1 skipped), test_nemochonk 9 cases / 178 assertions, all 0 failed.
