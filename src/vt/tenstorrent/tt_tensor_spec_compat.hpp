@@ -1,4 +1,4 @@
-// Compat shim for the tt-metal pin forward (tt-metal origin/main 2500c1d8f63 + SFPI 7.89.0).
+// Compat shim for the tt-metal pin forward (tt-metal 9cca6a3e893, built at source head 6d4d8323dc + SFPI 8.6.0).
 //
 // The updated tt-metal stack moved the tensor spec headers under the
 // `experimental` include subtree:
