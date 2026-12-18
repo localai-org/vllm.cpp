@@ -18,7 +18,8 @@ baseline.
 |---|---|
 | Old pin | `bfd2468bf19a0f0c712847c9bbd62c77089e5087` (`vllm-cpp-pin/20261207`) |
 | New pin | `9cca6a3e893c625085ba2b51efc9691eda72841e` (`origin/main`, 2026-12-18 01:00 UTC, `v0.85.0-dev20261207-739-g9cca6a3e893`) |
-| New branch | `vllm-cpp-pin/20261218` (head `88225937679`, 4 commits on the target) |
+| Pin branch | `vllm-cpp-pin/20261218` (head `88225937679`, 4 commits on the target) |
+| Built revision | `6d4d8323dc` (3 commits on the target): the HEAD the install was built at; the 4th commit is packaging-only and postdates it (see below) |
 | Drift | **731 commits** (`bfd2468bf19..9cca6a3e893`); 0 in the other direction, so the target is a descendant of the old pin |
 | SFPI | **8.6.0** (the tree pins 8.6.0; `tenstorrent/sfpi-DIY:8.6.0` version string), built locally from the `sfpi` 8.6.0 tag with host GCC 16.2.1 |
 | tt-umd submodule | `f2b56bc7469a8224866addcdefaf8df66b668c27` (`v0.9.19-6-gf2b56bc74`), was `b25589df1d2529eb63dc0153237da6fa8635153` (`v0.9.17-129-gb25589df`) |
@@ -39,10 +40,29 @@ the previous advance were cherry-picked onto it:
 | `650e9833483` build: select the aarch64 toolchain from the host arch | `ea1acb41c89` | **Partly dropped.** The `build_metal.sh` hunk no longer applies: upstream now selects the toolchain from `$ARCH` itself, with a `case` that also covers `riscv64`, so our selection is superseded. The `tt_metal/hw/CMakeLists.txt` hunk (drop the hardcoded `-Werror` so `CMAKE_COMPILE_WARNING_AS_ERROR` owns the policy) is **kept**. |
 | `36a94f2f4eb` Add Gentoo support and aarch64 host portability | `2a1bf3aa901` | **Kept, applied cleanly.** `create_venv.sh`, `install_dependencies.sh`, `tt_metal/sfpi-info.sh` (Gentoo probe, GCC-16 `char8_t` workaround, dependency check, local-patch loop), `mem_bench.cpp`, and the inert `rvtt-replay` reference patch. |
 | `7bf1ee40f59` dispatch: non-temporal memcpy_to_device for non-x86 hosts | `25580a8f4d3` | **Kept, applied cleanly.** `tt_metal/impl/dispatch/memcpy.hpp`. Upstream PR #44787 is still closed unmerged, so this stays local-only. |
-| (new) `88225937679` topk_large_indices: install the kernels beside the api headers | `88225937679` | **Added.** The installed `topk_large_indices_program_factory.hpp` includes `kernels/...` relative to its own directory, but the kernels install only under `libexec`. This is the same upstream packaging defect the previous advance fixed uncommitted in its worktree; here it is a committed pin-branch commit so the install is reproducible. |
+| (new) `88225937679` topk_large_indices: install the kernels beside the api headers | `88225937679` | **Added, after the install.** The installed `topk_large_indices_program_factory.hpp` includes `kernels/...` relative to its own directory, but the kernels install only under `libexec`. This is the same upstream packaging defect the previous advance fixed uncommitted in its worktree; here it is a committed pin-branch commit so the install is reproducible. The measured install predates the commit (below), with the change present uncommitted. |
 
 Nothing was dropped because upstream adopted it except the `build_metal.sh`
 hunk, which is recorded above. No patch was re-derived or deferred.
+
+## Built revision versus pin-branch head
+
+The pin branch head is `88225937679` (four commits on `9cca6a3e893`), but the
+install was built at `6d4d8323dc` (three commits): `configure.log` reports
+`0.85.0-dev20261207+742.6d4d8323dc`. The fourth commit, `88225937679`, is
+packaging-only: it installs the `topk_large_indices` kernels beside the API
+headers, because `topk_large_indices_program_factory.hpp` includes
+`kernels/...` relative to itself. Its author date is 05:31 on 2026-12-18
+(it was rebased later), after the install completed at 04:29.
+
+The retained install nevertheless contains those kernels:
+`install/include/ttnn/operations/experimental/topk_large_indices/device/kernels/`
+holds all seven files of the file set (four `.hpp` plus `compute.cpp`,
+`reader.cpp`, `writer.cpp`), and `libexec/tt-metalium/ttnn/cpp/...` holds them
+too. The 04:29 install wrote them, so the packaging change was in the working
+tree then; the commit is what makes it reproducible from the branch. No
+rebuild was done for this record, and the gate matrix was measured on the
+install as it stands.
 
 ## Validation ladder
 
@@ -163,6 +183,13 @@ The stage2 case that timed out at 1800 s in the earlier single-process run
 each, which is the driver shape the test documents, all inside its 1800 s
 budget.
 
+The `kAdd` elementwise and bias-broadcast cases are in the pre-existing failing
+set on both pins, by case identity, and the logged magnitudes are: new pin
+`max_abs_diff` **1.4** and **2.15** (`01-full-test_tenstorrent_backend-new.log:31,39`),
+old pin **4.70165e+35** and **4.71158e+35**
+(`02-failing15-test_tenstorrent_backend-old.log:53,61`). The adjacent `kRelu`
+case logs **1.5** on the new pin (`01-...-new.log:46`).
+
 ## Same-binary perf A/B
 
 One binary, `build-tt-9cca/tests/test_qwen35_paged_engine`, built once against
@@ -256,7 +283,11 @@ relinked green in 15.8 s, rc=0 (log
 git -C /home/lu_zero/Sources/tt/tt-metal worktree add \
   /tmp/ttmetal-freshen-20261218/src -b vllm-cpp-pin/20261218 9cca6a3e893c
 git -C /tmp/ttmetal-freshen-20261218/src submodule update --init --recursive
-# cherry-pick 650e9833483 36a94f2f4eb 7bf1ee40f59 from the previous pin branch
+# cherry-pick 650e9833483 36a94f2f4eb 7bf1ee40f59 from the previous pin branch,
+# then the packaging fix; the measured install was built after the first three
+# with the packaging change uncommitted, so it predates 88225937679
+git -C /tmp/ttmetal-freshen-20261218/src cherry-pick \
+  650e9833483 36a94f2f4eb 7bf1ee40f59 88225937679
 export MAKEFLAGS=-j8
 cmake -S /tmp/ttmetal-freshen-20261218/src -B /tmp/ttmetal-freshen-20261218/build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \

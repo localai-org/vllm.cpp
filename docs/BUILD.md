@@ -156,9 +156,11 @@ tree. Configure fails instead of silently producing a CPU-only build when
 either package is missing.
 
 The tree targets the pinned tt-metal revision `9cca6a3e893` (2026-12-18). The
-reference install for the 2026-12-18 gate is
-`/tmp/ttmetal-freshen-20261218/install`, built from source head `6d4d8323dc`
-(three local portability commits on top of the pin; SFPI 8.6.0, tt-umd
+pin branch has four commits on top (head `88225937679`): three local
+portability commits plus a packaging-only fix for the `topk_large_indices`
+headers. The reference install for the 2026-12-18 gate is
+`/tmp/ttmetal-freshen-20261218/install`, built at source head `6d4d8323dc`
+(the first three, so before that fix; SFPI 8.6.0, tt-umd
 `f2b56bc7469a`), with runtime root
 `/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`.
 

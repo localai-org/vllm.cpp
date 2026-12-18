@@ -267,8 +267,11 @@ decide whether a model fits. `VT_VULKAN_ALLOC_STATS=1` prints the running device
 total and the `/proc` context if you need to see where it goes.
 A Tenstorrent build (`-DVLLM_CPP_TENSTORRENT=ON`) needs TT-Metalium and TT-NN
 on `CMAKE_PREFIX_PATH`. The tree targets the pinned tt-metal revision
-`9cca6a3e893` (2026-12-18), built at source head `6d4d8323dc` with three local
-portability commits on top (SFPI 8.6.0, tt-umd `f2b56bc7469a`). The reference
+`9cca6a3e893` (2026-12-18). The pin branch has four commits on top (head
+`88225937679`): three local portability commits plus a packaging-only fix for
+the `topk_large_indices` headers. The reference install was built at source
+head `6d4d8323dc`, the first three, so it predates that fix (SFPI 8.6.0,
+tt-umd `f2b56bc7469a`). The reference
 install for the 2026-12-18 gate is `/tmp/ttmetal-freshen-20261218/install`, with
 runtime root `/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`; point
 `CMAKE_PREFIX_PATH` at its `lib64/cmake` and `share/cmake` directories. See
