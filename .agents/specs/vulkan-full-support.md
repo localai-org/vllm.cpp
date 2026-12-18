@@ -349,7 +349,7 @@ SHOULD BE WRITTEN FOR IT.** The deliverable was "the staging path for
 into the host address space, so the condition `VK-I` was built to survive —
 device-local memory the host may not dereference — **does not arise on this
 card**. `VulkanContext`'s existing preference for a device-local host-visible
-type (`vulkan_context.cpp:873`) already selects it, so
+type (`vulkan_context.cpp:872`) already selects it, so
 `VulkanBackend::DeviceMemoryIsHostAddressable()` is sound here without a
 staging copy.
 
@@ -359,7 +359,7 @@ property of **ReBAR**, not of Arc and not of this backend — and it is a
 (`vulkan_context.cpp:872-875`) does not require `DEVICE_LOCAL` at all: it
 PREFERS `DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT`, and when that lookup
 fails it FALLS BACK to `HOST_VISIBLE | HOST_COHERENT` without `DEVICE_LOCAL`,
-initializing only if that fails too. `AllocBuffer` allocates and
+refusing to initialize only if that fails too. `AllocBuffer` allocates and
 `vkMapMemory`-maps whichever type was selected, and
 `DeviceMemoryIsHostAddressable()` returns true unconditionally
 (`vulkan_backend.cpp:130-135`) because every allocation is mapped.
