@@ -75,8 +75,9 @@ IN:
 OUT (W1+, named so they are not discovered later): the forward and every kernel
 it needs, the weight loader and name map, MXFP4/FP8 arms, GDP recurrence,
 DSA indexer and sparse consumer, MoE router/experts, wide residual, MTP, the
-vision tower and image span, the Tekken tokenizer binding, paged KV, any GPU or
-TT leg, and any performance number. W0 touches no `vt::` kernel.
+vision tower and image span, the chat template and the reasoning/tool-call
+parsers (the Tekken v15 tokenizer binding itself is planned above), paged KV,
+any GPU or TT leg, and any performance number. W0 touches no `vt::` kernel.
 
 ## Design
 
@@ -308,13 +309,127 @@ new checkpoint field is refused by name rather than ignored.
   is metadata only; weights are never needed (no limit to document).
 - Any AGENTS rule that cannot be satisfied locally is reported exactly.
 
+## Tokenizer plan
+
+Scope: the tokenizer and entrypoint plumbing for this checkpoint. It ships
+`tekken.json` (Tekken v15) and NO `tokenizer.json` and no chat template. The
+file is 32 MB and is never committed. The plan is: load Tekken v15 on CPU, map
+its specials, reserve the image span ids, and refuse the chat template and the
+reasoning/tool-call parsers BY NAME until the fork's parser sources are
+mirrored.
+
+### Artifact facts (read from the pinned `tekken.json`)
+
+- `config.version` is `"v15"`; `config.default_vocab_size` 262,144 =
+  1,000 special tokens + 261,144 BPE entries.
+- Id layout (mistral-common `Tekkenizer`): a SPECIAL token's id is its `rank`
+  (0-999) and a regular token's id is `default_num_special_tokens + rank`
+  (`.../tokens/tokenizers/tekken.py`, `encode`: `t + n_special`; `_decode_all`:
+  `t - n_special`). So `<unk>` 0, `<s>` (BOS) 1, `</s>` (EOS) 2,
+  `[IMG]` 10, `[PAD]` 11, `[IMG_BREAK]` 12, `[IMG_END]` 13.
+- `vocab[i].token_bytes` is base64 over RAW bytes; the first 256 entries are the
+  single bytes (mistral-common asserts `i >= 256 or merge == bytes([i])`).
+- `config.pattern` is the pre-tokenizer regex, and it is NOT the tree's
+  `kTekkenRegex` (`src/vllm/tokenizer/tokenizer.cpp:43`). Its number
+  alternative is
+  `\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))|\p{N}{1,2}` (right-aligned groups of
+  three), where `kTekkenRegex` carries single-codepoint `\p{N}`. Example:
+  `"1234"` splits `123|4` under `kTekken` and `1|234` under v15.
+
+### Upstream anchors
+
+- `tekken.json` @ `9cd610c3f4de49ebdaed5ca745acee74757713d6` (pattern, vocab,
+  specials, `image` config).
+- mistral-common `Tekkenizer` (`tokens/tokenizers/tekken.py`): the id layout,
+  the single-byte prefix assertion, the `<SPECIAL_n>` filler for an undefined
+  special rank.
+- Fork `mistral5-vllm-fork` @ `16916ca8`: `vllm/tokenizers/mistral.py`
+  (`encode(text, bos=add_special_tokens, eos=False)`; `apply_chat_template`),
+  and the parser sources named under Refusals.
+
+### Design
+
+- `tok::Tokenizer::FromTekkenJson(path)` reads the file into the SAME engine
+  `FromHfJson` uses (`vocab_`, `added_tokens_`, `merge_ranks_`,
+  `SplitPattern`). Regular entries become byte-level tokens (raw bytes mapped
+  through the GPT-2 bytes-to-unicode bijection) at id `1000 + rank`; specials
+  become special added tokens at id `rank`. The BPE merge table is DERIVED, not
+  read: `tekken.json` has no merge list, and tiktoken's merge priority is the
+  rank of the merged bytes, so for every token every split whose two halves are
+  both in the vocabulary is inserted at that token's rank. That is exact
+  because a pair determines its concatenation.
+- The v15 pattern gets its own scanner arm, `SplitPattern::kTekkenV15`, which
+  is `kTekken` plus right-aligned number grouping. The arm is ADDITIVE:
+  `kTekken`, `kGpt4o`, `kLlama3` and the rest stay byte-identical, and their
+  tests are unchanged. It is needed because the seam cannot represent the v15
+  pattern at all; leaving it unrepresented would refuse the real checkpoint.
+- `EncodeWithSpecialTokens` prepends BOS and appends nothing, mirroring the
+  fork's `encode(..., bos=add_special_tokens, eos=False)`.
+- Image reservation: `vision_encoder.image_token_id` (10),
+  `image_break_token_id` (12) and `image_end_token_id` (13) are parsed into
+  `NemoChonkVisionConfig`, and the tokenizer binding asserts that the Tekken
+  specials with those texts resolve to exactly those ids. The image span
+  itself is W1+.
+- Entry point: the `FromModelDir` NemoChonk branch loads the binding BEFORE the
+  forward refusal, so the production path reaches it. The result is discarded
+  until W1 keeps it on the engine.
+
+### Measured against the real artifact (not committed)
+
+The 32 MB `tekken.json` from the local census copy loads in 2.7 s with a
+213 MB peak RSS. `VocabSize` 262144, BOS 1, EOS 2, pattern `kTekkenV15`. On a
+sample corpus the ids are IDENTICAL to mistral-common's `Tekkenizer` over the
+same file: `Hello world` 21424 7451, `1234` 1049 16557, `12345` 1690 20500,
+`123456` 9768 17635, `The quick brown fox.` 2599 15327 47938 142486 1046,
+`hello\n\nworld` 35909 1266 51482.
+
+One known divergence is RECORDED, not repaired. Our engine matches a special
+token's TEXT in `Encode` (HF added-token semantics), so `"[IMG]"` encodes to
+`{10}`; mistral-common's `Tekkenizer.encode` matches no special in text and
+returns `111942, 1093`. The specials must stay added tokens because
+`TokenText`/`Decode`/`IsSpecial` (and so `skip_special_tokens`) read them
+there, and the image span inserts ids programmatically rather than matching
+text. Making the pre-pass configurable would change shared tokenizer
+semantics, which this wave does not do.
+
+### Tests
+
+`tests/vllm/models/test_nemochonk_tokenizer.cpp` over the small committed
+fixture `tests/fixtures/nemochonk/tekken-mini.json` (the real v15 pattern, all
+256 single bytes, a merge-closed handful of multi-byte tokens, the pinned
+special ranks): the special ids and the BOS policy, the right-aligned split,
+merge-based encode, byte fallback on an incomplete UTF-8 sequence, the decode
+round trip, the named version/pattern refusals, the image-id cross-check and
+the chat-template refusal, and the `FromModelDir` reach (a mutated `[IMG]`
+rank makes the production path report the tokenizer error instead of the
+forward refusal).
+
+Mutation proof, as run: making the digit take greedy (3 from the start
+instead of right-aligned) reddens three split assertions; disabling the
+params/tokenizer id agreement reddens the two reach assertions. The tree was
+restored byte-for-byte after each (`cmp`) and the gate is green again.
+
+### Refusals (named, not discovered later)
+
+The checkpoint publishes no chat template, and the fork carries the chat
+template, reasoning parser and tool-call parser in:
+`vllm/tokenizers/mistral.py` (`apply_chat_template`),
+`vllm/parser/mistral.py`, `vllm/reasoning/mistral_reasoning_parser.py` and
+`vllm/tool_parsers/mistral_tool_parser.py`. `NemoChonkChatTemplateRefusal()`
+names them; mirroring them is the next item. Its production wiring (the chat
+path) is owed until the forward opens.
+
 ## Owed
 
 - The factory-level weights refusal is unreached while the boundary refusal
   stands; the boundary is W0's production refusal, and the factory refusal is
   reached when the forward boundary opens. Row `NEW-CANDIDATE-PORTS`.
 - The forward, weight loader, MXFP4/FP8 arms, GDP, DSA, MoE, wide residual,
-  MTP, vision and tokenizer binding are W1+.
+  MTP and vision are W1+.
+- The tokenizer binding now loads Tekken v15, but its result is discarded at
+  the W0 forward boundary and `NemoChonkChatTemplateRefusal()` has no chat-path
+  caller yet; both are kept by the wave that opens the forward. Row
+  `NEW-CANDIDATE-PORTS`.
 - A token-exact gate against a primary oracle is blocked until the Mistral
   fork or another reference runs on this hardware; both secondary oracles are
   `gateable = no` here.
