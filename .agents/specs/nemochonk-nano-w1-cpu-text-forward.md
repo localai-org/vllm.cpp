@@ -289,7 +289,10 @@ expert's `weight_scale` is; it is never dispatched as a tensor of its own.
 8. Mutation proof: at least two mutations (e.g. drop the retention term; use
    biased scores for the router weights; apply decay on every Householder step)
    each turn the gate RED, then the tree is restored byte-for-byte and the gate
-   is GREEN again.
+   is GREEN again. One mutation is non-discriminating by construction and is
+   not counted: doubling the routed expert weight leaves the MoE output
+   unchanged, because the latent RMSNorm is scale-invariant per token and
+   cancels a uniform scale on the combine.
 
 Gates: build, `tests/test_nemochonk` (W0 stays green), the new test,
 `scripts/agent-preflight.sh` (the dotnet host failure is environmental), and
