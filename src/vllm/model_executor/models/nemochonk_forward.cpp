@@ -165,8 +165,12 @@ std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& c, const NemoChonk
     }
   }
 
-  std::vector<float> normed(static_cast<size_t>(tokens * latent));
-  NemoChonkRmsNorm(routed.data(), b.moe.norm.data(), normed.data(), tokens, latent, c.norm_eps);
+  // moe.py:453 applies the latent RMSNorm only when `expert_latent_rms_norm`.
+  std::vector<float> normed = routed;
+  if (c.moe.expert_latent_rms_norm) {
+    normed.assign(static_cast<size_t>(tokens * latent), 0.0F);
+    NemoChonkRmsNorm(routed.data(), b.moe.norm.data(), normed.data(), tokens, latent, c.norm_eps);
+  }
   const std::vector<float> up = Linear(normed, b.moe.up, tokens, latent, hidden, dtype);
   return up;
 }
