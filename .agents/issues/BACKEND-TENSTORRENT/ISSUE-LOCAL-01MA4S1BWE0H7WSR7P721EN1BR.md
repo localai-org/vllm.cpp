@@ -16,7 +16,7 @@ The qwen35-q4km SACRED gate (tests/parity/test_qwen35_paged_engine.cpp RunGate, 
 
 Adjudication on the binding anchor rule (re-capture only when the CPU engine no longer matches the recorded anchor). The CPU arm of the same binary, same tree, same checkpoint emits 303 at (2,2) - equal to the TT arm and to the oracle greedy - while the committed TT anchor holds 11. So the CPU engine does not match the anchor and the anchor is stale, not the TT arm.
 
-The pair was last re-derived 2026-09-12 (commit 2415a6b22) and 138 commits touching src/vllm/model_executor/models/qwen3_5.cpp or src/vt/tenstorrent/ have landed since, several numerical (rmsnorm-composed, keep-quant dot micro, ggml-flash-order, Q8_0 fused accumulation).
+The pair was last re-derived 2026-09-12 (commit 2415a6b22) and 139 commits touching src/vllm/model_executor/models/qwen3_5.cpp or src/vt/tenstorrent/ have landed since (139 with merges, 137 without, over 2415a6b22..f97a68b5b; the earlier `138` was wrong), several numerical (rmsnorm-composed, keep-quant dot micro, ggml-flash-order, Q8_0 fused accumulation).
 
 ## Resolution
 
