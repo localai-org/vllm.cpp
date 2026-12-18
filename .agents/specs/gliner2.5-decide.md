@@ -17,10 +17,10 @@ tree**, which this section previously denied. The earlier revision of these five
 lines read "Implementation not started" and was wrong at the time it was
 written: the same tree carries
 `src/vllm/model_executor/models/gliner25_decide_registry.cpp` and
-`gliner25_decide_head.cpp`, a suite registered at `tests/CMakeLists.txt:785`
+`gliner25_decide_head.cpp`, a suite registered at `tests/CMakeLists.txt::test_gliner25_decide`
 (`tests/vllm/models/test_gliner25_decide.cpp:1-181`), and a live C API path at
-`src/capi/vllm_c.cpp:2106-2160` routing `arch == "SpanExtractor"` to
-`Gliner25DecideInference` at ABI v29. The row was ALSO absent from every matrix
+`src/capi/vllm_c.cpp::Gliner25DecideInference`, which the
+`arch == "SpanExtractor"` dispatch reaches at ABI v29. The row was ALSO absent from every matrix
 while this spec's own heading named it, so `canonical_rows()` could not see it
 and its issue record failed validation; `MODEL-GLINER25-DECIDE` is now declared
 in `model-matrix.md` under `MODEL-TOKCLS`, beside the state the tree supports.
