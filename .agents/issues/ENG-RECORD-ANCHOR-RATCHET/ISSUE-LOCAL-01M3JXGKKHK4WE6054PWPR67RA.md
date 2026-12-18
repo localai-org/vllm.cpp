@@ -7,7 +7,7 @@ GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-09-27
-Updated: 2026-10-02
+Updated: 2026-12-18
 Closed: 2026-10-02
 
 ## Problem
@@ -44,3 +44,15 @@ still adds.
   expected \`resolve_kv_cache_block_sizes\``. Restore -> green.
   The ratchet is wired and measures.
 
+
+## Executed verification, 2026-12-18 (current branch measurement)
+
+The 2026-10-04 section is prior-head evidence. The current branch measurement
+separately confirms that the subsystem remains wired and green.
+
+- `check-agent-record.py`: `agent record OK: ENGINE=179 MODEL=384
+  QUANT=88 KERNEL=61 BACKEND=94 ANCHOR-ROT=0`.
+- `check-agent-record.py --report`: `record anchors: ok=1032, stale=0,
+  broken=0 -> rot 0`.
+- `tests/scripts/test_agent_record.py`: 129/129 OK (61.6s).
+- `check-symbol-anchors.py`: 518 in-repo citations fresh, 0 stale.
