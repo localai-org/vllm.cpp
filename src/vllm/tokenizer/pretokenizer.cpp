@@ -228,6 +228,48 @@ size_t MatchNumbers(std::string_view t, size_t pos, int max_digits) {
   return count > 0 ? p : 0;
 }
 
+// The Tekken v15 number alternative, `\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))`:
+// right-aligned groups of three. The lookahead succeeds for a take of k when
+// the codepoints left in the run after k are a multiple of three and no digit
+// follows, i.e. k = ((remaining - 1) % 3) + 1. The regex's trailing
+// `\p{N}{1,2}` alternative is unreachable -- such a k always exists for a
+// non-empty run -- so it changes no split.
+//
+// v15 is kTekken byte-for-byte except this one alternative, and kTekken emits
+// each digit as its own span (its number rule is a single \p{N}), so grouping
+// every maximal digit run of the Tekken split right-aligned is exactly the v15
+// split. Keeping it a post-pass leaves the shared scanner untouched.
+std::vector<std::pair<size_t, size_t>> RegroupRightAlignedNumbers(
+    std::string_view t, const std::vector<std::pair<size_t, size_t>>& spans) {
+  std::vector<std::pair<size_t, size_t>> out;
+  out.reserve(spans.size());
+  size_t i = 0;
+  while (i < spans.size()) {
+    const Cp first = DecodeAt(t, spans[i].first);
+    if (Category(first.cp) != UCat::kNumber || first.end != spans[i].second) {
+      out.push_back(spans[i++]);
+      continue;
+    }
+    // spans[i..j] is one digit run, one codepoint per span.
+    size_t j = i;
+    while (j + 1 < spans.size() && spans[j + 1].first == spans[j].second) {
+      const Cp next = DecodeAt(t, spans[j + 1].first);
+      if (Category(next.cp) != UCat::kNumber || next.end != spans[j + 1].second)
+        break;
+      ++j;
+    }
+    size_t remaining = j - i + 1;
+    for (size_t k = i; k <= j;) {
+      const size_t take = ((remaining - 1) % 3) + 1;
+      out.emplace_back(spans[k].first, spans[k + take - 1].second);
+      k += take;
+      remaining -= take;
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
 // Rule 4: ` ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*`  (Qwen3.6; marks_excluded=true)
 //         ` ?[^\s\p{L}\p{N}]+[\r\n]*`       (Llama-3; marks_excluded=false)
 //         ` ?[^\s\p{L}\p{N}]+[\r\n/]*`      (Tekken and GPT-4o, which share
@@ -1073,6 +1115,12 @@ std::vector<Span> PretokenizeFlint(std::string_view text) {
 
 std::vector<std::pair<size_t, size_t>> Pretokenize(std::string_view text,
                                                    SplitPattern pattern) {
+  // Tekken v15 is kTekken with one replaced alternative, its number rule. The
+  // Tekken scan emits one span per digit, so regrouping each maximal digit run
+  // right-aligned yields the v15 split without touching the shared scanner.
+  if (pattern == SplitPattern::kTekkenV15)
+    return RegroupRightAlignedNumbers(
+        text, Pretokenize(text, SplitPattern::kTekken));
   // The three Sequence-PIPELINE families are not alternations (see above).
   // They are separate switch arms because they share no stage: V2 has seven,
   // V3 has four, Flint three, and no stage's classes appear in another.

@@ -42,6 +42,14 @@ constexpr const char* kClassicQwen2N1Regex =
 // numbers are \p{N} rather than \p{N}{1,3}.
 constexpr const char* kTekkenRegex =
     R"([^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
+// Tekken v15 (the NemoChonk checkpoint, mistralai/NemoChonk-Nano-95B-A7B-Preview
+// @ 9cd610c3): kTekkenRegex with the number alternative rewritten to the
+// right-aligned grouping
+//   \p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))|\p{N}{1,2}
+// in place of the single-codepoint \p{N}. Read verbatim from the checkpoint's
+// tekken.json `config.pattern`; the scanner for it is SplitPattern::kTekkenV15.
+constexpr const char* kTekkenV15Regex =
+    R"([^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*|\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))|\p{N}{1,2}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
 // GPT-4o / o200k (the "llama4" GGUF pre name). o200k_base pat_str VERBATIM --
 // i.e. kTekkenRegex with the two edits above put back: the contraction group
 // is present as a SUFFIX of both letter alternatives, and numbers are
@@ -510,6 +518,7 @@ SplitPattern DetectPattern(const json& doc) {
   // `\p{N}{1}|`, not the heuristic's `\p{N}{1,3}` substring, but recognition
   // stays whole-pattern per the rule at the heuristic below.
   if (re == kClassicQwen2N1Regex) return SplitPattern::kQwen2Classic;
+  if (re == kTekkenV15Regex) return SplitPattern::kTekkenV15;
   if (re == kTekkenRegex) return SplitPattern::kTekken;
   // BOTH exact matches BEFORE the `\p{N}{1,3}` heuristic. kGpt4oRegex groups
   // digits in threes as well, so the heuristic below claims it and hands back
@@ -956,6 +965,244 @@ Tokenizer Tokenizer::FromHfJsonBytes(std::string_view tokenizer_json,
   // are declared but nothing is auto-added — is unaffected.
   tok.template_bos_ = tok.bos_id_;
   tok.template_eos_ = tok.eos_id_;
+  tok.FinalizeTables();
+  return tok;
+}
+
+namespace {
+
+int Base64Value(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+// Strict standard-alphabet base64 (Tekken's `token_bytes`). Padding may only
+// trail the data.
+std::string DecodeBase64(std::string_view in) {
+  std::string out;
+  int acc = 0;
+  int bits = 0;
+  bool padded = false;
+  for (const char c : in) {
+    if (c == '=') {
+      padded = true;
+      continue;
+    }
+    const int v = Base64Value(c);
+    if (v < 0 || padded) Fail("token_bytes is not valid base64");
+    acc = (acc << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push_back(static_cast<char>((acc >> bits) & 0xFF));
+    }
+  }
+  return out;
+}
+
+int64_t RequireInt(const json& obj, const char* key, const std::string& where) {
+  const auto it = obj.find(key);
+  if (it == obj.end() || !it->is_number_integer()) {
+    Fail(where + ": missing integer \"" + key + "\"");
+  }
+  return it->get<int64_t>();
+}
+
+}  // namespace
+
+Tokenizer Tokenizer::FromTekkenJson(const std::string& tekken_json_path) {
+  std::ifstream in(tekken_json_path, std::ios::binary);
+  if (!in) Fail("cannot open " + tekken_json_path);
+  json doc;
+  try {
+    doc = json::parse(in);
+  } catch (const json::exception& e) {
+    Fail("JSON parse error in " + tekken_json_path + ": " + e.what());
+  }
+  if (!doc.is_object()) Fail("tekken: top-level JSON is not an object");
+  // Strict at the top level, like the checkpoint's params.json parser: the
+  // pinned v15 file carries exactly these five keys, and a new one is loud.
+  for (const auto& [key, value] : doc.items()) {
+    (void)value;
+    if (key != "config" && key != "vocab" && key != "special_tokens" &&
+        key != "image" && key != "model_settings_builder") {
+      Fail("tekken: unsupported top-level key \"" + key + "\"");
+    }
+  }
+
+  const auto config_it = doc.find("config");
+  if (config_it == doc.end() || !config_it->is_object()) {
+    Fail("tekken: missing config object");
+  }
+  const json& config = *config_it;
+  const auto version_it = config.find("version");
+  if (version_it == config.end() || !version_it->is_string()) {
+    Fail("tekken: missing config.version");
+  }
+  const std::string version = version_it->get<std::string>();
+  if (version != "v15") {
+    Fail("tekken: unsupported version \"" + version + "\" (only v15)");
+  }
+  const auto pattern_it = config.find("pattern");
+  if (pattern_it == config.end() || !pattern_it->is_string()) {
+    Fail("tekken: missing config.pattern");
+  }
+  const std::string pattern = pattern_it->get<std::string>();
+
+  Tokenizer tok;
+  // The pattern selects the scanner. Both Tekken spellings are recognized by
+  // WHOLE-PATTERN equality, never by a substring: a checkpoint with a
+  // different digit rule must fail loudly rather than split subtly wrong.
+  if (pattern == kTekkenV15Regex) {
+    tok.pattern_ = SplitPattern::kTekkenV15;
+  } else if (pattern == kTekkenRegex) {
+    tok.pattern_ = SplitPattern::kTekken;
+  } else {
+    Fail("tekken: unrecognized pre-tokenizer pattern: " + pattern);
+  }
+
+  const int64_t num_special =
+      RequireInt(config, "default_num_special_tokens", "tekken: config");
+  const int64_t vocab_size =
+      RequireInt(config, "default_vocab_size", "tekken: config");
+  if (num_special <= 0 || num_special > vocab_size) {
+    Fail("tekken: default_num_special_tokens " + std::to_string(num_special) +
+         " is out of range for default_vocab_size " +
+         std::to_string(vocab_size));
+  }
+
+  // Special tokens: id == rank (mistral-common `Tekkenizer._special_token_ids`
+  // is the rank set). An undefined rank gets mistral-common's
+  // `<SPECIAL_<rank>>` filler so the id space is complete.
+  const auto specials_it = doc.find("special_tokens");
+  if (specials_it == doc.end() || !specials_it->is_array()) {
+    Fail("tekken: missing special_tokens array");
+  }
+  std::vector<SpecialToken> specials(static_cast<size_t>(num_special));
+  std::vector<bool> special_rank_seen(static_cast<size_t>(num_special), false);
+  for (const json& entry : *specials_it) {
+    if (!entry.is_object()) Fail("tekken: malformed special_tokens entry");
+    const int64_t rank = RequireInt(entry, "rank", "tekken: special_tokens");
+    const auto text_it = entry.find("token_str");
+    if (text_it == entry.end() || !text_it->is_string() ||
+        text_it->get<std::string>().empty()) {
+      Fail("tekken: special token at rank " + std::to_string(rank) +
+           " has no token_str");
+    }
+    if (rank < 0 || rank >= num_special) {
+      Fail("tekken: special token rank " + std::to_string(rank) +
+           " is outside [0, " + std::to_string(num_special) + ")");
+    }
+    if (special_rank_seen[static_cast<size_t>(rank)]) {
+      Fail("tekken: duplicate special token rank " + std::to_string(rank));
+    }
+    special_rank_seen[static_cast<size_t>(rank)] = true;
+    specials[static_cast<size_t>(rank)] = {
+        text_it->get<std::string>(), static_cast<int32_t>(rank), true};
+  }
+  for (int64_t rank = 0; rank < num_special; ++rank) {
+    if (!special_rank_seen[static_cast<size_t>(rank)]) {
+      specials[static_cast<size_t>(rank)] = {
+          "<SPECIAL_" + std::to_string(rank) + ">", static_cast<int32_t>(rank),
+          true};
+    }
+  }
+  std::unordered_map<std::string, int32_t> special_ids;
+  for (const SpecialToken& t : specials) {
+    if (!special_ids.emplace(t.text, t.id).second) {
+      Fail("tekken: duplicate special token \"" + t.text + "\"");
+    }
+  }
+
+  // Regular vocabulary: id == num_special + rank, text == raw bytes mapped
+  // through the byte-level alphabet so the existing byte-level BPE scanner
+  // reads it unchanged.
+  const auto vocab_it = doc.find("vocab");
+  if (vocab_it == doc.end() || !vocab_it->is_array()) {
+    Fail("tekken: missing vocab array");
+  }
+  if (static_cast<int64_t>(vocab_it->size()) + num_special != vocab_size) {
+    Fail("tekken: " + std::to_string(vocab_it->size()) + " vocab entries + " +
+         std::to_string(num_special) + " specials != default_vocab_size " +
+         std::to_string(vocab_size));
+  }
+  std::vector<std::string> ranked_text;
+  ranked_text.reserve(vocab_it->size());
+  int64_t rank = 0;
+  for (const json& entry : *vocab_it) {
+    if (!entry.is_object()) Fail("tekken: malformed vocab entry");
+    const int64_t entry_rank = RequireInt(entry, "rank", "tekken: vocab");
+    if (entry_rank != rank) {
+      Fail("tekken: vocab rank " + std::to_string(entry_rank) +
+           " at index " + std::to_string(rank) + " (ranks must be dense)");
+    }
+    const auto bytes_it = entry.find("token_bytes");
+    if (bytes_it == entry.end() || !bytes_it->is_string()) {
+      Fail("tekken: vocab entry " + std::to_string(rank) + " has no token_bytes");
+    }
+    const std::string raw = DecodeBase64(bytes_it->get<std::string>());
+    if (raw.empty()) {
+      Fail("tekken: vocab entry " + std::to_string(rank) + " is empty");
+    }
+    // mistral-common asserts the first 256 entries are the single bytes
+    // (`i >= 256 or merge == bytes([i])`); that prefix is what makes byte
+    // fallback total, so it is checked rather than assumed.
+    if (rank < 256 && raw != std::string(1, static_cast<char>(rank))) {
+      Fail("tekken: vocab rank " + std::to_string(rank) +
+           " is not the single byte it must be");
+    }
+    const std::string mapped = MapBytesToUnicode(raw);
+    if (special_ids.find(mapped) != special_ids.end()) {
+      Fail("tekken: vocab token \"" + mapped +
+           "\" collides with a special token");
+    }
+    const int32_t id = static_cast<int32_t>(num_special + rank);
+    if (!tok.vocab_.emplace(mapped, id).second) {
+      Fail("tekken: duplicate vocab token \"" + mapped + "\"");
+    }
+    ranked_text.push_back(mapped);
+    ++rank;
+  }
+
+  // The merge table, DERIVED. tiktoken merges the adjacent pair whose
+  // CONCATENATION has the lowest rank, so every split of a token into two
+  // vocabulary halves is a merge at that token's rank. A pair determines its
+  // concatenation, so no pair can be inserted twice.
+  for (size_t r = 0; r < ranked_text.size(); ++r) {
+    const std::string& text = ranked_text[r];
+    for (size_t split = 1; split < text.size(); ++split) {
+      const std::string left = text.substr(0, split);
+      const std::string right = text.substr(split);
+      if (tok.vocab_.find(left) == tok.vocab_.end() ||
+          tok.vocab_.find(right) == tok.vocab_.end()) {
+        continue;
+      }
+      InsertMerge(tok.merge_ranks_, tok.vocab_, left, right,
+                  static_cast<int32_t>(r));
+    }
+  }
+
+  tok.added_tokens_ = std::move(specials);
+  const auto id_of = [&](const char* text) -> int32_t {
+    const auto it = special_ids.find(text);
+    if (it == special_ids.end()) {
+      Fail(std::string("tekken: required special token \"") + text +
+           "\" is missing");
+    }
+    return it->second;
+  };
+  tok.bos_id_ = id_of("<s>");
+  tok.eos_id_ = id_of("</s>");
+  // The fork's `encode` is `tokenizer.encode(text, bos=add_special_tokens,
+  // eos=False)` (vllm/tokenizers/mistral.py @16916ca8): BOS is prepended when
+  // special tokens are asked for, EOS never is. `bos_id_`/`eos_id_` still
+  // carry the model's ids for callers that name them.
+  tok.template_bos_ = tok.bos_id_;
+  tok.template_eos_ = -1;
   tok.FinalizeTables();
   return tok;
 }

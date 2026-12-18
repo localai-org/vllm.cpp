@@ -1,0 +1,1409 @@
+{
+ "config": {
+  "pattern": "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]+|[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*|\\p{N}{1,3}(?=(?:\\p{N}{3})*(?!\\p{N}))|\\p{N}{1,2}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+  "num_vocab_tokens": 1269,
+  "default_vocab_size": 1269,
+  "default_num_special_tokens": 1000,
+  "version": "v15"
+ },
+ "vocab": [
+  {
+   "rank": 0,
+   "token_bytes": "AA==",
+   "token_str": null
+  },
+  {
+   "rank": 1,
+   "token_bytes": "AQ==",
+   "token_str": null
+  },
+  {
+   "rank": 2,
+   "token_bytes": "Ag==",
+   "token_str": null
+  },
+  {
+   "rank": 3,
+   "token_bytes": "Aw==",
+   "token_str": null
+  },
+  {
+   "rank": 4,
+   "token_bytes": "BA==",
+   "token_str": null
+  },
+  {
+   "rank": 5,
+   "token_bytes": "BQ==",
+   "token_str": null
+  },
+  {
+   "rank": 6,
+   "token_bytes": "Bg==",
+   "token_str": null
+  },
+  {
+   "rank": 7,
+   "token_bytes": "Bw==",
+   "token_str": null
+  },
+  {
+   "rank": 8,
+   "token_bytes": "CA==",
+   "token_str": null
+  },
+  {
+   "rank": 9,
+   "token_bytes": "CQ==",
+   "token_str": null
+  },
+  {
+   "rank": 10,
+   "token_bytes": "Cg==",
+   "token_str": null
+  },
+  {
+   "rank": 11,
+   "token_bytes": "Cw==",
+   "token_str": null
+  },
+  {
+   "rank": 12,
+   "token_bytes": "DA==",
+   "token_str": null
+  },
+  {
+   "rank": 13,
+   "token_bytes": "DQ==",
+   "token_str": null
+  },
+  {
+   "rank": 14,
+   "token_bytes": "Dg==",
+   "token_str": null
+  },
+  {
+   "rank": 15,
+   "token_bytes": "Dw==",
+   "token_str": null
+  },
+  {
+   "rank": 16,
+   "token_bytes": "EA==",
+   "token_str": null
+  },
+  {
+   "rank": 17,
+   "token_bytes": "EQ==",
+   "token_str": null
+  },
+  {
+   "rank": 18,
+   "token_bytes": "Eg==",
+   "token_str": null
+  },
+  {
+   "rank": 19,
+   "token_bytes": "Ew==",
+   "token_str": null
+  },
+  {
+   "rank": 20,
+   "token_bytes": "FA==",
+   "token_str": null
+  },
+  {
+   "rank": 21,
+   "token_bytes": "FQ==",
+   "token_str": null
+  },
+  {
+   "rank": 22,
+   "token_bytes": "Fg==",
+   "token_str": null
+  },
+  {
+   "rank": 23,
+   "token_bytes": "Fw==",
+   "token_str": null
+  },
+  {
+   "rank": 24,
+   "token_bytes": "GA==",
+   "token_str": null
+  },
+  {
+   "rank": 25,
+   "token_bytes": "GQ==",
+   "token_str": null
+  },
+  {
+   "rank": 26,
+   "token_bytes": "Gg==",
+   "token_str": null
+  },
+  {
+   "rank": 27,
+   "token_bytes": "Gw==",
+   "token_str": null
+  },
+  {
+   "rank": 28,
+   "token_bytes": "HA==",
+   "token_str": null
+  },
+  {
+   "rank": 29,
+   "token_bytes": "HQ==",
+   "token_str": null
+  },
+  {
+   "rank": 30,
+   "token_bytes": "Hg==",
+   "token_str": null
+  },
+  {
+   "rank": 31,
+   "token_bytes": "Hw==",
+   "token_str": null
+  },
+  {
+   "rank": 32,
+   "token_bytes": "IA==",
+   "token_str": null
+  },
+  {
+   "rank": 33,
+   "token_bytes": "IQ==",
+   "token_str": null
+  },
+  {
+   "rank": 34,
+   "token_bytes": "Ig==",
+   "token_str": null
+  },
+  {
+   "rank": 35,
+   "token_bytes": "Iw==",
+   "token_str": null
+  },
+  {
+   "rank": 36,
+   "token_bytes": "JA==",
+   "token_str": null
+  },
+  {
+   "rank": 37,
+   "token_bytes": "JQ==",
+   "token_str": null
+  },
+  {
+   "rank": 38,
+   "token_bytes": "Jg==",
+   "token_str": null
+  },
+  {
+   "rank": 39,
+   "token_bytes": "Jw==",
+   "token_str": null
+  },
+  {
+   "rank": 40,
+   "token_bytes": "KA==",
+   "token_str": null
+  },
+  {
+   "rank": 41,
+   "token_bytes": "KQ==",
+   "token_str": null
+  },
+  {
+   "rank": 42,
+   "token_bytes": "Kg==",
+   "token_str": null
+  },
+  {
+   "rank": 43,
+   "token_bytes": "Kw==",
+   "token_str": null
+  },
+  {
+   "rank": 44,
+   "token_bytes": "LA==",
+   "token_str": null
+  },
+  {
+   "rank": 45,
+   "token_bytes": "LQ==",
+   "token_str": null
+  },
+  {
+   "rank": 46,
+   "token_bytes": "Lg==",
+   "token_str": null
+  },
+  {
+   "rank": 47,
+   "token_bytes": "Lw==",
+   "token_str": null
+  },
+  {
+   "rank": 48,
+   "token_bytes": "MA==",
+   "token_str": null
+  },
+  {
+   "rank": 49,
+   "token_bytes": "MQ==",
+   "token_str": null
+  },
+  {
+   "rank": 50,
+   "token_bytes": "Mg==",
+   "token_str": null
+  },
+  {
+   "rank": 51,
+   "token_bytes": "Mw==",
+   "token_str": null
+  },
+  {
+   "rank": 52,
+   "token_bytes": "NA==",
+   "token_str": null
+  },
+  {
+   "rank": 53,
+   "token_bytes": "NQ==",
+   "token_str": null
+  },
+  {
+   "rank": 54,
+   "token_bytes": "Ng==",
+   "token_str": null
+  },
+  {
+   "rank": 55,
+   "token_bytes": "Nw==",
+   "token_str": null
+  },
+  {
+   "rank": 56,
+   "token_bytes": "OA==",
+   "token_str": null
+  },
+  {
+   "rank": 57,
+   "token_bytes": "OQ==",
+   "token_str": null
+  },
+  {
+   "rank": 58,
+   "token_bytes": "Og==",
+   "token_str": null
+  },
+  {
+   "rank": 59,
+   "token_bytes": "Ow==",
+   "token_str": null
+  },
+  {
+   "rank": 60,
+   "token_bytes": "PA==",
+   "token_str": null
+  },
+  {
+   "rank": 61,
+   "token_bytes": "PQ==",
+   "token_str": null
+  },
+  {
+   "rank": 62,
+   "token_bytes": "Pg==",
+   "token_str": null
+  },
+  {
+   "rank": 63,
+   "token_bytes": "Pw==",
+   "token_str": null
+  },
+  {
+   "rank": 64,
+   "token_bytes": "QA==",
+   "token_str": null
+  },
+  {
+   "rank": 65,
+   "token_bytes": "QQ==",
+   "token_str": null
+  },
+  {
+   "rank": 66,
+   "token_bytes": "Qg==",
+   "token_str": null
+  },
+  {
+   "rank": 67,
+   "token_bytes": "Qw==",
+   "token_str": null
+  },
+  {
+   "rank": 68,
+   "token_bytes": "RA==",
+   "token_str": null
+  },
+  {
+   "rank": 69,
+   "token_bytes": "RQ==",
+   "token_str": null
+  },
+  {
+   "rank": 70,
+   "token_bytes": "Rg==",
+   "token_str": null
+  },
+  {
+   "rank": 71,
+   "token_bytes": "Rw==",
+   "token_str": null
+  },
+  {
+   "rank": 72,
+   "token_bytes": "SA==",
+   "token_str": null
+  },
+  {
+   "rank": 73,
+   "token_bytes": "SQ==",
+   "token_str": null
+  },
+  {
+   "rank": 74,
+   "token_bytes": "Sg==",
+   "token_str": null
+  },
+  {
+   "rank": 75,
+   "token_bytes": "Sw==",
+   "token_str": null
+  },
+  {
+   "rank": 76,
+   "token_bytes": "TA==",
+   "token_str": null
+  },
+  {
+   "rank": 77,
+   "token_bytes": "TQ==",
+   "token_str": null
+  },
+  {
+   "rank": 78,
+   "token_bytes": "Tg==",
+   "token_str": null
+  },
+  {
+   "rank": 79,
+   "token_bytes": "Tw==",
+   "token_str": null
+  },
+  {
+   "rank": 80,
+   "token_bytes": "UA==",
+   "token_str": null
+  },
+  {
+   "rank": 81,
+   "token_bytes": "UQ==",
+   "token_str": null
+  },
+  {
+   "rank": 82,
+   "token_bytes": "Ug==",
+   "token_str": null
+  },
+  {
+   "rank": 83,
+   "token_bytes": "Uw==",
+   "token_str": null
+  },
+  {
+   "rank": 84,
+   "token_bytes": "VA==",
+   "token_str": null
+  },
+  {
+   "rank": 85,
+   "token_bytes": "VQ==",
+   "token_str": null
+  },
+  {
+   "rank": 86,
+   "token_bytes": "Vg==",
+   "token_str": null
+  },
+  {
+   "rank": 87,
+   "token_bytes": "Vw==",
+   "token_str": null
+  },
+  {
+   "rank": 88,
+   "token_bytes": "WA==",
+   "token_str": null
+  },
+  {
+   "rank": 89,
+   "token_bytes": "WQ==",
+   "token_str": null
+  },
+  {
+   "rank": 90,
+   "token_bytes": "Wg==",
+   "token_str": null
+  },
+  {
+   "rank": 91,
+   "token_bytes": "Ww==",
+   "token_str": null
+  },
+  {
+   "rank": 92,
+   "token_bytes": "XA==",
+   "token_str": null
+  },
+  {
+   "rank": 93,
+   "token_bytes": "XQ==",
+   "token_str": null
+  },
+  {
+   "rank": 94,
+   "token_bytes": "Xg==",
+   "token_str": null
+  },
+  {
+   "rank": 95,
+   "token_bytes": "Xw==",
+   "token_str": null
+  },
+  {
+   "rank": 96,
+   "token_bytes": "YA==",
+   "token_str": null
+  },
+  {
+   "rank": 97,
+   "token_bytes": "YQ==",
+   "token_str": null
+  },
+  {
+   "rank": 98,
+   "token_bytes": "Yg==",
+   "token_str": null
+  },
+  {
+   "rank": 99,
+   "token_bytes": "Yw==",
+   "token_str": null
+  },
+  {
+   "rank": 100,
+   "token_bytes": "ZA==",
+   "token_str": null
+  },
+  {
+   "rank": 101,
+   "token_bytes": "ZQ==",
+   "token_str": null
+  },
+  {
+   "rank": 102,
+   "token_bytes": "Zg==",
+   "token_str": null
+  },
+  {
+   "rank": 103,
+   "token_bytes": "Zw==",
+   "token_str": null
+  },
+  {
+   "rank": 104,
+   "token_bytes": "aA==",
+   "token_str": null
+  },
+  {
+   "rank": 105,
+   "token_bytes": "aQ==",
+   "token_str": null
+  },
+  {
+   "rank": 106,
+   "token_bytes": "ag==",
+   "token_str": null
+  },
+  {
+   "rank": 107,
+   "token_bytes": "aw==",
+   "token_str": null
+  },
+  {
+   "rank": 108,
+   "token_bytes": "bA==",
+   "token_str": null
+  },
+  {
+   "rank": 109,
+   "token_bytes": "bQ==",
+   "token_str": null
+  },
+  {
+   "rank": 110,
+   "token_bytes": "bg==",
+   "token_str": null
+  },
+  {
+   "rank": 111,
+   "token_bytes": "bw==",
+   "token_str": null
+  },
+  {
+   "rank": 112,
+   "token_bytes": "cA==",
+   "token_str": null
+  },
+  {
+   "rank": 113,
+   "token_bytes": "cQ==",
+   "token_str": null
+  },
+  {
+   "rank": 114,
+   "token_bytes": "cg==",
+   "token_str": null
+  },
+  {
+   "rank": 115,
+   "token_bytes": "cw==",
+   "token_str": null
+  },
+  {
+   "rank": 116,
+   "token_bytes": "dA==",
+   "token_str": null
+  },
+  {
+   "rank": 117,
+   "token_bytes": "dQ==",
+   "token_str": null
+  },
+  {
+   "rank": 118,
+   "token_bytes": "dg==",
+   "token_str": null
+  },
+  {
+   "rank": 119,
+   "token_bytes": "dw==",
+   "token_str": null
+  },
+  {
+   "rank": 120,
+   "token_bytes": "eA==",
+   "token_str": null
+  },
+  {
+   "rank": 121,
+   "token_bytes": "eQ==",
+   "token_str": null
+  },
+  {
+   "rank": 122,
+   "token_bytes": "eg==",
+   "token_str": null
+  },
+  {
+   "rank": 123,
+   "token_bytes": "ew==",
+   "token_str": null
+  },
+  {
+   "rank": 124,
+   "token_bytes": "fA==",
+   "token_str": null
+  },
+  {
+   "rank": 125,
+   "token_bytes": "fQ==",
+   "token_str": null
+  },
+  {
+   "rank": 126,
+   "token_bytes": "fg==",
+   "token_str": null
+  },
+  {
+   "rank": 127,
+   "token_bytes": "fw==",
+   "token_str": null
+  },
+  {
+   "rank": 128,
+   "token_bytes": "gA==",
+   "token_str": null
+  },
+  {
+   "rank": 129,
+   "token_bytes": "gQ==",
+   "token_str": null
+  },
+  {
+   "rank": 130,
+   "token_bytes": "gg==",
+   "token_str": null
+  },
+  {
+   "rank": 131,
+   "token_bytes": "gw==",
+   "token_str": null
+  },
+  {
+   "rank": 132,
+   "token_bytes": "hA==",
+   "token_str": null
+  },
+  {
+   "rank": 133,
+   "token_bytes": "hQ==",
+   "token_str": null
+  },
+  {
+   "rank": 134,
+   "token_bytes": "hg==",
+   "token_str": null
+  },
+  {
+   "rank": 135,
+   "token_bytes": "hw==",
+   "token_str": null
+  },
+  {
+   "rank": 136,
+   "token_bytes": "iA==",
+   "token_str": null
+  },
+  {
+   "rank": 137,
+   "token_bytes": "iQ==",
+   "token_str": null
+  },
+  {
+   "rank": 138,
+   "token_bytes": "ig==",
+   "token_str": null
+  },
+  {
+   "rank": 139,
+   "token_bytes": "iw==",
+   "token_str": null
+  },
+  {
+   "rank": 140,
+   "token_bytes": "jA==",
+   "token_str": null
+  },
+  {
+   "rank": 141,
+   "token_bytes": "jQ==",
+   "token_str": null
+  },
+  {
+   "rank": 142,
+   "token_bytes": "jg==",
+   "token_str": null
+  },
+  {
+   "rank": 143,
+   "token_bytes": "jw==",
+   "token_str": null
+  },
+  {
+   "rank": 144,
+   "token_bytes": "kA==",
+   "token_str": null
+  },
+  {
+   "rank": 145,
+   "token_bytes": "kQ==",
+   "token_str": null
+  },
+  {
+   "rank": 146,
+   "token_bytes": "kg==",
+   "token_str": null
+  },
+  {
+   "rank": 147,
+   "token_bytes": "kw==",
+   "token_str": null
+  },
+  {
+   "rank": 148,
+   "token_bytes": "lA==",
+   "token_str": null
+  },
+  {
+   "rank": 149,
+   "token_bytes": "lQ==",
+   "token_str": null
+  },
+  {
+   "rank": 150,
+   "token_bytes": "lg==",
+   "token_str": null
+  },
+  {
+   "rank": 151,
+   "token_bytes": "lw==",
+   "token_str": null
+  },
+  {
+   "rank": 152,
+   "token_bytes": "mA==",
+   "token_str": null
+  },
+  {
+   "rank": 153,
+   "token_bytes": "mQ==",
+   "token_str": null
+  },
+  {
+   "rank": 154,
+   "token_bytes": "mg==",
+   "token_str": null
+  },
+  {
+   "rank": 155,
+   "token_bytes": "mw==",
+   "token_str": null
+  },
+  {
+   "rank": 156,
+   "token_bytes": "nA==",
+   "token_str": null
+  },
+  {
+   "rank": 157,
+   "token_bytes": "nQ==",
+   "token_str": null
+  },
+  {
+   "rank": 158,
+   "token_bytes": "ng==",
+   "token_str": null
+  },
+  {
+   "rank": 159,
+   "token_bytes": "nw==",
+   "token_str": null
+  },
+  {
+   "rank": 160,
+   "token_bytes": "oA==",
+   "token_str": null
+  },
+  {
+   "rank": 161,
+   "token_bytes": "oQ==",
+   "token_str": null
+  },
+  {
+   "rank": 162,
+   "token_bytes": "og==",
+   "token_str": null
+  },
+  {
+   "rank": 163,
+   "token_bytes": "ow==",
+   "token_str": null
+  },
+  {
+   "rank": 164,
+   "token_bytes": "pA==",
+   "token_str": null
+  },
+  {
+   "rank": 165,
+   "token_bytes": "pQ==",
+   "token_str": null
+  },
+  {
+   "rank": 166,
+   "token_bytes": "pg==",
+   "token_str": null
+  },
+  {
+   "rank": 167,
+   "token_bytes": "pw==",
+   "token_str": null
+  },
+  {
+   "rank": 168,
+   "token_bytes": "qA==",
+   "token_str": null
+  },
+  {
+   "rank": 169,
+   "token_bytes": "qQ==",
+   "token_str": null
+  },
+  {
+   "rank": 170,
+   "token_bytes": "qg==",
+   "token_str": null
+  },
+  {
+   "rank": 171,
+   "token_bytes": "qw==",
+   "token_str": null
+  },
+  {
+   "rank": 172,
+   "token_bytes": "rA==",
+   "token_str": null
+  },
+  {
+   "rank": 173,
+   "token_bytes": "rQ==",
+   "token_str": null
+  },
+  {
+   "rank": 174,
+   "token_bytes": "rg==",
+   "token_str": null
+  },
+  {
+   "rank": 175,
+   "token_bytes": "rw==",
+   "token_str": null
+  },
+  {
+   "rank": 176,
+   "token_bytes": "sA==",
+   "token_str": null
+  },
+  {
+   "rank": 177,
+   "token_bytes": "sQ==",
+   "token_str": null
+  },
+  {
+   "rank": 178,
+   "token_bytes": "sg==",
+   "token_str": null
+  },
+  {
+   "rank": 179,
+   "token_bytes": "sw==",
+   "token_str": null
+  },
+  {
+   "rank": 180,
+   "token_bytes": "tA==",
+   "token_str": null
+  },
+  {
+   "rank": 181,
+   "token_bytes": "tQ==",
+   "token_str": null
+  },
+  {
+   "rank": 182,
+   "token_bytes": "tg==",
+   "token_str": null
+  },
+  {
+   "rank": 183,
+   "token_bytes": "tw==",
+   "token_str": null
+  },
+  {
+   "rank": 184,
+   "token_bytes": "uA==",
+   "token_str": null
+  },
+  {
+   "rank": 185,
+   "token_bytes": "uQ==",
+   "token_str": null
+  },
+  {
+   "rank": 186,
+   "token_bytes": "ug==",
+   "token_str": null
+  },
+  {
+   "rank": 187,
+   "token_bytes": "uw==",
+   "token_str": null
+  },
+  {
+   "rank": 188,
+   "token_bytes": "vA==",
+   "token_str": null
+  },
+  {
+   "rank": 189,
+   "token_bytes": "vQ==",
+   "token_str": null
+  },
+  {
+   "rank": 190,
+   "token_bytes": "vg==",
+   "token_str": null
+  },
+  {
+   "rank": 191,
+   "token_bytes": "vw==",
+   "token_str": null
+  },
+  {
+   "rank": 192,
+   "token_bytes": "wA==",
+   "token_str": null
+  },
+  {
+   "rank": 193,
+   "token_bytes": "wQ==",
+   "token_str": null
+  },
+  {
+   "rank": 194,
+   "token_bytes": "wg==",
+   "token_str": null
+  },
+  {
+   "rank": 195,
+   "token_bytes": "ww==",
+   "token_str": null
+  },
+  {
+   "rank": 196,
+   "token_bytes": "xA==",
+   "token_str": null
+  },
+  {
+   "rank": 197,
+   "token_bytes": "xQ==",
+   "token_str": null
+  },
+  {
+   "rank": 198,
+   "token_bytes": "xg==",
+   "token_str": null
+  },
+  {
+   "rank": 199,
+   "token_bytes": "xw==",
+   "token_str": null
+  },
+  {
+   "rank": 200,
+   "token_bytes": "yA==",
+   "token_str": null
+  },
+  {
+   "rank": 201,
+   "token_bytes": "yQ==",
+   "token_str": null
+  },
+  {
+   "rank": 202,
+   "token_bytes": "yg==",
+   "token_str": null
+  },
+  {
+   "rank": 203,
+   "token_bytes": "yw==",
+   "token_str": null
+  },
+  {
+   "rank": 204,
+   "token_bytes": "zA==",
+   "token_str": null
+  },
+  {
+   "rank": 205,
+   "token_bytes": "zQ==",
+   "token_str": null
+  },
+  {
+   "rank": 206,
+   "token_bytes": "zg==",
+   "token_str": null
+  },
+  {
+   "rank": 207,
+   "token_bytes": "zw==",
+   "token_str": null
+  },
+  {
+   "rank": 208,
+   "token_bytes": "0A==",
+   "token_str": null
+  },
+  {
+   "rank": 209,
+   "token_bytes": "0Q==",
+   "token_str": null
+  },
+  {
+   "rank": 210,
+   "token_bytes": "0g==",
+   "token_str": null
+  },
+  {
+   "rank": 211,
+   "token_bytes": "0w==",
+   "token_str": null
+  },
+  {
+   "rank": 212,
+   "token_bytes": "1A==",
+   "token_str": null
+  },
+  {
+   "rank": 213,
+   "token_bytes": "1Q==",
+   "token_str": null
+  },
+  {
+   "rank": 214,
+   "token_bytes": "1g==",
+   "token_str": null
+  },
+  {
+   "rank": 215,
+   "token_bytes": "1w==",
+   "token_str": null
+  },
+  {
+   "rank": 216,
+   "token_bytes": "2A==",
+   "token_str": null
+  },
+  {
+   "rank": 217,
+   "token_bytes": "2Q==",
+   "token_str": null
+  },
+  {
+   "rank": 218,
+   "token_bytes": "2g==",
+   "token_str": null
+  },
+  {
+   "rank": 219,
+   "token_bytes": "2w==",
+   "token_str": null
+  },
+  {
+   "rank": 220,
+   "token_bytes": "3A==",
+   "token_str": null
+  },
+  {
+   "rank": 221,
+   "token_bytes": "3Q==",
+   "token_str": null
+  },
+  {
+   "rank": 222,
+   "token_bytes": "3g==",
+   "token_str": null
+  },
+  {
+   "rank": 223,
+   "token_bytes": "3w==",
+   "token_str": null
+  },
+  {
+   "rank": 224,
+   "token_bytes": "4A==",
+   "token_str": null
+  },
+  {
+   "rank": 225,
+   "token_bytes": "4Q==",
+   "token_str": null
+  },
+  {
+   "rank": 226,
+   "token_bytes": "4g==",
+   "token_str": null
+  },
+  {
+   "rank": 227,
+   "token_bytes": "4w==",
+   "token_str": null
+  },
+  {
+   "rank": 228,
+   "token_bytes": "5A==",
+   "token_str": null
+  },
+  {
+   "rank": 229,
+   "token_bytes": "5Q==",
+   "token_str": null
+  },
+  {
+   "rank": 230,
+   "token_bytes": "5g==",
+   "token_str": null
+  },
+  {
+   "rank": 231,
+   "token_bytes": "5w==",
+   "token_str": null
+  },
+  {
+   "rank": 232,
+   "token_bytes": "6A==",
+   "token_str": null
+  },
+  {
+   "rank": 233,
+   "token_bytes": "6Q==",
+   "token_str": null
+  },
+  {
+   "rank": 234,
+   "token_bytes": "6g==",
+   "token_str": null
+  },
+  {
+   "rank": 235,
+   "token_bytes": "6w==",
+   "token_str": null
+  },
+  {
+   "rank": 236,
+   "token_bytes": "7A==",
+   "token_str": null
+  },
+  {
+   "rank": 237,
+   "token_bytes": "7Q==",
+   "token_str": null
+  },
+  {
+   "rank": 238,
+   "token_bytes": "7g==",
+   "token_str": null
+  },
+  {
+   "rank": 239,
+   "token_bytes": "7w==",
+   "token_str": null
+  },
+  {
+   "rank": 240,
+   "token_bytes": "8A==",
+   "token_str": null
+  },
+  {
+   "rank": 241,
+   "token_bytes": "8Q==",
+   "token_str": null
+  },
+  {
+   "rank": 242,
+   "token_bytes": "8g==",
+   "token_str": null
+  },
+  {
+   "rank": 243,
+   "token_bytes": "8w==",
+   "token_str": null
+  },
+  {
+   "rank": 244,
+   "token_bytes": "9A==",
+   "token_str": null
+  },
+  {
+   "rank": 245,
+   "token_bytes": "9Q==",
+   "token_str": null
+  },
+  {
+   "rank": 246,
+   "token_bytes": "9g==",
+   "token_str": null
+  },
+  {
+   "rank": 247,
+   "token_bytes": "9w==",
+   "token_str": null
+  },
+  {
+   "rank": 248,
+   "token_bytes": "+A==",
+   "token_str": null
+  },
+  {
+   "rank": 249,
+   "token_bytes": "+Q==",
+   "token_str": null
+  },
+  {
+   "rank": 250,
+   "token_bytes": "+g==",
+   "token_str": null
+  },
+  {
+   "rank": 251,
+   "token_bytes": "+w==",
+   "token_str": null
+  },
+  {
+   "rank": 252,
+   "token_bytes": "/A==",
+   "token_str": null
+  },
+  {
+   "rank": 253,
+   "token_bytes": "/Q==",
+   "token_str": null
+  },
+  {
+   "rank": 254,
+   "token_bytes": "/g==",
+   "token_str": null
+  },
+  {
+   "rank": 255,
+   "token_bytes": "/w==",
+   "token_str": null
+  },
+  {
+   "rank": 256,
+   "token_bytes": "YWI=",
+   "token_str": "ab"
+  },
+  {
+   "rank": 257,
+   "token_bytes": "YWJj",
+   "token_str": "abc"
+  },
+  {
+   "rank": 258,
+   "token_bytes": "aGU=",
+   "token_str": "he"
+  },
+  {
+   "rank": 259,
+   "token_bytes": "aGVs",
+   "token_str": "hel"
+  },
+  {
+   "rank": 260,
+   "token_bytes": "aGVsbA==",
+   "token_str": "hell"
+  },
+  {
+   "rank": 261,
+   "token_bytes": "aGVsbG8=",
+   "token_str": "hello"
+  },
+  {
+   "rank": 262,
+   "token_bytes": "IHc=",
+   "token_str": " w"
+  },
+  {
+   "rank": 263,
+   "token_bytes": "IHdv",
+   "token_str": " wo"
+  },
+  {
+   "rank": 264,
+   "token_bytes": "IHdvcg==",
+   "token_str": " wor"
+  },
+  {
+   "rank": 265,
+   "token_bytes": "IHdvcmw=",
+   "token_str": " worl"
+  },
+  {
+   "rank": 266,
+   "token_bytes": "IHdvcmxk",
+   "token_str": " world"
+  },
+  {
+   "rank": 267,
+   "token_bytes": "4oI=",
+   "token_str": "\ufffd"
+  },
+  {
+   "rank": 268,
+   "token_bytes": "4oKs",
+   "token_str": "\u20ac"
+  }
+ ],
+ "special_tokens": [
+  {
+   "rank": 0,
+   "token_str": "<unk>",
+   "is_control": true
+  },
+  {
+   "rank": 1,
+   "token_str": "<s>",
+   "is_control": true
+  },
+  {
+   "rank": 2,
+   "token_str": "</s>",
+   "is_control": true
+  },
+  {
+   "rank": 3,
+   "token_str": "[INST]",
+   "is_control": true
+  },
+  {
+   "rank": 4,
+   "token_str": "[/INST]",
+   "is_control": true
+  },
+  {
+   "rank": 10,
+   "token_str": "[IMG]",
+   "is_control": true
+  },
+  {
+   "rank": 11,
+   "token_str": "[PAD]",
+   "is_control": true
+  },
+  {
+   "rank": 12,
+   "token_str": "[IMG_BREAK]",
+   "is_control": true
+  },
+  {
+   "rank": 13,
+   "token_str": "[IMG_END]",
+   "is_control": true
+  }
+ ],
+ "image": {
+  "image_patch_size": 14,
+  "max_image_size": 1540,
+  "spatial_merge_size": 2
+ },
+ "model_settings_builder": {}
+}

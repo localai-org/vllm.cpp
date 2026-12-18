@@ -61,6 +61,17 @@ class Tokenizer {
   // path and leave a 32 MB file behind on every failure.
   static Tokenizer FromHfJsonBytes(std::string_view tokenizer_json,
                                    const std::string& source);
+  // Loads a Mistral Tekken `tekken.json` (config.pattern + config.version +
+  // a vocab of base64 RAW BYTES + special_tokens). Special tokens take their
+  // `rank` as id and regular tokens are offset by
+  // config.default_num_special_tokens, mirroring mistral-common's Tekkenizer
+  // (`tokens/tokenizers/tekken.py`: encode adds n_special, decode subtracts
+  // it), so <s> is 1 and [IMG] is 10 rather than 261145/261154. The BPE merge
+  // table is DERIVED from the vocab ranks: Tekken ships no merge list and
+  // tiktoken's merge priority IS the merged token's rank. Throws on anything
+  // that is not a v15-style Tekken file or whose pattern this engine does not
+  // implement.
+  static Tokenizer FromTekkenJson(const std::string& tekken_json_path);
   // Loads a GGUF byte-level BPE vocab (tokenizer.ggml.* kvs). Throws
   // std::runtime_error unless tokenizer.ggml.model == "gpt2" and
   // tokenizer.ggml.pre is a recognized pre-tokenizer name.

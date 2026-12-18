@@ -126,6 +126,13 @@ vllm_cpp_add_test(test_model_registry vllm/models/test_model_registry.cpp)
 vllm_cpp_add_test(test_nemochonk vllm/models/test_nemochonk.cpp)
 target_compile_definitions(test_nemochonk PRIVATE
   NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
+# NEW-CANDIDATE-PORTS Tekken v15 tokenizer binding: the shared Tekken reader,
+# the right-aligned v15 split arm, the reserved image ids, the named
+# chat-template refusal and the FromModelDir reach.
+vllm_cpp_add_test(test_nemochonk_tokenizer
+  vllm/models/test_nemochonk_tokenizer.cpp)
+target_compile_definitions(test_nemochonk_tokenizer PRIVATE
+  NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
 # MODEL-TEXT-mimo-v2 W1 gate (ISSUE-LOCAL-01M3F82S8ZYCTTDSKPFF5PGAH7):
 # config parses, KV-cache spec builds, model is discoverable.
 vllm_cpp_add_test(test_mimov2_w1 vllm/models/test_mimov2_w1.cpp)
