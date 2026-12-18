@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -64,6 +65,9 @@ struct NemoChonkGdpConfig {
   int64_t num_householder = 0;
   std::string output_gate;
   std::string decay_activation;
+  // `gdp.decay.lower_bound`: optional minimum clamp on the log decay
+  // (gdp.py:676-681, mistral.py:572). null on the pinned params.json.
+  std::optional<double> decay_lower_bound;
 };
 
 struct NemoChonkWideResidualConfig {

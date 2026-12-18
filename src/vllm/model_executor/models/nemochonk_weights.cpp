@@ -201,6 +201,19 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
       NemoChonkRefuseDsa(sublayer);
     }
 
+    // An MXFP8 `qscale_weight` is the sidecar its `<module>.weight` companion
+    // consumes (qscale_of above); it carries no value of its own. The census
+    // records one for every quantized linear, so without this every real load
+    // refused on `ffn.ffn.w1.qscale_weight` / `shared_experts.w1.qscale_weight`.
+    // Mirrors the experts' `weight_scale` leaf below.
+    if (EndsWith(rest, ".qscale_weight")) {
+      VT_CHECK(find(name.substr(0, name.size() - 14) + ".weight") != nullptr,
+               "NemoChonk weights: '" + name +
+                   "' is a qscale sidecar with no matching .weight tensor");
+      ++consumed;
+      continue;
+    }
+
     if (kind == NemoChonkNameKind::kAttentionNorm) {
       bw.attn_norm = DenseToF32(name, *tensor);
     } else if (kind == NemoChonkNameKind::kAttentionConnection) {
@@ -268,10 +281,10 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
       } else if (rest == "shared_experts.w2.weight") {
         bw.moe.shared_w2 = LinearToF32(name, *tensor, qscale_of(name));
       } else if (StartsWith(rest, "experts.")) {
+        // rest is `experts.<E>.<leaf>`, e.g. `experts.0.w1.weight`.
         const size_t e0 = rest.find('.', 8);
-        const size_t e1 = rest.find('.', e0 + 1);
         const int64_t expert = std::stoll(rest.substr(8, e0 - 8));
-        const std::string leaf = rest.substr(e1 + 1);
+        const std::string leaf = rest.substr(e0 + 1);
         VT_CHECK(expert >= 0 && expert < config.moe.num_experts,
                  "NemoChonk weights: '" + name + "' names an expert out of range");
         if (bw.moe.experts.size() != static_cast<size_t>(config.moe.num_experts)) {

@@ -181,7 +181,12 @@ kernel 4, no bias); `w_decay`, `w_beta`; `decay.A_log`, `decay.dt_bias`;
 2. Causal depthwise conv + SiLU over the concatenated `[q,k,v]`, per channel,
    fresh state per call (prefill: `y[t] = sum_j w[j] * x[t-j]`).
 3. `decay = w_decay@x` `[T,VH]`, `beta_logits = w_beta@x` `[T,VH*H]`.
-4. `g = -exp(A_log) * softplus(decay + dt_bias)`; `beta = sigmoid(beta_logits)`.
+4. `g = -exp(A_log) * softplus(decay + dt_bias)`, clamped up to
+   `gdp.decay.lower_bound` when the config sets one (`gdp.py:679-680`
+   `log_decay.clamp_min(lower_bound)`; `mistral.py:572` maps the field). The
+   pinned `params.json` carries `"lower_bound": null`, so the parser reads it
+   (optional, nullable) and the clamp does not bind on real weights; a
+   synthetic config proves the clamped arm. `beta = sigmoid(beta_logits)`.
 5. Per value head and sequence, state `S` is `[Dv, Dk]`:
    - for each token: `S *= exp(g[t,h])` (first step only);
    - for step `j` in `[0,H)`: `qk = l2norm(k[t,h,j])`,
@@ -232,7 +237,9 @@ dequantized on the host with the existing `DequantMxfp4ToBf16`. FP8 weights with
 a `qscale_weight` are dequantized with the E8M0 block scale (MXFP8: one scale per
 32 inputs) using the existing `E8M0ToF32` scalar decode; an arm whose scale
 semantics cannot be confirmed is refused by name. A tensor the map does not
-know is refused BY NAME, never ignored.
+know is refused BY NAME, never ignored. A `qscale_weight` is the SIDECAR of its
+`<module>.weight` companion, so it is consumed once and skipped, exactly as an
+expert's `weight_scale` is; it is never dispatched as a tensor of its own.
 
 ## Risks / decisions
 

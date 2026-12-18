@@ -134,6 +134,34 @@ void NemoChonkWideWrite(const std::vector<float>& streams, const std::vector<flo
 void NemoChonkWideReadout(const std::vector<float>& streams, int64_t tokens, int64_t hidden,
                           const std::vector<float>& read_logit, std::vector<float>* out);
 
+// mlp.py:38-109: the dense FFN, w2 @ relu(clamp*tanh((w1 @ x)/clamp))^2.
+std::vector<float> NemoChonkDenseFfn(const NemoChonkConfig& config,
+                                     const NemoChonkBlockWeights& block,
+                                     const std::vector<float>& x, int64_t tokens,
+                                     NemoChonkDType dtype);
+
+// The full-dimension shared expert (moe.py:277-453): w2 @ relu2(w1 @ x).
+std::vector<float> NemoChonkSharedExpert(const NemoChonkConfig& config,
+                                         const NemoChonkMoEWeights& weights,
+                                         const std::vector<float>& x, int64_t tokens,
+                                         NemoChonkDType dtype);
+
+// moe.py:277-453: the routed latent path - router over `shortcut`, down to the
+// latent, the per-expert clamped squared-ReLU, the combine, the latent RMSNorm
+// and the up projection (in that order).
+std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& config,
+                                       const NemoChonkBlockWeights& block,
+                                       const std::vector<float>& shortcut, int64_t tokens,
+                                       NemoChonkDType dtype);
+
+// One GDP mixer (gdp.py:687-808, :1526-1573): the projections, the causal
+// conv + SiLU, the softplus log decay (clamped to `gdp.decay.lower_bound` when
+// set), sigmoid beta, the Householder recurrence, the gated o_norm and `wo`.
+std::vector<float> NemoChonkGdpForward(const NemoChonkConfig& config,
+                                       const NemoChonkGdpWeights& weights,
+                                       const std::vector<float>& x, int64_t tokens,
+                                       NemoChonkDType dtype);
+
 // The gated delta rule over ONE sequence, with `householder` steps per token.
 //   q    [tokens, heads, key_dim]
 //   k    [tokens, heads, householder, key_dim]
