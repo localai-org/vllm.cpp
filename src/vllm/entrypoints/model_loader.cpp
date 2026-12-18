@@ -49,6 +49,7 @@
 #include "vllm/model_executor/models/inkling2_loop_gguf_config.h"  // inkling2_loop GGUF arm
 #include "vllm/model_executor/models/maxwell_config.h"  // maxwell_moe config.json arm (parse-only)
 #include "vllm/model_executor/models/nemochonk.h"  // NemoChonk params.json arm (parse-only)
+#include "vllm/model_executor/models/nemochonk_tokenizer.h"  // NemoChonk Tekken v15 binding
 #include "vllm/model_executor/models/muse_glimmer_gguf_weights.h"  // muse-glimmer GGUF arm
 #include "vllm/model_executor/models/qwen4_exp_gguf_weights.h"  // qwen4exp GGUF arm
 #include "vllm/model_executor/models/nemotron_h.h"  // the OWED nemotron_h* GGUF refusal (#809)
@@ -3554,10 +3555,14 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
           "points.");
     }
   }
-  HfConfig config = nemochonk_params
-                        ? vllm::NemoChonkHfConfig(
-                              vllm::ParseNemoChonkParamsFile(config_path))
-                        : vllm::LoadHfConfig(config_path);
+  std::optional<vllm::NemoChonkConfig> nemochonk_config;
+  HfConfig config;
+  if (nemochonk_params) {
+    nemochonk_config = vllm::ParseNemoChonkParamsFile(config_path);
+    config = vllm::NemoChonkHfConfig(*nemochonk_config);
+  } else {
+    config = vllm::LoadHfConfig(config_path);
+  }
   // PARSE-ONLY row (NEW-CANDIDATE-PARSERS): Maxwell enters on config.json +
   // safetensors headers, the remote code in its auto_map is NEVER executed,
   // and the forward is owed to row NEW-CANDIDATE-PORTS. The full parse and
@@ -3574,6 +3579,15 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
   // consolidated safetensors layout has no weight-map reader in W0, and the
   // factory behind this registration refuses it by name as well.
   if (vllm::IsNemoChonkConfig(config)) {
+    // The Tekken v15 tokenizer binding runs BEFORE the refusal, so this
+    // production entry point reaches it: a malformed tekken.json (or a
+    // vision id that disagrees with the specials) is refused by the tokenizer
+    // instead of being discovered after the forward opens. The result is
+    // discarded until the wave that opens the forward keeps it on the engine;
+    // `## Owed` in the W0 spec records that.
+    if (nemochonk_config.has_value()) {
+      (void)vllm::LoadNemoChonkTokenizer(model_dir, *nemochonk_config);
+    }
     throw std::runtime_error(vllm::NemoChonkForwardRefusal());
   }
   // #2314, and see the GGUF branch above for why this precedes weight I/O.

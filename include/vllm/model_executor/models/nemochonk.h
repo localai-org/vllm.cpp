@@ -88,6 +88,11 @@ struct NemoChonkVisionConfig {
   int64_t patch_size = 0;
   int64_t image_size = 0;
   int64_t spatial_merge_size = 0;
+  // The reserved image-span ids. They are Tekken SPECIAL ranks (10, 12, 13),
+  // which the tokenizer binding cross-checks against the loaded specials.
+  int64_t image_token_id = -1;
+  int64_t image_break_token_id = -1;
+  int64_t image_end_token_id = -1;
 };
 
 struct NemoChonkQuantConfig {
