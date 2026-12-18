@@ -116,6 +116,9 @@ shows every flip lies inside the ratified 500-mnat band.
 > 'blk.64.ssm_conv1d.weight'`; forcing `qwen35.block_count=64` then fails the
 > tensor-count check, expected 866 got 851), with no recorded MTP-strip or
 > override recipe.
+>
+> Deriving the gap from the TT arm's own logits would be an invented update
+> path, so it was not done.
 
 That is false. The b10451 records (`.agents/oracles/llama-cpp.md`;
 `docs/bench-evidence/oracle-llamacpp-b10451-gateable-20260822.md`) say b10451
@@ -169,6 +172,30 @@ admissible near-tie on the oracle's own numbers as well.
   16/16 prompts (11 strict + 5 near-tie), max gap 0.088 nats @ (11,5), 0
   forward-divergent, exit 0, backend proof on device type 6 with 0 declines
   (`repair/27b-tt-regate-b10451pair.log`).
+
+## Committed evidence
+
+The minimal subset is committed at
+`docs/bench-evidence/tt-anchor-recapture-20261218/` (README.md plus
+`b10451-validation.txt`, `wrong-binary-build-info.txt`,
+`b10451-load-run-excerpt.txt`, `b10451-neartie-script.log`,
+`neartie-gap-newids-b10451.log`, `tt-dump-b10451-excerpt.txt`, and
+`27b-tt-regate-b10451pair.log`). The full load and TT-dump logs are /tmp-local
+at `/tmp/tt-anchor-recapture/repair/oracle/validate/b10451-load-run.log` and
+`/tmp/tt-anchor-recapture/repair/27b-tt-dump-b10451.log`; the ~350 MB oracle
+logit dumps are not committed.
+
+The gap derivation was re-run on 2026-12-18 from the committed re-captured ids:
+the b10451 dumps were regenerated into `/tmp/tt-anchor-b2`, and
+`scripts/qwen3-neartie-gap-llamacpp-oracle.py` reproduced the committed
+`neartie_gap_mnats_tenstorrent_capture.npy` bit-for-bit (the command line is in
+the README and at the head of `neartie-gap-newids-b10451.log`).
+
+Two logs are non-evidence, recorded as one-line dispositions:
+`repair/27b-tt-marginprobe-head.log` is DISCARDED (the probe perturbs the
+executed path, so no number from it is cited), and
+`repair/27b-cpu-anchor-measure.log` is a CPU diagnostic only (it reached the
+anchor loop through the uncommitted `VT_GATE_MEASURE_CPU` bypass).
 
 ## Resolution
 

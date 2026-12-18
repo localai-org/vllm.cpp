@@ -1,0 +1,52 @@
+=== teacher-forced near-tie gap (llama.cpp b10451 oracle, raw-f32 dumps): /tmp/b10451-validate/golden ===
+  prompt  0: max gap 0.0000 nats
+  prompt 0/15 done
+  prompt  1: max gap 0.0320 nats
+  prompt 1/15 done
+  prompt  2: max gap 0.0610 nats
+  prompt 2/15 done
+  prompt  3: max gap 0.0000 nats
+  prompt 3/15 done
+  prompt  4: max gap 0.0000 nats
+  prompt 4/15 done
+  prompt  5: max gap 0.0000 nats
+  prompt 5/15 done
+  prompt  6: max gap 0.0000 nats
+  prompt 6/15 done
+  prompt  7: max gap 0.0600 nats
+  prompt 7/15 done
+  prompt  8: max gap 0.0620 nats
+  prompt 8/15 done
+  prompt  9: max gap 0.0000 nats
+  prompt 9/15 done
+  prompt 10: max gap 0.0000 nats
+  prompt 10/15 done
+  prompt 11: max gap 0.0000 nats
+  prompt 11/15 done
+  prompt 12: max gap 0.0000 nats
+  prompt 12/15 done
+  prompt 13: max gap 0.0000 nats
+  prompt 13/15 done
+  prompt 14: max gap 0.0000 nats
+  prompt 14/15 done
+  prompt 15: max gap 0.0000 nats
+  prompt 15/15 done
+=== per-prompt max gap (mnats), worst first ===
+  p 8: 62
+  p 2: 61
+  p 7: 60
+  p 1: 32
+  p 0: 0
+  p 3: 0
+  p 4: 0
+  p 5: 0
+  p 6: 0
+  p 9: 0
+  p10: 0
+  p11: 0
+  p12: 0
+  p13: 0
+  p14: 0
+  p15: 0
+=== worst cell 8,8 gap 62 mnats; flips(argmax!=ours,gap>0)=7 exact-ties(gap==0,ids differ)=0 token-divergent vs greedy_ids=0 ===
+wrote /tmp/b10451-validate/golden/our_ids.npy + /tmp/b10451-validate/golden/neartie_gap_mnats.npy + greedy (16, 16)
