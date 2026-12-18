@@ -862,7 +862,7 @@ void DropWeightViewShadowsInRange(void* host, size_t bytes, bool drain) {
                  bytes, wv_dead.size(), bfp8_dead.size(),
                  static_cast<int>(drain));
   if (drain && !tt_capture_active())
-    SharedMeshDevice().mesh_command_queue().finish();
+    SharedMeshDevice().mesh_command_queue(uint8_t{0}).finish();
   {
     std::lock_guard<std::mutex> g(WeightViewMutex());
     for (const uintptr_t k : wv_dead) WeightViewShadows().erase(k);

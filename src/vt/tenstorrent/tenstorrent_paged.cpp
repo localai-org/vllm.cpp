@@ -1013,7 +1013,7 @@ bool TryReshapeAndCacheDeviceDecode(const Tensor& k, const Tensor& v,
     // variant is patched against quiesced state. A finish inside a live trace
     // is illegal; the capture pass records the identical op sequence against
     // trace-tracked allocations instead.
-    if (!tt_capture_active()) SharedMeshDevice().mesh_command_queue().finish();
+    if (!tt_capture_active()) SharedMeshDevice().mesh_command_queue(uint8_t{0}).finish();
   }
   }  // num_slots == 1 (shared C=1 tensors) / the per-user batched lane
   {
