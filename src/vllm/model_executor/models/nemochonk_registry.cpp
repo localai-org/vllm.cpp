@@ -1,23 +1,26 @@
-// NemoChonk (`NemoChonkForCausalLM`) registry TU - NEW-CANDIDATE-PORTS W0.
+// NemoChonk (`NemoChonkForCausalLM`) registry TU - NEW-CANDIDATE-PORTS.
 // Self-registers the architecture via REGISTER_VLLM_MODEL (one in-TU line,
 // ZERO shared-array edit), mirroring mistral_registry.cpp / olala_registry.cpp.
 //
-// W0 owns the parse and the refusal only. The factory's weight loader refuses
-// the Mistral-native consolidated safetensors layout BY NAME, and the forward
-// refuses by name too; the production FromModelDir path refuses at the forward
-// boundary before any shard is opened, so both factory legs are staged behind
-// that boundary (recorded under `## Owed` in the W0 spec).
+// W0 owned the parse and the refusal. W1 owns the text-only CPU forward
+// (nemochonk_forward.h) and the consolidated safetensors loader
+// (nemochonk_weights.h). The forward still refuses the 8 DSA sublayers, MTP and
+// the vision tower BY NAME; paged KV and decode are owed.
 //
 // Reference: mistral/Mistral5-NemoChonk-Preview @ 16916ca8
 // (vllm/models/mistral/mistral_large5/nvidia/model.py).
-#include "vllm/model_executor/models/model_registry.h"
-
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
+#include "vllm/model_executor/models/model_registry.h"
 #include "vllm/model_executor/models/nemochonk.h"
-#include "vllm/model_executor/models/qwen3_5.h"  // ForwardLogits (shared carrier)
+#include "vllm/model_executor/models/nemochonk_forward.h"
+#include "vllm/model_executor/models/nemochonk_weights.h"
+#include "vllm/model_executor/models/qwen3_5.h"         // ForwardLogits
+#include "vllm/model_executor/models/qwen3_5_common.h"  // HostLogits
 #include "vllm/v1/kv_cache_interface.h"
 
 namespace vllm {
@@ -36,51 +39,95 @@ inline constexpr ModelInfo kNemoChonkInfo{
     .score_type = "bi-encoder",
 };
 
+class NemoChonkLoadedModel final : public LoadedModel {
+ public:
+  NemoChonkLoadedModel(const ModelRegistration& registration, NemoChonkConfig config,
+                       NemoChonkHostWeights weights)
+      : LoadedModel(registration), config_(std::move(config)), weights_(std::move(weights)) {}
+  const NemoChonkConfig& config() const { return config_; }
+  const NemoChonkHostWeights& weights() const { return weights_; }
+
+ private:
+  NemoChonkConfig config_;
+  NemoChonkHostWeights weights_;
+};
+
 void ParseNemoChonkForCausalLMConfig(const HfConfig& config) {
   // Every invariant is validated by ParseNemoChonkParamsJson before
   // NemoChonkHfConfig is built; this hook is the family's seam, like
   // ParseMistralForCausalLMConfig.
   if (!IsNemoChonkConfig(config)) {
-    throw std::runtime_error(
-        "NemoChonk: parse_config reached a config that is not NemoChonk");
+    throw std::runtime_error("NemoChonk: parse_config reached a config that is not NemoChonk");
   }
 }
 
-std::unique_ptr<LoadedModel> LoadNemoChonkForCausalLM(
-    const ModelRegistration& registration, const HfConfig& config,
-    const ModelSource& source) {
-  (void)registration;
-  (void)config;
-  (void)source;
-  throw std::runtime_error(NemoChonkWeightsRefusal());
+std::unique_ptr<LoadedModel> LoadNemoChonkForCausalLM(const ModelRegistration& registration,
+                                                      const HfConfig& config,
+                                                      const ModelSource& source) {
+  if (source.kind != ModelSource::Kind::kSafetensors || source.safetensors == nullptr) {
+    throw std::runtime_error(
+        "NemoChonk (Mistral 5 Nano): only the consolidated safetensors arm is "
+        "read in W1; the GGUF arm is not ported. Owed to row "
+        "NEW-CANDIDATE-PORTS (issue "
+        "ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1).");
+  }
+  NemoChonkConfig parsed = ParseNemoChonkParamsJson(config.raw);
+  NemoChonkHostWeights weights = LoadNemoChonkSafetensors(parsed, *source.safetensors);
+  return std::make_unique<NemoChonkLoadedModel>(registration, std::move(parsed),
+                                                std::move(weights));
 }
 
-void PrepareNemoChonkForCausalLM(LoadedModel& model, const HfConfig& config,
-                                 vt::Queue& queue) {
+void PrepareNemoChonkForCausalLM(LoadedModel& model, const HfConfig& config, vt::Queue& queue) {
   (void)model;
   (void)config;
   (void)queue;
 }
 
-ForwardLogits ForwardNemoChonkForCausalLM(LoadedModel& model,
-                                          const ModelForwardInput& input) {
-  (void)model;
-  (void)input;
-  // The REFUSE-by-name shape the runner-routing classifier recognizes: this
-  // forward decodes nothing until the W1+ waves land.
-  VT_CHECK(false, NemoChonkForwardRefusal());
+ForwardLogits ForwardNemoChonkForCausalLM(LoadedModel& model, const ModelForwardInput& input) {
+  auto& nemochonk = ModelAs<NemoChonkLoadedModel>(model, "NemoChonkForCausalLM");
+  // W1 is the host PREFILL of one sequence. Paged KV and incremental decode are
+  // owed, and the engine supplies caches on every step, so a cache-driven call
+  // is refused by name rather than silently recomputing a wrong state.
+  VT_CHECK(input.attn_kv.empty() && input.gdn_state.empty(),
+           "NemoChonk (Mistral 5 Nano): W1 is the host prefill; paged KV and "
+           "decode are owed to row NEW-CANDIDATE-PORTS (issue "
+           "ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1).");
+  const NemoChonkConfig& config = nemochonk.config();
+  const std::vector<float> logits = NemoChonkForward(config, nemochonk.weights(), input.token_ids);
+
+  // Gather the requested rows (all when the runner asks for none).
+  const int64_t vocab = config.vocab_size;
+  const int64_t tokens = static_cast<int64_t>(input.token_ids.size());
+  std::vector<int64_t> rows;
+  if (input.logits_indices.empty()) {
+    rows.resize(static_cast<size_t>(tokens));
+    for (int64_t i = 0; i < tokens; ++i) rows[static_cast<size_t>(i)] = i;
+  } else {
+    for (int32_t index : input.logits_indices) {
+      VT_CHECK(index >= 0 && index < tokens, "NemoChonk forward: logits index out of range");
+      rows.push_back(index);
+    }
+  }
+  std::vector<float> gathered;
+  gathered.reserve(rows.size() * static_cast<size_t>(vocab));
+  for (int64_t row : rows) {
+    gathered.insert(gathered.end(), logits.begin() + row * vocab,
+                    logits.begin() + (row + 1) * vocab);
+  }
+  return HostLogits(std::move(gathered), vocab);
 }
 
-v1::KVCacheConfig MakeNemoChonkForCausalLMKVCache(const HfConfig& config,
-                                                  int block_size,
+v1::KVCacheConfig MakeNemoChonkForCausalLMKVCache(const HfConfig& config, int block_size,
                                                   int num_blocks) {
   (void)config;
   (void)block_size;
   (void)num_blocks;
+  // The GDP recurrence state and the DSA/KV paging are owed; W1 allocates no
+  // cache so no engine step can reach a half-paged forward.
   throw std::runtime_error(
       "NemoChonk (Mistral 5 Nano): the KV-cache spec is owed to row "
-      "NEW-CANDIDATE-PORTS (issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN); "
-      "W0 parses and refuses only.");
+      "NEW-CANDIDATE-PORTS (issue "
+      "ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1); W1 is the host prefill only.");
 }
 
 const ModelFactory kNemoChonkFactory{
@@ -95,7 +142,6 @@ const ModelFactory kNemoChonkFactory{
 
 }  // namespace
 
-REGISTER_VLLM_MODEL(nemochonk, "NemoChonkForCausalLM", kNemoChonkFactory,
-                    kNemoChonkInfo)
+REGISTER_VLLM_MODEL(nemochonk, "NemoChonkForCausalLM", kNemoChonkFactory, kNemoChonkInfo)
 
 }  // namespace vllm

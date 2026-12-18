@@ -1,0 +1,50 @@
+// vllm.cpp ORIGINAL - NemoChonk (Mistral 5 Nano) W1 weight name map and loader.
+// Owning row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1.
+// Spec: .agents/specs/nemochonk-nano-w1-cpu-text-forward.md.
+//
+// The checkpoint is Mistral-native consolidated safetensors. `layers.<N>` uses
+// the SUBLAYER index of the 72-character pattern; the W0 schedule maps it to a
+// mixer BLOCK (fork model.py::map_ml5_weight_name:276-303), so a block's mixer
+// and its attached FFN/MoE tensors all land on one NemoChonkBlockWeights.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "vllm/model_executor/models/nemochonk.h"
+#include "vllm/model_executor/models/nemochonk_forward.h"
+
+namespace vllm {
+
+class SafetensorsFile;
+
+// What a checkpoint tensor name is, before the config decides whether the arm
+// can run. kMtp / kVision / kDsaIndexer are REFUSED by name in W1.
+enum class NemoChonkNameKind : uint8_t {
+  kGlobal,
+  kAttentionNorm,
+  kAttentionConnection,
+  kAttentionMixer,
+  kDsaIndexer,
+  kFfnNorm,
+  kFfnConnection,
+  kDenseFfn,
+  kMoe,
+  kMtp,
+  kVision,
+  kUnknown,
+};
+
+// Classify one consolidated tensor name by NAME alone (no config).
+NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name);
+
+// Load the consolidated shards into host weights for the W1 CPU forward.
+// Refuses BY NAME for DSA, MTP, the vision tower, an unknown tensor, and an
+// unconfirmed dtype/quant arm. MXFP4 experts use DequantMxfp4ToF32; FP8
+// weights with a `qscale_weight` sidecar use DequantFp8BlockToF32 at the
+// checkpoint's 1x32 MXFP8 block.
+NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
+                                              const std::vector<SafetensorsFile>& shards);
+
+}  // namespace vllm

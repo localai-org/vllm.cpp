@@ -126,6 +126,11 @@ vllm_cpp_add_test(test_model_registry vllm/models/test_model_registry.cpp)
 vllm_cpp_add_test(test_nemochonk vllm/models/test_nemochonk.cpp)
 target_compile_definitions(test_nemochonk PRIVATE
   NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
+# NEW-CANDIDATE-PORTS W1 NemoChonk: the CPU text forward - wide residual,
+# clamped squared-ReLU FFN, latent shortcut MoE, GDP recurrence, DSA refusal.
+vllm_cpp_add_test(test_nemochonk_forward vllm/models/test_nemochonk_forward.cpp)
+target_compile_definitions(test_nemochonk_forward PRIVATE
+  NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
 # MODEL-TEXT-mimo-v2 W1 gate (ISSUE-LOCAL-01M3F82S8ZYCTTDSKPFF5PGAH7):
 # config parses, KV-cache spec builds, model is discoverable.
 vllm_cpp_add_test(test_mimov2_w1 vllm/models/test_mimov2_w1.cpp)
