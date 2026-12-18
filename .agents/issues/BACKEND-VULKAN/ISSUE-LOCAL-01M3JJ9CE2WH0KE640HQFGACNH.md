@@ -7,7 +7,7 @@ GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-09-27
-Updated: 2026-10-02
+Updated: 2026-12-18
 Closed: -
 
 ## Problem
@@ -50,3 +50,28 @@ The policy is therefore `* text=auto eol=lf` with two byte-preserving pins. docs
   without it -- its 22 progress-bar `\r` bytes would be stripped on the
   next commit without the pin.
 
+
+## Executed verification, 2026-12-18 (current-head scope re-measurement)
+
+The 2026-10-04 section is prior-head evidence. The current branch measurement
+uses `git ls-files --eol` rather than working-tree byte inference.
+
+- Branch index: 10153 tracked paths; 8819 `i/lf`, 1313 `i/-text`, 17
+  `i/none`, 2 `i/mixed`, and **0 `i/crlf`**.
+- Fresh `core.autocrlf=true` checkout at `edd5613cd`: 8819 `w/lf`, 1313
+  `w/-text`, 17 `w/none`, 2 `w/mixed`, and **0 `w/crlf`**;
+  `git -c core.autocrlf=true add --renormalize -u` modifies 0 files.
+- The same 3 committed CRLF text blobs remain under `docs/bench-evidence/`;
+  0 committed CRLF text blobs exist outside that pinned directory. `.agents/`
+  and `scripts/` carry 0 NUL-byte files across 2827 and 330 tracked paths.
+- `check-deepseek-v4-vision-manifests.py`: rc=0 on the autocrlf checkout.
+  Mutating the fixture to CRLF in a scratch copy reddens the same checker
+  with the recorded `config_sha256` mismatch.
+- Pin mutation in a scratch copy: removing the two `-text` pins changes
+  `git check-attr` for captured bench evidence and parity goldens from
+  `text: unset` to `text: auto`; restoring the pins restores `text: unset`.
+- `agent-issue-index.py --refresh` then `--check`: rc=0 (1528 canonical
+  records, 399 open).
+- `check-agent-record.py`: `agent record OK: ENGINE=179 MODEL=384 QUANT=88
+  KERNEL=61 BACKEND=94 ANCHOR-ROT=0`.
+- `tests/scripts/test_agent_issue_index.py`: 13/13 OK.
