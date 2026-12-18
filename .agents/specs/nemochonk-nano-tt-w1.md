@@ -114,8 +114,30 @@ test must go red, then the tree is restored.
 
 ## Evidence
 
-Filled by the implementation commits; the logs are under
+Measured 2026-12-18 on thalia's P150, `flock -x $HOME/gpu.lock`, `luwen reset`
++ 15 s, `taskset -c 32-63` (zone 32-63), runtime root
+`/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`. Logs are under
 `/tmp/nemochonk-tt-w1-logs/`.
+
+| Piece | Test | Result |
+|---|---|---|
+| 1 | `kClampSquareRelu` | GREEN. FIRST run was RED: the bf16 device chain was committed into an f32 destination without a widening, so the readback reinterpreted bf16 pairs as f32 (`max_abs_diff` 1.33e37, saturation slot read 6.25 where 0 belonged). Repair: the `MulScalarKernel`-style `ttnn::typecast(dev_y, FLOAT32)` when the destination is f32, plus `ttnn::square` instead of the self-multiply. |
+| 1 mutation | drop the clamp multiply (`relu(dev_y)` instead of `relu(dev_y * clamp)`) | RED: `max_abs_diff` 5.25 (clamp^2 6.25 - 1.0), saturation CHECK 5.25. Restored, rerun GREEN. |
+| 2 | `kSigmoidBiasTopK` k=10 | GREEN. No kernel change: `k_bucket = 16` already selects the padded bucket and slices the leading 10, so the padding experts are never gathered. The arm's first RED was the exact-set comparison (the device adds the biased score in bf16, the CPU reference sums in f32: one slot swapped at a 1-ulp difference). The test now asserts the score multisets agree within TWO bf16 ulps, K distinct in-range ids, and every weight equal to sigmoid of its own unbiased logit. |
+| 2 mutation | slice the padded bucket (`k_bucket` ids instead of `k`) | RED: `tenstorrent kSigmoidBiasTopK: device returned wrong element count`. Restored, rerun GREEN. |
+| 3 | NoPE MQA decode 16/1 x 256, bf16 KV | GREEN, `max_abs` 5.2e-5 against the local host MQA reference. The trace shows the arm reaches the DEVICE path (`[TT-TRACE] PA calling sdpa_decode`). The band was first 0.05, which a semantic error could not move; it is now 2e-3. FP8 KV stays refused and unclaimed. |
+| 3 mutation | swap the `dev_k` / `dev_v` operands of `paged_scaled_dot_product_attention_decode` | First attempt GREEN at the 0.05 band (the output shift is ~5e-3), which is why the band was tightened. At 2e-3: RED, `max_abs` 0.00511913. Restored, rerun GREEN. |
+| 4 | MXFP4 host-dequant -> `kMatmulBT` | GREEN, `worst abs err 0.0273438` against the independent f32 dequant dot, well inside the neighbouring bf16 envelope (0.5). No keep-quant MXFP4 path is added or claimed. |
+| 4 mutation | halve the bf16 dequant emitter (`F32ToBF16(v * 0.5f)`), leaving the f32 reference intact | RED, `worst` 123.075. Restored. |
+| 5 | GDP | NOT IN THIS WAVE (the plan's next item). |
+
+A pin-lane baseline observation, not caused by this wave: the existing
+`kTENSTORRENT kRelu matches a host F32 reference` fails on this install with
+`max_abs_diff` 7.68e31. `ReluKernel` has the same f32-destination/bf16-shadow
+widening gap repaired in piece 1, and its test also reads back without a
+`Synchronize`. It is reported here rather than repaired, because it is an
+existing op outside this wave's scope and the pin-advance lane owns the pin's
+reconciliation.
 
 ## Risks
 

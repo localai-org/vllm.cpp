@@ -28,12 +28,14 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <set>
 #include <limits>
 #include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "vllm/model_executor/model_loader/mxfp4_dequant.h"
 #include "vllm/model_executor/model_loader/read_only_file_mapping.h"
 #include "vllm/platforms/interface.h"
 #include "vt/backend.h"
@@ -372,6 +374,62 @@ TEST_CASE("kTENSTORRENT kRelu matches a host F32 reference") {
   for (size_t i = 0; i < host_x.size(); ++i)
     max_abs_diff = std::max(max_abs_diff, std::fabs(host_out[i] - std::max(0.0f, host_x[i])));
   CHECK(max_abs_diff < 0.1f);
+}
+
+// kClampSquareRelu: out = relu(clamp * tanh(x / clamp))^2, NemoChonk's
+// `squared_relu_tanh_clamp_scale` FFN activation. RED-FIRST: the op is new, so
+// this gate ran red on an unregistered id before the TT registration landed.
+// The values mix signs, a zero and a saturating magnitude, and the saturation
+// assertion is what makes a mutation that drops the clamp (or the tanh) red:
+// with x >> clamp the output must be clamp^2, not 1.
+TEST_CASE("kTENSTORRENT kClampSquareRelu matches the tanh-clamp reference") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  REQUIRE(vt::OpRegistered(vt::OpId::kClampSquareRelu, DeviceType::kTENSTORRENT));
+
+  constexpr int64_t Rows = 32, D = 32;
+  constexpr float Clamp = 2.5f;  // a clamp that is neither 1 nor 16
+  Backend& backend = vt::GetBackend(DeviceType::kTENSTORRENT);
+
+  std::vector<float> host_x(Rows * D), host_out(Rows * D, 0.0f);
+  for (int64_t r = 0; r < Rows; ++r)
+    for (int64_t c = 0; c < D; ++c) {
+      const float v = static_cast<float>((r * 7 + c * 3) % 23) - 11.0f;  // -11..11
+      host_x[static_cast<size_t>(r * D + c)] = v * 0.4f;
+    }
+  // A zero and a saturating entry, so both edges are present by construction.
+  host_x[0] = 0.0f;
+  host_x[1] = 1000.0f;
+
+  void* mem_x = backend.Alloc(host_x.size() * sizeof(float));
+  void* mem_out = backend.Alloc(host_out.size() * sizeof(float));
+  Queue q = backend.CreateQueue();
+  backend.Copy(q, mem_x, host_x.data(), host_x.size() * sizeof(float));
+
+  Tensor x = Tensor::Contiguous(mem_x, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                {Rows, D});
+  Tensor out = Tensor::Contiguous(mem_out, vt::DType::kF32,
+                                  Device{DeviceType::kTENSTORRENT, 0}, {Rows, D});
+  vt::ClampSquareRelu(q, out, x, Clamp);
+  backend.Synchronize(q);
+
+  backend.Copy(q, host_out.data(), mem_out, host_out.size() * sizeof(float));
+  backend.Free(mem_x);
+  backend.Free(mem_out);
+
+  float max_abs_diff = 0.0f;
+  for (size_t i = 0; i < host_x.size(); ++i) {
+    float y = Clamp * std::tanh(host_x[i] / Clamp);
+    y = std::max(0.0f, y);
+    max_abs_diff = std::max(max_abs_diff, std::fabs(host_out[i] - y * y));
+  }
+  CHECK(max_abs_diff < 0.1f);
+  CHECK(std::fabs(host_out[0]) < 1e-6f);
+  // Saturation: the tanh clamp caps the magnitude at Clamp, so the square is
+  // Clamp^2 -- a dropped clamp or tanh leaves 1.0 here.
+  CHECK(std::fabs(host_out[1] - Clamp * Clamp) < 0.1f);
 }
 
 TEST_CASE("kTENSTORRENT kEmbeddingQuant decodes gathered rows to the bf16 "
@@ -1957,6 +2015,135 @@ TEST_CASE("kTENSTORRENT kPagedAttention pure-decode matches host within BF16 env
   }
   // Device BF16 SDPA or host path — generous envelope.
   CHECK(max_abs < 0.5f);
+}
+
+// NoPE MQA decode: 16 query heads over ONE KV head, head_dim 256, bf16 KV
+// cache. NemoChonk's GDP layers are this shape (the pinned config is
+// 16 q / 1 kv, head_dim 256, no rope, so no rope op is involved). The
+// reference is a local f32 loop over the bf16-rounded cache, written here
+// because the CPU W1 forward is a parallel lane; only the op is under test.
+// NAMED NARROWING: fp8 KV (the pinned reference config's per-128-scale FP8
+// cache) is REFUSED by this op (tenstorrent_paged.cpp:1960-1961), so this arm
+// is bf16 KV only.
+TEST_CASE("kTENSTORRENT kPagedAttention NoPE MQA decode 16/1 x 256 bf16 KV "
+          "matches the host MQA reference") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  REQUIRE(vt::OpRegistered(vt::OpId::kPagedAttention, DeviceType::kTENSTORRENT));
+
+  constexpr int64_t Hq = 16, Hkv = 1, D = 256, Bsz = 32, Seq = 64;
+  constexpr int64_t NBlocks = Seq / Bsz;  // 2
+  constexpr int64_t Page = Hkv * D;
+  const size_t cache_elems = static_cast<size_t>(NBlocks * Bsz * Page);
+  Backend& backend = vt::GetBackend(DeviceType::kTENSTORRENT);
+
+  std::vector<float> host_q(static_cast<size_t>(Hq * D));
+  std::vector<uint16_t> host_kc(cache_elems), host_vc(cache_elems);
+  for (size_t i = 0; i < host_q.size(); ++i)
+    host_q[i] = (static_cast<float>(i % 17) - 8.0f) * 0.05f;
+  for (size_t i = 0; i < host_kc.size(); ++i) {
+    host_kc[i] = RneF32ToBf16((static_cast<float>(i % 13) - 6.0f) * 0.03f);
+    host_vc[i] = RneF32ToBf16((static_cast<float>(i % 11) - 5.0f) * 0.02f);
+  }
+  std::vector<int32_t> block_table(static_cast<size_t>(NBlocks));
+  for (int64_t i = 0; i < NBlocks; ++i) block_table[static_cast<size_t>(i)] = static_cast<int32_t>(i);
+  std::vector<int32_t> seq_lens{static_cast<int32_t>(Seq)};
+  std::vector<int32_t> qsl{0, 1};
+  std::vector<float> host_out(static_cast<size_t>(Hq * D), 0.0f);
+
+  void* mem_q = backend.Alloc(host_q.size() * sizeof(float));
+  void* mem_out = backend.Alloc(host_out.size() * sizeof(float));
+  void* mem_kc = backend.Alloc(host_kc.size() * sizeof(uint16_t));
+  void* mem_vc = backend.Alloc(host_vc.size() * sizeof(uint16_t));
+  void* mem_bt = backend.Alloc(block_table.size() * sizeof(int32_t));
+  void* mem_sl = backend.Alloc(seq_lens.size() * sizeof(int32_t));
+  void* mem_qsl = backend.Alloc(qsl.size() * sizeof(int32_t));
+  Queue q = backend.CreateQueue();
+  backend.Copy(q, mem_q, host_q.data(), host_q.size() * sizeof(float));
+  backend.Copy(q, mem_kc, host_kc.data(), host_kc.size() * sizeof(uint16_t));
+  backend.Copy(q, mem_vc, host_vc.data(), host_vc.size() * sizeof(uint16_t));
+  backend.Copy(q, mem_bt, block_table.data(), block_table.size() * sizeof(int32_t));
+  backend.Copy(q, mem_sl, seq_lens.data(), seq_lens.size() * sizeof(int32_t));
+  backend.Copy(q, mem_qsl, qsl.data(), qsl.size() * sizeof(int32_t));
+
+  Tensor tq =
+      Tensor::Contiguous(mem_q, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {1, Hq, D});
+  Tensor tout = Tensor::Contiguous(mem_out, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {1, Hq, D});
+  Tensor tkc = Tensor::Contiguous(mem_kc, vt::DType::kBF16, Device{DeviceType::kTENSTORRENT, 0},
+                                  {NBlocks, Bsz, Hkv, D});
+  Tensor tvc = Tensor::Contiguous(mem_vc, vt::DType::kBF16, Device{DeviceType::kTENSTORRENT, 0},
+                                  {NBlocks, Bsz, Hkv, D});
+  Tensor tbt = Tensor::Contiguous(mem_bt, vt::DType::kI32, Device{DeviceType::kTENSTORRENT, 0},
+                                  {1, NBlocks});
+  Tensor tsl =
+      Tensor::Contiguous(mem_sl, vt::DType::kI32, Device{DeviceType::kTENSTORRENT, 0}, {1});
+  Tensor tqsl =
+      Tensor::Contiguous(mem_qsl, vt::DType::kI32, Device{DeviceType::kTENSTORRENT, 0}, {2});
+
+  vt::PagedAttentionArgs args;
+  args.scale = 1.0f / std::sqrt(static_cast<float>(D));
+  args.causal = true;
+  auto pa = reinterpret_cast<vt::PagedAttentionFn>(
+      vt::GetOp(vt::OpId::kPagedAttention, DeviceType::kTENSTORRENT));
+  pa(q, tout, tq, tkc, tvc, tbt, tsl, tqsl, args);
+  backend.Synchronize(q);
+
+  backend.Copy(q, host_out.data(), mem_out, host_out.size() * sizeof(float));
+  backend.Free(mem_q);
+  backend.Free(mem_out);
+  backend.Free(mem_kc);
+  backend.Free(mem_vc);
+  backend.Free(mem_bt);
+  backend.Free(mem_sl);
+  backend.Free(mem_qsl);
+
+  // Host NHD MQA oracle: every q head reads the SAME kv head, f32 math over
+  // the bf16-rounded cache values.
+  const auto bf = [](uint16_t h) {
+    const uint32_t u = static_cast<uint32_t>(h) << 16;
+    float f;
+    std::memcpy(&f, &u, sizeof(f));
+    return f;
+  };
+  std::vector<float> kvf(cache_elems), vvf(cache_elems);
+  for (size_t i = 0; i < cache_elems; ++i) {
+    kvf[i] = bf(host_kc[i]);
+    vvf[i] = bf(host_vc[i]);
+  }
+  const int64_t p = Seq - 1;
+  float max_abs = 0.0f;
+  for (int64_t h = 0; h < Hq; ++h) {
+    const int64_t qoff = h * D;
+    float m = -std::numeric_limits<float>::infinity();
+    std::vector<float> scores(static_cast<size_t>(p + 1));
+    for (int64_t j = 0; j <= p; ++j) {
+      float dot = 0.0f;
+      const int64_t kbase = j * Page;
+      for (int64_t e = 0; e < D; ++e)
+        dot += host_q[static_cast<size_t>(qoff + e)] * kvf[static_cast<size_t>(kbase + e)];
+      scores[static_cast<size_t>(j)] = dot * args.scale;
+      m = std::max(m, scores[static_cast<size_t>(j)]);
+    }
+    float denom = 0.0f;
+    for (int64_t j = 0; j <= p; ++j) {
+      scores[static_cast<size_t>(j)] = std::exp(scores[static_cast<size_t>(j)] - m);
+      denom += scores[static_cast<size_t>(j)];
+    }
+    const float inv = 1.0f / denom;
+    for (int64_t e = 0; e < D; ++e) {
+      float acc = 0.0f;
+      for (int64_t j = 0; j <= p; ++j)
+        acc += scores[static_cast<size_t>(j)] * inv * vvf[static_cast<size_t>(j * Page + e)];
+      max_abs = std::max(max_abs, std::fabs(host_out[static_cast<size_t>(qoff + e)] - acc));
+    }
+  }
+  // The measured error is 5.2e-5 (bf16 device sdpa on this shape); the band
+  // is 2e-3, tight enough that swapping the K/V operands (a semantic error
+  // whose output shift is ~2e-2) reddens. A 0.05 band did not.
+  CHECK(max_abs < 2e-3f);
 }
 
 // Batched (B=2) pure decode. RED-FIRST for
@@ -14573,6 +14760,152 @@ TEST_CASE("kTENSTORRENT kSigmoidBiasTopK matches the CPU reference "
     CHECK(ci[1] == 2);
   }
 }
+
+// The k=10 arm: NemoChonk's pinned `num_experts_per_tok`. The substrate's only
+// device top-k needs k rounded to 16, so k=10 runs the PADDED bucket (16) and
+// slices the leading 10 of the descending order. This arm pins that the six
+// padding slots are never selected (10 distinct in-range ids), never
+// contribute (the renormalized weight sums over exactly the 10 returned
+// weights), and that renormalizing the UNBIASED sigmoid weights and scaling by
+// the model's `routed_scale` 3.16 reproduces the CPU reference row.
+TEST_CASE("kTENSTORRENT kSigmoidBiasTopK k=10 padded-bucket arm matches the CPU reference") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  REQUIRE(vt::OpRegistered(vt::OpId::kSigmoidBiasTopK, DeviceType::kTENSTORRENT));
+
+  constexpr int64_t T = 4, E = 384, K = 10;
+  constexpr float RoutedScale = 3.16f;  // NemoChonk params.moe.routed_scale
+  Backend& backend = vt::GetBackend(DeviceType::kTENSTORRENT);
+  Queue q = backend.CreateQueue();
+
+  std::mt19937 rng(20261218u);
+  std::uniform_real_distribution<float> dist(-8.0f, 8.0f);
+  std::vector<float> host_logits(T * E), host_bias(E);
+  for (auto& v : host_logits) v = dist(rng);
+  for (auto& v : host_bias) v = dist(rng) * 0.25f;
+
+  auto* cpu_kernel = reinterpret_cast<vt::SigmoidBiasTopKFn>(
+      vt::GetOp(vt::OpId::kSigmoidBiasTopK, DeviceType::kCPU));
+  Tensor cpu_logits = Tensor::Contiguous(
+      host_logits.data(), vt::DType::kF32, Device{DeviceType::kCPU, 0}, {T, E});
+  Tensor cpu_bias = Tensor::Contiguous(
+      host_bias.data(), vt::DType::kF32, Device{DeviceType::kCPU, 0}, {E});
+  std::vector<float> cpu_w(T * K);
+  std::vector<int32_t> cpu_ids(T * K);
+  Tensor cpu_wt = Tensor::Contiguous(cpu_w.data(), vt::DType::kF32,
+                                     Device{DeviceType::kCPU, 0}, {T, K});
+  Tensor cpu_idt = Tensor::Contiguous(cpu_ids.data(), vt::DType::kI32,
+                                      Device{DeviceType::kCPU, 0}, {T, K});
+  Queue cpu_q{Device{DeviceType::kCPU, 0}, nullptr, 0};
+  cpu_kernel(cpu_q, cpu_wt, cpu_idt, cpu_logits, cpu_bias, K);
+
+  void* mem_logits = backend.Alloc(host_logits.size() * sizeof(float));
+  void* mem_bias = backend.Alloc(host_bias.size() * sizeof(float));
+  void* mem_w = backend.Alloc(T * K * sizeof(float));
+  void* mem_ids = backend.Alloc(T * K * sizeof(int32_t));
+  backend.Copy(q, mem_logits, host_logits.data(), host_logits.size() * sizeof(float));
+  backend.Copy(q, mem_bias, host_bias.data(), host_bias.size() * sizeof(float));
+  Tensor dev_logits = Tensor::Contiguous(
+      mem_logits, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {T, E});
+  Tensor dev_bias = Tensor::Contiguous(
+      mem_bias, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {E});
+  Tensor dev_w = Tensor::Contiguous(
+      mem_w, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0}, {T, K});
+  Tensor dev_ids = Tensor::Contiguous(
+      mem_ids, vt::DType::kI32, Device{DeviceType::kTENSTORRENT, 0}, {T, K});
+  vt::SigmoidBiasTopK(q, dev_w, dev_ids, dev_logits, dev_bias, K);
+  backend.Synchronize(q);
+
+  std::vector<float> tt_w(T * K);
+  std::vector<int32_t> tt_ids(T * K);
+  backend.Copy(q, tt_w.data(), mem_w, tt_w.size() * sizeof(float));
+  backend.Copy(q, tt_ids.data(), mem_ids, tt_ids.size() * sizeof(int32_t));
+  backend.Synchronize(q);
+  backend.Free(mem_logits);
+  backend.Free(mem_bias);
+  backend.Free(mem_w);
+  backend.Free(mem_ids);
+
+  for (int64_t i = 0; i < T; ++i) {
+    const auto row_ids = [&](const std::vector<int32_t>& v, int64_t j) {
+      return v[static_cast<size_t>(i * K + j)];
+    };
+    const auto row_w = [&](const std::vector<float>& v, int64_t j) {
+      return v[static_cast<size_t>(i * K + j)];
+    };
+    // Padding experts are never selected: exactly K DISTINCT in-range ids.
+    std::set<int32_t> uniq;
+    for (int64_t j = 0; j < K; ++j) {
+      const int32_t id = row_ids(tt_ids, j);
+      CHECK(id >= 0);
+      CHECK(id < E);
+      uniq.insert(id);
+    }
+    CHECK(static_cast<int64_t>(uniq.size()) == K);
+    // Same selected SET as the CPU reference, up to a BF16 TIE (the device
+    // selects on bf16 scores: it casts both operands and adds in bf16, while
+    // the CPU reference sums in f32). The multisets of selection scores must
+    // therefore agree within TWO bf16 ulps; a genuine ranking error moves a
+    // score further than that.
+    std::vector<int32_t> cpu_set(cpu_ids.begin() + static_cast<long>(i * K),
+                                 cpu_ids.begin() + static_cast<long>((i + 1) * K));
+    std::vector<int32_t> tt_set(tt_ids.begin() + static_cast<long>(i * K),
+                                tt_ids.begin() + static_cast<long>((i + 1) * K));
+    const auto sel_score = [&](const std::vector<int32_t>& ids, int64_t j) {
+      const int32_t id = ids[static_cast<size_t>(i * K + j)];
+      return host_logits[static_cast<size_t>(i * E + id)] +
+             host_bias[static_cast<size_t>(id)];
+    };
+    std::vector<float> cpu_scores, tt_scores;
+    for (int64_t j = 0; j < K; ++j) {
+      cpu_scores.push_back(sel_score(cpu_ids, j));
+      tt_scores.push_back(sel_score(tt_ids, j));
+    }
+    std::vector<int32_t> cpu_sorted = cpu_set, tt_sorted = tt_set;
+    std::sort(cpu_sorted.begin(), cpu_sorted.end());
+    std::sort(tt_sorted.begin(), tt_sorted.end());
+    std::sort(cpu_scores.begin(), cpu_scores.end());
+    std::sort(tt_scores.begin(), tt_scores.end());
+    bool close = true;
+    for (size_t j = 0; j < cpu_scores.size(); ++j) {
+      const float a = cpu_scores[j], b = tt_scores[j];
+      const float mag = std::max(std::fabs(a), std::fabs(b));
+      const float ulp = mag > 0.0f ? std::ldexp(1.0f, std::ilogb(mag) - 7) : 0.0f;
+      if (std::fabs(a - b) > 2.0f * ulp) close = false;
+    }
+    CHECK(close);
+    const bool same_set = tt_sorted == cpu_sorted;
+    // Every returned weight is sigmoid of the UNBIASED logit at its OWN id,
+    // whatever the set was.
+    for (int64_t j = 0; j < K; ++j) {
+      const int32_t id = row_ids(tt_ids, j);
+      const float expect =
+          1.0f / (1.0f + std::exp(-host_logits[static_cast<size_t>(i * E + id)]));
+      CHECK(std::fabs(row_w(tt_w, j) - expect) < 2e-3f);
+    }
+    if (!same_set) continue;  // a bf16 tie swapped one slot; renorm is not comparable
+    // The padding slots do not contribute: the renormalized, routed weight is
+    // derived from exactly the K returned weights and matches the CPU row.
+    float tt_sum = 0.0f, cpu_sum = 0.0f;
+    for (int64_t j = 0; j < K; ++j) {
+      tt_sum += row_w(tt_w, j);
+      cpu_sum += row_w(cpu_w, j);
+    }
+    REQUIRE(tt_sum > 0.0f);
+    for (int64_t j = 0; j < K; ++j) {
+      const int32_t id = row_ids(cpu_ids, j);
+      int64_t tt_pos = -1;
+      for (int64_t s = 0; s < K; ++s)
+        if (row_ids(tt_ids, s) == id) tt_pos = s;
+      REQUIRE(tt_pos >= 0);
+      const float tt_renorm = row_w(tt_w, tt_pos) / tt_sum * RoutedScale;
+      const float cpu_renorm = row_w(cpu_w, j) / cpu_sum * RoutedScale;
+      CHECK(std::fabs(tt_renorm - cpu_renorm) < 5e-3f);
+    }
+  }
+}
 TEST_CASE("tt residency: freeing a buffer drops the weight-view shadows "
           "keyed inside it (stale-serve regression)") {
   if (!TenstorrentPresent()) {
@@ -17193,4 +17526,73 @@ TEST_CASE("kTENSTORRENT kGdnDecode state commit: in-place identity arm is bit-id
     g = saved_g;
     unsetenv("VT_TT_GDN_STATE_INPLACE");
   }
+}
+
+// MXFP4 host-dequant arm: the loader's DequantMxfp4ToBf16 emits a DENSE bf16
+// weight, so an MXFP4 expert serves through the dense bf16 kMatmulBT path --
+// never the keep-quant grouped GEMM (no MXFP4 keep-quant exists, and this arm
+// does not add one). The fixture is the on-disk 17-byte block shape: 16 packed
+// E2M1 bytes + 1 E8M0 scale per 32-element group. Band: the same plain-bf16
+// kMatmulBT envelope the neighbouring bf16 arms use (max_abs < 0.5 at this K);
+// the dequant is exact in bf16 (power-of-two scale), so the only error is the
+// matmul's own.
+TEST_CASE("kTENSTORRENT MXFP4 host-dequant weight through kMatmulBT matches the CPU dot") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  REQUIRE(vt::OpRegistered(vt::OpId::kMatmulBT, DeviceType::kTENSTORRENT));
+  constexpr int64_t M = 8, K = 64, N = 32;  // K/32 = 2 MXFP4 groups per row
+
+  std::mt19937 rng(20261218u);
+  std::vector<uint8_t> packed(static_cast<size_t>(N * K / 2));
+  std::vector<uint8_t> scale(static_cast<size_t>(N * K / 32));
+  for (auto& b : packed) b = static_cast<uint8_t>(rng() & 0xFF);
+  for (auto& s : scale) s = static_cast<uint8_t>(0x7E + (rng() % 4));  // 0.5 .. 4
+
+  std::vector<uint16_t> w_bf(static_cast<size_t>(N * K));
+  vllm::DequantMxfp4ToBf16(packed.data(), scale.data(), N, K, w_bf.data());
+  // The reference reads the F32 emitter, not the bf16 buffer that is fed to
+  // the device: a mutation of the dequant then moves only the device operand.
+  std::vector<float> w_f32(static_cast<size_t>(N * K));
+  vllm::DequantMxfp4ToF32(packed.data(), scale.data(), N, K, w_f32.data());
+
+  std::vector<uint16_t> a_bf(static_cast<size_t>(M * K));
+  for (auto& v : a_bf)
+    v = F32ToBf16Bits((static_cast<float>(rng() % 401) - 200.0f) / 100.0f);
+
+  Backend& backend = vt::GetBackend(DeviceType::kTENSTORRENT);
+  Queue q = backend.CreateQueue();
+  void* mem_a = backend.Alloc(a_bf.size() * 2);
+  void* mem_b = backend.Alloc(w_bf.size() * 2);
+  void* mem_o = backend.Alloc(static_cast<size_t>(M) * N * 4);
+  backend.Copy(q, mem_a, a_bf.data(), a_bf.size() * 2);
+  backend.Copy(q, mem_b, w_bf.data(), w_bf.size() * 2);
+  Tensor a = Tensor::Contiguous(mem_a, vt::DType::kBF16, Device{DeviceType::kTENSTORRENT, 0},
+                                {M, K});
+  Tensor b = Tensor::Contiguous(mem_b, vt::DType::kBF16, Device{DeviceType::kTENSTORRENT, 0},
+                                {N, K});
+  Tensor o = Tensor::Contiguous(mem_o, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                {M, N});
+  auto mm = reinterpret_cast<vt::MatmulFn>(
+      vt::GetOp(vt::OpId::kMatmulBT, DeviceType::kTENSTORRENT));
+  mm(q, o, a, b);
+  backend.Synchronize(q);
+  std::vector<float> out(static_cast<size_t>(M * N));
+  backend.Copy(q, out.data(), mem_o, out.size() * 4);
+  backend.Free(mem_a);
+  backend.Free(mem_b);
+  backend.Free(mem_o);
+
+  float worst = 0.0f;
+  for (int64_t i = 0; i < M; ++i)
+    for (int64_t j = 0; j < N; ++j) {
+      float ref = 0.0f;
+      for (int64_t k = 0; k < K; ++k)
+        ref += Bf16BitsToFloat(a_bf[static_cast<size_t>(i * K + k)]) *
+               w_f32[static_cast<size_t>(j * K + k)];
+      worst = std::max(worst, std::fabs(out[static_cast<size_t>(i * N + j)] - ref));
+    }
+  MESSAGE("MXFP4 dense-bf16 kMatmulBT worst abs err ", worst);
+  CHECK(worst < 0.5f);
 }

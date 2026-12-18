@@ -22,6 +22,7 @@
 
 #include <ttnn/operations/data_movement/bcast/bcast.hpp>
 #include <ttnn/operations/data_movement/repeat/repeat.hpp>
+#include <ttnn/operations/eltwise/unary/unary.hpp>
 #include <ttnn/operations/experimental/topk_large_indices/topk_large_indices.hpp>
 
 namespace vt::tenstorrent {
@@ -577,6 +578,36 @@ void ReluKernel(Queue&, Tensor& out, const Tensor& x) {
   MeshDevice& device = SharedMeshDevice();
   ttnn::Tensor dev_x = EnsureDevice2D(x, device);
   ttnn::Tensor dev_y = ttnn::relu(dev_x);
+  CommitDevice2D(out, std::move(dev_y));
+}
+
+// kClampSquareRelu: out = relu(clamp * tanh(x / clamp))^2, the NemoChonk
+// `squared_relu_tanh_clamp_scale` FFN activation. The tanh is the soft clamp
+// (tanh saturates to +-1, so the magnitude never exceeds `clamp`), the relu
+// precedes the square (a negative input is zero, not a positive square), and
+// the square is an elementwise multiply because this pin has no unary square.
+void ClampSquareReluKernel(Queue&, Tensor& out, const Tensor& x, float clamp) {
+  TT_OP_TRACE("ClampSquareRelu");
+  VT_CHECK(x.rank == 2 && out.rank == 2,
+           "tenstorrent kClampSquareRelu: only rank-2 tensors are supported");
+  VT_CHECK(IsFloatDType(x.dtype) && (out.dtype == DType::kF32 || out.dtype == DType::kBF16),
+           "tenstorrent kClampSquareRelu: float in, f32/bf16 out");
+  VT_CHECK(x.shape[0] == out.shape[0] && x.shape[1] == out.shape[1],
+           "tenstorrent kClampSquareRelu: out shape mismatch");
+  VT_CHECK(x.IsContiguous() && out.IsContiguous(),
+           "tenstorrent kClampSquareRelu: strided (non-contiguous) tensors are not supported");
+  VT_CHECK(std::isfinite(clamp) && clamp > 0.0f,
+           "tenstorrent kClampSquareRelu: clamp must be finite and positive");
+
+  MeshDevice& device = SharedMeshDevice();
+  ttnn::Tensor dev_x = EnsureDevice2D(x, device);
+  ttnn::Tensor dev_y = ttnn::tanh(ttnn::multiply(dev_x, 1.0f / clamp));
+  dev_y = ttnn::relu(ttnn::multiply(dev_y, clamp));
+  dev_y = ttnn::square(dev_y);
+  // The device chain runs in the bf16 staging dtype; an f32 destination needs
+  // an f32 shadow, or the host readback reinterprets bf16 pairs as f32
+  // (MulScalarKernel does the same widening).
+  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
   CommitDevice2D(out, std::move(dev_y));
 }
 
@@ -4155,6 +4186,9 @@ struct Registrar {
                reinterpret_cast<void*>(static_cast<AddFn>(&AddKernel)));
     RegisterOp(OpId::kRelu, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<ReluFn>(&ReluKernel)));
+    RegisterOp(OpId::kClampSquareRelu, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(
+                   static_cast<ClampSquareReluFn>(&ClampSquareReluKernel)));
     RegisterOp(OpId::kEmbedding, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<EmbeddingFn>(&EmbeddingKernel)));
     // TT-EMBED-DUAL-RESIDENCY: the SAME kernel serves the block-quant table
