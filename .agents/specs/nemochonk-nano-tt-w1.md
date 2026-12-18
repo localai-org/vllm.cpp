@@ -1,6 +1,9 @@
 # NemoChonk TT W1: the first Tenstorrent implementation wave
 
-Row `NEW-CANDIDATE-PORTS`. Issue `ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN`.
+Row `NEW-CANDIDATE-PORTS`. This wave's issue is
+`ISSUE-LOCAL-01MA3VXE262WRVDMNGY4CWK974` (W1-scoped). The W0 config,
+registration and tensor-census issue `ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN`
+stays OPEN and is not closed by this lane.
 Base `45e940730` (the head of `row/NEW-CANDIDATE-PORTS-nemochonk-tt`, PR
 #3635, which carries the W0 spec's `## TT backend plan`). This wave is the
 first slice of that plan's "First-wave scope".
@@ -25,7 +28,11 @@ The pin is recorded here once and this file is the authority for the wave.
 The tree's own pin (`src/vt/tenstorrent/tenstorrent_internal.h`) is advanced
 by a different lane, so this wave also carries a local build workaround: the
 new install marks `MeshDevice::mesh_command_queue()` deprecated, and three
-existing TT sources fail under `-Werror`. The wave builds with
+existing TT sources fail under `-Werror`:
+`src/vt/tenstorrent/tenstorrent_keepquant.cpp`,
+`src/vt/tenstorrent/tenstorrent_paged.cpp` and
+`src/vt/tenstorrent/tenstorrent_residency.cpp` (`tenstorrent_ops.cpp` mentions
+it only in comments). The wave builds with
 `-DCMAKE_CXX_FLAGS=-Wno-error=deprecated-declarations`, which touches no
 tracked file. The deprecation repair belongs to the pin-advance lane, not to
 this wave.
@@ -125,8 +132,8 @@ Measured 2026-12-18 on thalia's P150, `flock -x $HOME/gpu.lock`, `luwen reset`
 | 1 mutation | drop the clamp multiply (`relu(dev_y)` instead of `relu(dev_y * clamp)`) | RED: `max_abs_diff` 5.25 (clamp^2 6.25 - 1.0), saturation CHECK 5.25. Restored, rerun GREEN. |
 | 2 | `kSigmoidBiasTopK` k=10 | GREEN. No kernel change: `k_bucket = 16` already selects the padded bucket and slices the leading 10, so the padding experts are never gathered. The arm's first RED was the exact-set comparison (the device adds the biased score in bf16, the CPU reference sums in f32: one slot swapped at a 1-ulp difference). The test now asserts the score multisets agree within TWO bf16 ulps, K distinct in-range ids, and every weight equal to sigmoid of its own unbiased logit. |
 | 2 mutation | slice the padded bucket (`k_bucket` ids instead of `k`) | RED: `tenstorrent kSigmoidBiasTopK: device returned wrong element count`. Restored, rerun GREEN. |
-| 3 | NoPE MQA decode 16/1 x 256, bf16 KV | GREEN, `max_abs` 5.2e-5 against the local host MQA reference. The trace shows the arm reaches the DEVICE path (`[TT-TRACE] PA calling sdpa_decode`). The band was first 0.05, which a semantic error could not move; it is now 2e-3. FP8 KV stays refused and unclaimed. |
-| 3 mutation | swap the `dev_k` / `dev_v` operands of `paged_scaled_dot_product_attention_decode` | First attempt GREEN at the 0.05 band (the output shift is ~5e-3), which is why the band was tightened. At 2e-3: RED, `max_abs` 0.00511913. Restored, rerun GREEN. |
+| 3 | NoPE MQA decode 16/1 x 256, bf16 KV | GREEN at the final 2e-3 band (`wave1-mqa-green-2e3.log`: 1 test case passed, 2 assertions), `max_abs` 5.2e-5 against the local host MQA reference. The trace shows the arm reaches the DEVICE path (`[TT-TRACE] PA calling sdpa_decode`). The band was first 0.05, which a semantic error could not move; it is now 2e-3. FP8 KV stays refused and unclaimed. |
+| 3 mutation | swap the `dev_k` / `dev_v` operands of `paged_scaled_dot_product_attention_decode` | First attempt GREEN at the 0.05 band (`wave1-mqa-mutation-red.log`, 2/2 passed; the output shift is ~5.1e-3), which is why the band was tightened. At 2e-3: RED, `max_abs` 0.00511913 (`wave1-mqa-mutation-red-2e3.log`: `CHECK( 0.00511913 < 0.002 )`). Restored byte-for-byte (`cmp` against `HEAD`), rebuilt, rerun GREEN. |
 | 4 | MXFP4 host-dequant -> `kMatmulBT` | GREEN, `worst abs err 0.0273438` against the independent f32 dequant dot, well inside the neighbouring bf16 envelope (0.5). No keep-quant MXFP4 path is added or claimed. |
 | 4 mutation | halve the bf16 dequant emitter (`F32ToBF16(v * 0.5f)`), leaving the f32 reference intact | RED, `worst` 123.075. Restored. |
 | 5 | GDP | NOT IN THIS WAVE (the plan's next item). |
@@ -137,7 +144,8 @@ A pin-lane baseline observation, not caused by this wave: the existing
 widening gap repaired in piece 1, and its test also reads back without a
 `Synchronize`. It is reported here rather than repaired, because it is an
 existing op outside this wave's scope and the pin-advance lane owns the pin's
-reconciliation.
+reconciliation. Tracked by `ISSUE-LOCAL-01MA3VX6HBM5DV0ZATE5S6EAD0` (OPEN, not
+repaired here).
 
 ## Risks
 

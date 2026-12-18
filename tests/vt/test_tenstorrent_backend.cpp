@@ -2142,7 +2142,8 @@ TEST_CASE("kTENSTORRENT kPagedAttention NoPE MQA decode 16/1 x 256 bf16 KV "
   }
   // The measured error is 5.2e-5 (bf16 device sdpa on this shape); the band
   // is 2e-3, tight enough that swapping the K/V operands (a semantic error
-  // whose output shift is ~2e-2) reddens. A 0.05 band did not.
+  // whose output shift is ~5.1e-3, measured 0.00511913) reddens. A 0.05 band
+  // did not.
   CHECK(max_abs < 2e-3f);
 }
 
