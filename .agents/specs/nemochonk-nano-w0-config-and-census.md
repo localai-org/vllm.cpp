@@ -49,7 +49,7 @@ W0 adds no runtime kernel and runs no model.
   `layer_types`, `ffn_layer_types`, the GDP and MoE field mapping), and
   `tests/models/mistral/test_mistral_large5.py` (the config/pattern tests).
 - Secondary oracle `llama-cpp-nemochonk`: ggml-org/llama.cpp PR #35028 @
-  `56489a569ded577e5420cedb839c47f0b338a17a` (`.agents/oracles/llama-cpp-nemochonk.md`),
+  `80ca635e13fe0baadbb82861e5937b0400ce7ba2` (the PR #35028 merge commit; an earlier record pinned the draft head `56489a56`, superseded after a peer cross-check re-verified the commit metadata) (`.agents/oracles/llama-cpp-nemochonk.md`),
   `gateable = no` (open draft, text-only, no run recorded here).
 
 ## Scope
