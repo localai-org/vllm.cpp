@@ -1,0 +1,177 @@
+// vllm.cpp ORIGINAL - NemoChonk (Mistral 5 Nano) W1: the text-only CPU
+// reference forward and its independently gateable mechanisms.
+//
+// Owning row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1.
+// Upstream reference: Mistral's vLLM fork (.agents/oracles/mistral5-vllm-fork.md)
+// at 16916ca8 - vllm/models/mistral/mistral_large5/nvidia/{model,wide_residual,
+// mlp,moe,gdp}.py - plus the vendored FLA gated delta rule the GDP runs through.
+// Spec: .agents/specs/nemochonk-nano-w1-cpu-text-forward.md.
+//
+// WHAT THIS IS. The host (CPU) arm: a real forward over plain f32 buffers so
+// every mechanism is gateable before any GPU or the real checkpoint is
+// involved. It reads the W0 NemoChonkConfig. It is NOT the weight loader
+// (nemochonk_weights.h), NOT paged/decode, NOT DSA (refused by name), NOT MTP
+// or the vision tower (refused by name), and it makes no speed claim.
+//
+// DTYPE POLARITY. vLLM resolves ONE model dtype and every layer inherits it;
+// the released checkpoint is bf16. `NemoChonkDType` carries that explicitly.
+// In kBF16 the activation of each op is rounded to bf16 (the upstream store)
+// while every accumulation stays f32 (FLA loads bf16 to f32; RMSNormGated
+// computes in f32). kF32 is the exactness reference the gate compares against
+// a double transcription - a bf16 store absorbs reduction-order defects.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "vllm/model_executor/models/nemochonk.h"
+
+namespace vllm {
+
+// The activation/memory dtype of the host reference. The weights are held f32
+// with bf16 rounding applied at load; this controls the ACTIVATION store.
+enum class NemoChonkDType : uint8_t { kF32, kBF16 };
+
+// One wide-residual connection. `write_logit`/`retention_logit` are empty for a
+// READ-ONLY reader (the shortcut reader and the final readout).
+struct NemoChonkWideResidual {
+  std::vector<float> read_logit;       // [num_streams]
+  std::vector<float> write_logit;      // [num_streams]
+  std::vector<float> retention_logit;  // [num_streams]
+};
+
+struct NemoChonkExpertWeights {
+  std::vector<float> w1;  // [expert_hidden, latent]
+  std::vector<float> w2;  // [latent, expert_hidden]
+};
+
+struct NemoChonkMoEWeights {
+  std::vector<float> gate;         // [num_experts, hidden]
+  std::vector<float> router_bias;  // [num_experts]
+  std::vector<NemoChonkExpertWeights> experts;
+  std::vector<float> down;       // [latent, hidden]
+  std::vector<float> norm;       // [latent]
+  std::vector<float> up;         // [hidden, latent]
+  std::vector<float> shared_w1;  // [shared_hidden, hidden]
+  std::vector<float> shared_w2;  // [hidden, shared_hidden]
+};
+
+struct NemoChonkGdpWeights {
+  std::vector<float> wq;       // [q_heads*qk_dim, hidden]
+  std::vector<float> wk;       // [q_heads*householder*qk_dim, hidden]
+  std::vector<float> wv;       // [v_heads*householder*v_dim, hidden]
+  std::vector<float> wo_gate;  // [v_heads*v_dim, hidden]
+  std::vector<float> wo;       // [hidden, v_heads*v_dim]
+  std::vector<float> q_conv;   // [q_heads*qk_dim, conv_kernel]
+  std::vector<float> k_conv;   // [q_heads*householder*qk_dim, conv_kernel]
+  std::vector<float> v_conv;   // [v_heads*householder*v_dim, conv_kernel]
+  std::vector<float> w_decay;  // [v_heads, hidden]
+  std::vector<float> w_beta;   // [v_heads*householder, hidden]
+  std::vector<float> a_log;    // [v_heads] f32 upstream
+  std::vector<float> dt_bias;  // [v_heads] f32 upstream
+  std::vector<float> o_norm;   // [v_heads*v_dim]
+};
+
+// One MIXER block: a GDP or DSA mixer plus its optional FFN (- dense / E MoE).
+struct NemoChonkBlockWeights {
+  std::vector<float> attn_norm;  // [hidden]
+  NemoChonkWideResidual attn_conn;
+  NemoChonkWideResidual shortcut_reader;  // read-only; MoE only
+  std::vector<float> shortcut_norm;       // [hidden]; MoE only
+  NemoChonkGdpWeights gdp;                // M mixer
+  std::vector<float> ffn_norm;            // [hidden]
+  NemoChonkWideResidual ffn_conn;
+  std::vector<float> dense_w1;  // [dense_hidden, hidden]
+  std::vector<float> dense_w2;  // [hidden, dense_hidden]
+  NemoChonkMoEWeights moe;
+};
+
+struct NemoChonkHostWeights {
+  NemoChonkDType dtype = NemoChonkDType::kBF16;
+  std::vector<float> embed;                   // [vocab, hidden]
+  std::vector<float> final_norm;              // [hidden]
+  NemoChonkWideResidual readout;              // read-only
+  std::vector<float> output;                  // [vocab, hidden] (untied)
+  std::vector<NemoChonkBlockWeights> blocks;  // one per mixer block
+  // False until a loader (or a test) fills every tensor. The forward refuses by
+  // name on false rather than computing on zeros.
+  bool materialized = false;
+};
+
+// ─── independently gateable mechanisms ─────────────────────────────────────
+// Each mirrors one upstream function and is public so the gate can compare it
+// against an independent reference: a mechanism can be missing while the
+// argmax is unchanged, so a tokens-only comparison cannot see a dropped one.
+
+// moe.py:195-199 / mlp.py:38-56. `round_clamped` mirrors the MoE's
+// `clamped.to(input.dtype)` before the square; the dense FFN squares in f32.
+void NemoChonkClampedRelu2(std::vector<float>* x, double clamp_scale, NemoChonkDType dtype,
+                           bool round_clamped);
+
+// moe.py:105-192. logits [tokens, experts], bias [experts]. Selects by
+// `sigmoid(logits)+bias` in score space (or `logits+bias` in logit space),
+// then weights are the renormalized UNbiased sigmoid scores times
+// routed_scale.
+void NemoChonkRouter(const std::vector<float>& logits, int64_t tokens, int64_t experts,
+                     const std::vector<float>& bias, int64_t top_k, double routed_scale,
+                     const std::string& bias_space, std::vector<int32_t>* ids,
+                     std::vector<float>* weights);
+
+// wide_residual.py:441-444. streams [tokens, streams*hidden] -> [tokens, hidden].
+void NemoChonkWideRead(const std::vector<float>& streams, int64_t tokens, int64_t hidden,
+                       const std::vector<float>& read_logit, std::vector<float>* out);
+
+// wide_residual.py:473-484 (and the fused kernel :176-202).
+// streams'[s] = streams[s]*retention[s] + update*write[s],
+// write[s] = 2*sigmoid(write_logit[s]),
+// retention[s] = 1 - max_forget*sigmoid(-retention_logit[s]).
+void NemoChonkWideWrite(const std::vector<float>& streams, const std::vector<float>& update,
+                        int64_t tokens, int64_t hidden, const NemoChonkWideResidual& connection,
+                        double max_forget, NemoChonkDType dtype, std::vector<float>* out);
+
+// wide_residual.py:441-444 at the model end (no write).
+void NemoChonkWideReadout(const std::vector<float>& streams, int64_t tokens, int64_t hidden,
+                          const std::vector<float>& read_logit, std::vector<float>* out);
+
+// The gated delta rule over ONE sequence, with `householder` steps per token.
+//   q    [tokens, heads, key_dim]
+//   k    [tokens, heads, householder, key_dim]
+//   v    [tokens, heads, householder, value_dim]
+//   g    [tokens, heads]              log decays (already softplus'd)
+//   beta [tokens, heads, householder]
+//   state [heads, value_dim, key_dim] in and out
+//   out  [tokens, heads, value_dim]
+// Decay applies on the FIRST step only and q is read on the LAST step only
+// (gdp.py:122-147); q and k are L2-normalized with eps 1e-6 and q is scaled by
+// key_dim**-0.5 (fused_recurrent.py:131-135,646). The rank-1 update is the one
+// src/vt/cpu/cpu_ops.cpp::KdaHeadTokenStep already implements.
+void NemoChonkGdpRecurrence(const std::vector<float>& q, const std::vector<float>& k,
+                            const std::vector<float>& v, const std::vector<float>& g,
+                            const std::vector<float>& beta, int64_t tokens, int64_t heads,
+                            int64_t householder, int64_t key_dim, int64_t value_dim,
+                            std::vector<float>* state, std::vector<float>* out);
+
+// Refuse one DSA (`*`) sublayer BY NAME. The message names the sublayer, the
+// mechanism, the row and the issue.
+[[noreturn]] void NemoChonkRefuseDsa(int64_t sublayer_index);
+
+// Checks every weight the forward will touch against the config-derived shape
+// and throws naming the first missing/mis-sized field. The forward calls it
+// before computing (the materialized contract).
+void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHostWeights& weights);
+
+// The text forward for one sequence. Returns [tokens, vocab] f32 logits.
+// A `*` sublayer refuses by name (NemoChonkRefuseDsa).
+std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
+                                    const NemoChonkHostWeights& weights,
+                                    const std::vector<int32_t>& token_ids);
+
+// ─── shared numeric helpers the components and the gate both use ───────────
+float NemoChonkBf16Round(float x);
+void NemoChonkRmsNorm(const float* x, const float* weight, float* out, int64_t rows, int64_t cols,
+                      double eps);
+// out[M,N] = x[M,K] @ w[N,K]^T (torch Linear orientation, w row-major [N,K]).
+void NemoChonkLinear(const float* x, const float* w, float* out, int64_t m, int64_t k, int64_t n);
+
+}  // namespace vllm
