@@ -102,8 +102,11 @@ std::vector<float> Linear(const std::vector<float>& x, const std::vector<float>&
   return out;
 }
 
-std::vector<float> DenseFfn(const NemoChonkConfig& c, const NemoChonkBlockWeights& b,
-                            const std::vector<float>& x, int64_t tokens, NemoChonkDType dtype) {
+}  // namespace
+
+std::vector<float> NemoChonkDenseFfn(const NemoChonkConfig& c, const NemoChonkBlockWeights& b,
+                                    const std::vector<float>& x, int64_t tokens,
+                                    NemoChonkDType dtype) {
   const int64_t hidden = c.dim;
   const int64_t inter = c.hidden_dim;
   std::vector<float> h = Linear(x, b.dense_w1, tokens, hidden, inter, dtype);
@@ -112,8 +115,9 @@ std::vector<float> DenseFfn(const NemoChonkConfig& c, const NemoChonkBlockWeight
   return Linear(h, b.dense_w2, tokens, inter, hidden, dtype);
 }
 
-std::vector<float> SharedExpert(const NemoChonkConfig& c, const NemoChonkMoEWeights& w,
-                                const std::vector<float>& x, int64_t tokens, NemoChonkDType dtype) {
+std::vector<float> NemoChonkSharedExpert(const NemoChonkConfig& c, const NemoChonkMoEWeights& w,
+                                         const std::vector<float>& x, int64_t tokens,
+                                         NemoChonkDType dtype) {
   const int64_t hidden = c.dim;
   const int64_t inter = c.moe.expert_hidden_dim * c.moe.num_shared_experts;
   std::vector<float> h = Linear(x, w.shared_w1, tokens, hidden, inter, dtype);
@@ -125,9 +129,9 @@ std::vector<float> SharedExpert(const NemoChonkConfig& c, const NemoChonkMoEWeig
 // moe.py:277-453. `ffn_input` is the post-attention normed tensor the shared
 // expert reads; `shortcut` is the normed PRE-attention residual the router and
 // routed down-projection read.
-std::vector<float> MoeForward(const NemoChonkConfig& c, const NemoChonkBlockWeights& b,
-                              const std::vector<float>& shortcut, int64_t tokens,
-                              NemoChonkDType dtype) {
+std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& c, const NemoChonkBlockWeights& b,
+                                       const std::vector<float>& shortcut, int64_t tokens,
+                                       NemoChonkDType dtype) {
   const int64_t hidden = c.dim;
   const int64_t latent = c.moe.expert_latent_dim;
   const int64_t inter = c.moe.expert_hidden_dim;
@@ -168,8 +172,9 @@ std::vector<float> MoeForward(const NemoChonkConfig& c, const NemoChonkBlockWeig
 }
 
 // gdp.py:687-808, :1526-1573. One GDP mixer over a sequence.
-std::vector<float> GdpForward(const NemoChonkConfig& c, const NemoChonkGdpWeights& w,
-                              const std::vector<float>& x, int64_t tokens, NemoChonkDType dtype) {
+std::vector<float> NemoChonkGdpForward(const NemoChonkConfig& c, const NemoChonkGdpWeights& w,
+                                       const std::vector<float>& x, int64_t tokens,
+                                       NemoChonkDType dtype) {
   const int64_t hidden = c.dim;
   const int64_t heads = c.gdp.n_v_heads;
   const int64_t qk_dim = c.gdp.qk_head_dim;
@@ -203,9 +208,14 @@ std::vector<float> GdpForward(const NemoChonkConfig& c, const NemoChonkGdpWeight
   for (int64_t t = 0; t < tokens; ++t) {
     for (int64_t h = 0; h < heads; ++h) {
       const float decay = decay_raw[static_cast<size_t>(t * heads + h)];
-      g[static_cast<size_t>(t * heads + h)] =
-          -std::exp(w.a_log[static_cast<size_t>(h)]) *
-          Softplus(decay + w.dt_bias[static_cast<size_t>(h)]);  // gdp.py:678
+      float log_decay = -std::exp(w.a_log[static_cast<size_t>(h)]) *
+                        Softplus(decay + w.dt_bias[static_cast<size_t>(h)]);  // gdp.py:678
+      // gdp.py:679-680: `log_decay.clamp_min(lower_bound)` when the config sets
+      // one (mistral.py:572 maps gdp.decay.lower_bound; null on the pinned file).
+      if (c.gdp.decay_lower_bound) {
+        log_decay = std::max(log_decay, static_cast<float>(*c.gdp.decay_lower_bound));
+      }
+      g[static_cast<size_t>(t * heads + h)] = log_decay;
     }
   }
   std::vector<float> beta(static_cast<size_t>(tokens * heads * householder));
@@ -223,8 +233,6 @@ std::vector<float> GdpForward(const NemoChonkConfig& c, const NemoChonkGdpWeight
   RmsNormGroups(gated, w.o_norm, tokens, v_dim, c.norm_eps, dtype, &normed);
   return Linear(normed, w.wo, tokens, gate_width, hidden, dtype);
 }
-
-}  // namespace
 
 // ─── shared numeric helpers ────────────────────────────────────────────────
 
@@ -568,10 +576,14 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
       }
       NemoChonkRefuseDsa(sublayer);
     }
-    mixer_out = GdpForward(config, bw.gdp, mixer_norm, tokens, dtype);
+    mixer_out = NemoChonkGdpForward(config, bw.gdp, mixer_norm, tokens, dtype);
 
+    // Not `&residual`: NemoChonkWideWrite zeroes its output before it reads the
+    // streams, so writing in place would drop the retention term.
+    std::vector<float> written;
     NemoChonkWideWrite(residual, mixer_out, tokens, hidden, bw.attn_conn, max_forget, dtype,
-                       &residual);
+                       &written);
+    residual = std::move(written);
 
     if (ffn == "none") continue;
 
@@ -584,14 +596,15 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
 
     std::vector<float> update;
     if (ffn == "dense") {
-      update = DenseFfn(config, bw, ffn_norm, tokens, dtype);
+      update = NemoChonkDenseFfn(config, bw, ffn_norm, tokens, dtype);
     } else {
-      std::vector<float> routed = MoeForward(config, bw, shortcut, tokens, dtype);
-      std::vector<float> shared = SharedExpert(config, bw.moe, ffn_norm, tokens, dtype);
+      std::vector<float> routed = NemoChonkMoeForward(config, bw, shortcut, tokens, dtype);
+      std::vector<float> shared = NemoChonkSharedExpert(config, bw.moe, ffn_norm, tokens, dtype);
       update.resize(routed.size());
       for (size_t i = 0; i < routed.size(); ++i) update[i] = routed[i] + shared[i];
     }
-    NemoChonkWideWrite(residual, update, tokens, hidden, bw.ffn_conn, max_forget, dtype, &residual);
+    NemoChonkWideWrite(residual, update, tokens, hidden, bw.ffn_conn, max_forget, dtype, &written);
+    residual = std::move(written);
   }
 
   // Final readout + norm + untied lm_head (model.py:750-768, :831).
