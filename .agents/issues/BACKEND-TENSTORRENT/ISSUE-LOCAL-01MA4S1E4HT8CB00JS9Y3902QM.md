@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MA4S1E4HT8CB00JS9Y3902QM
 Title: qwen35 TT gate proof list asserts kEmbedding on the keep-quant arm, which dispatches kEmbeddingQuant
 Row: BACKEND-TENSTORRENT
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-18
 Updated: 2026-12-18
-Closed: -
+Closed: 2026-12-18
 
 ## Problem
 
@@ -19,3 +19,9 @@ This is a stale proof list, not a backend defect: the arm does gather, through t
 ## Resolution
 
 -
+
+- 2026-12-18 (helper, row/BACKEND-TENSTORRENT-anchor-recapture): the proof
+  list is arm-aware now: the keep-quant arm asserts kEmbeddingQuant, the bf16
+  arm keeps kEmbedding. Red before: `op 4 was never dispatched on device type
+  6` with 146/147 assertions. Green after (P150, flock mutex, taskset 32-63,
+  9cca6a3e893 install): 147/147 assertions, exit 0, 155 s.
