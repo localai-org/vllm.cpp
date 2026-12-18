@@ -233,9 +233,14 @@ Closest existing implementations, by symbol:
 
 Two census claims CORRECTED against the tree:
 
-1. There is no Householder / delta-product code anywhere in `src/`, `include/`
-   or `tests/` (a tree-wide search returns nothing). TRUE: the GDP is genuinely
-   new math, not a re-parameterized GDN.
+1. ~~There is no Householder / delta-product code anywhere in `src/`, `include/`
+   or `tests/` (a tree-wide search returns nothing). TRUE~~ FALSIFIED by W0's
+   own code: `src/vllm/model_executor/models/nemochonk_config.cpp:238,359-360`
+   parse and validate `gdp.num_householder`, and
+   `include/vllm/model_executor/models/nemochonk.h:64` declares the field (the
+   fixture and test carry it too). The claim was true of the pre-W0 tree; what
+   remains true is that the GDP delta-product math is genuinely new, not a
+   re-parameterized GDN.
 2. Kolibri-style sparse/indexed attention DOES exist in this tree
    (`include/vllm/model_executor/models/kolibri1_sparse.h`, `kSparseSink = 8`
    and `kSparseRecent = 128`). An earlier claim that no sparse attention
@@ -326,6 +331,121 @@ new checkpoint field is refused by name rather than ignored.
 One pull request carrying the spec, the records and the implementation (the
 `NEW-CANDIDATE-PORTS` row claim answer; no `developer-preferences.md` exists in
 this clone, so the repository default of one pull request applies).
+
+## TT backend plan
+
+Planning and readiness only. This wave writes NO Tenstorrent op: the tt-metal pin
+is being advanced on a parallel lane, and TT code must not be written against a
+pin that may move. Every registration and refusal cited below exists at this
+branch's head. Unless another file is named, a bare `:NNNN` is a line in
+`src/vt/tenstorrent/tenstorrent_ops.cpp`, whose registrar is the block
+`:4147-4295`.
+
+### TT op gap table
+
+One row per NemoChonk component. "Reach" is the TT registration the component
+can use today, "Gap" is what it lacks, "Verdict" is the first-wave call.
+
+| Component | Existing TT reach | Gap | Verdict |
+|---|---|---|---|
+| DSA top-2048 indexer | `kDsaIndexerLogits` `:4244` (kernel `:3690`); `kDsaTopkSelect` `:4247` (kernel `:3802`) | The selection is HOST-staged through the CPU reference (`:3795-3823`): the only device top-k is `topk_large_indices`, which needs bf16 and a k multiple of 16 and leaves ties to the substrate, so an f32 selection with an exact tie rule cannot run on it. `kPagedAttention` has no index-set input (`PagedAttentionArgs`, `include/vt/ops.h:2014`). | extend |
+| Sparse MQA attention (16 q / 1 KV head, head_dim 256, NoPE, FP8 KV rows with per-128 scales on the reference) | `kPagedAttention` `:4255` (`tenstorrent_paged.cpp:1934`); the GQA ratio check (`tenstorrent_paged.cpp:1973`) and the `d % 32` tile check (`:1171`) both accept 16/1 x 256 | fp8 KV is REFUSED (`tenstorrent_paged.cpp:1960-1961`); no index-set input; NoPE means no rope op is needed (`kRopeNeox` `:4206` is unused) | extend |
+| GDP mixer (3 Householder steps per token) | The GDN family: `kGdnPrefill` `:4270`, `kGdnDecode` `:4277`, `kGdnSpecDecode` `:4279`, `kGdnStateGather` `:4282`, `kGdnStateScatter` `:4284`, `kGdnPostConv` `:4287` | `kKdaGatedDeltaRule` is a vt OpId (`include/vt/ops.h:105`) with NO TT registration, and no Householder or delta-product code exists anywhere in the tree (a tree-wide search finds the name only in the NemoChonk config, header, fixture and test, `.agents/oracles/mistral5-vllm-fork.md`, and this spec) | new op |
+| Latent + shortcut + shared MoE with biased sigmoid router | `kMatmulBTQuantGrouped` `:4172`, `kMoeSiluMul` `:4181`, `kMoeCombine` `:4183`, `kSharedExpertGate` `:4186`, `kSigmoidBiasTopK` `:4189`, `kMoeRouterTopK` `:4192`, `kSigmoidGateBf16` `:4289` | `SigmoidBiasTopK` pads k to a multiple of 16 on the substrate's bf16 row-major top-k (`:2921-2932`); the latent up/down, the shortcut reader and the shared-expert compose are not one op | extend |
+| MXFP4 experts | `kKeepQuantDecode` `:4168` with the GGUF decode set `kQ4_K/kQ5_K/kQ6_K/kQ8_0` (`tenstorrent_keepquant.cpp:1070-1075`) and the `kMatmulBTQuant` set of k/IQ encodings (`:1127-1137`) | NO MXFP4 keep-quant path: the encoding appears nowhere in `tenstorrent_keepquant.cpp` (`kMXFP4`, `include/vt/dtype.h:144`, is CPU-only today) | new op (deferred: wave 1 host-dequantizes) |
+| Wide residual 3-stream read/write | `kAdd` `:4154`; the residual out-pointer of `RmsNormKernel` (`:799`); `kQwen4ExpGatedResidual` `:4225` / `WriteBack` `:4228` | `kResidualRmsNorm` is a vt OpId (`include/vt/ops.h:927`) with no TT registration, and the 3-stream retention readout (init, max_forget) is not the hyper-connection shape | extend |
+| Clamped squared-ReLU FFN | `kRelu` `:4156` | `kMoeRelu2` is a vt OpId (`include/vt/ops.h:480`) with no TT registration, and no clamp-then-square exists | new op |
+| MTP head | `kMatmul` `:4150`, `kGreedyArgmax` `:4257`, `kGreedyRejectionSample` `:4259` | No generic MTP/draft-verify op on TT; the block composition is model-level | extend |
+| Pixtral vision tower | None. `kConv2d` is a vt OpId (`include/vt/ops.h:439`) and the registrar holds no 2-D convolution (only `kDFlashGroupedConv` `:4203`, `kQwen4ExpPleConv` `:4235`, `kCausalConv1d*` `:4268-4274` and `kGdnPostConv` `:4287`) | conv2d plus the tower's norm/attention composition | new op (out of first wave: CPU-only) |
+| Tekken tokenizer | Host tokenizer (`src/vllm/tokenizer/tokenizer.cpp:39-46`, dispatched at `:513`) | None: it never reaches a backend | reuse (host-only) |
+
+Verdicts over the 10 components: **reuse 1, extend 5, new op 4**.
+
+### First-wave scope
+
+The proposed first TT wave serves TEXT-ONLY decode:
+
+- Host-dequantized MXFP4 experts. The loader's MXFP4 dequant
+  (`src/vllm/model_executor/model_loader/mxfp4_dequant.cpp`; `DequantMxfp4ToBf16`
+  documented at `mxfp4_dequant.h:82-96`) emits a DENSE BF16 weight, so this arm
+  serves through the dense bf16 GEMM path (`kMatmulBT` `:4152` or
+  `kBatchedMatmul` `:4238`), NOT the grouped keep-quant path.
+  `kMatmulBTQuantGrouped` requires PACKED block-quant weights and refuses
+  anything outside {Q4_K,Q5_K,Q6_K,Q8_0,Q8_K,IQ1_S,IQ1_M,IQ2_XXS,IQ2_XS}
+  (`tenstorrent_keepquant.cpp:1286-1301`, dtype check `:1327-1346`). No TT
+  keep-quant MXFP4 is claimed.
+- Dense squared-ReLU FFN and the shared-expert MoE. The MoE side composes on
+  registered primitives, but the squared-ReLU does not: TT registers `kRelu`
+  (`:4156`) and `kMulScalar` (`:4214`) and no elementwise multiply or square, so
+  clamp-then-square cannot be composed. Per the table's new-op verdict, W1 needs
+  ONE new TT elementwise registration (clamp+square); until it lands the piece
+  stays on CPU and is not claimed.
+- NoPE MQA attention through the index-set-free `kPagedAttention` path on the
+  32 GDP layers only. The 8 DSA layers are refused BY NAME, with the same
+  boundary-message shape as `NemoChonkForwardRefusal()`.
+- The GDP mixer on those 32 layers is the new-op risk. If it is not ready when
+  the wave starts, the 32 GDP layers are refused by name too and the wave is the
+  shared op work alone; it never serves a GDP layer through a placeholder.
+- Out of scope: the vision tower, MTP, FP8 KV (per-128 scales; the pinned
+  config sets `dsa.fp8_kv_cache` true, so bf16 KV is a deliberate first-wave
+  narrowing), and any keep-quant MXFP4.
+
+| Piece | Existing gate | New test |
+|---|---|---|
+| NoPE MQA attention, 16 q / 1 KV, head_dim 256 | `tests/vt/test_tenstorrent_backend.cpp:1651` (causal GQA), `:1854` (pure decode), `tests/vt/test_ops_paged_attn.cpp` | A decode-only arm at 16/1 x 256, block 32, no rope, within the bf16 envelope of the CPU `kPagedAttention` |
+| Dense relu2 + shared-expert MoE | `:341` (`kRelu`), `:907` (`kMoeSiluMul`), `:970` (`kMoeCombine`), `:6315` (`kSigmoidGateBf16`) | A `kSigmoidBiasTopK` k=10 arm (the pinned `num_experts_per_tok`, padded to 16) and a clamp-then-square relu2 arm against the CPU reference |
+| Host-dequantized MXFP4 experts | `tests/vllm/model_executor/layers/test_linear_method.cpp` (CPU MXFP4) | A 17-byte-block fixture dequantized by the loader, fed to `kMatmulBT` (or `kBatchedMatmul`), compared with the CPU MXFP4 dot |
+| GDP mixer on the 32 GDP layers | The `kGdn*` arms `:3470`, `:4536`, `:5015`, `:5859` | A Householder-product unit test against the fork's math, then a TT arm |
+| DSA refusal | none | The 8 DSA layer indices each assert their named refusal |
+| Model entry | none | New `tests/vllm/models/test_nemochonk_tt.cpp`: a tiny synthetic NemoChonk config decodes on TT and matches the CPU backend token for token |
+
+### The pin dependency
+
+The tree's current tt-metal pin is `bfd2468bf19` (2026-12-07, recorded at
+`src/vt/tenstorrent/tenstorrent_internal.h:138`). A pin advance is running on a
+parallel lane, whose install prefix is `/tmp/ttmetal-freshen-20261218/install`.
+The advance lane builds `9cca6a3e89` PLUS the three recorded portability
+commits: its source head was `6d4d8323dc` at the time of this plan, and its
+`configure.log` reads `0.85.0-dev20261207+742.6d4d8323dc`. The built revision is
+therefore not `9cca6a3e89` alone. CMake resolves TT-Metalium/TT-NN from that
+install (`CMakeLists.txt:331-350`, `-DVLLM_CPP_TENSTORRENT=ON`).
+
+The TT wave MUST record the exact installed revision read from the install
+tree (not the advance target) in this spec before its first line of TT code,
+together with the install prefix. Do not write TT code against the old install without recording which pin
+it contained: a kernel written against a moving pin is unverifiable, and a green
+build against the wrong install is the failure mode this note exists to stop.
+
+### Lane readiness checklist
+
+Implementation starts only when every item is true.
+
+- [ ] The advanced tt-metal pin is installed at
+      `/tmp/ttmetal-freshen-20261218/install`, and its commit sha and date are
+      recorded here.
+- [ ] The W0 pull request (`row/NEW-CANDIDATE-PORTS-nemochonk-w0`) is merged, so
+      the config, registration and census are on `main`.
+- [ ] The device smoke recipe is verified at that pin on the attached P150
+      (host thalia), with the build command and the log path recorded here.
+- [ ] The gate suites are named: `test_tenstorrent_backend`
+      (`tests/CMakeLists.txt:3421`), `test_ops_paged_attn`, and the new
+      `test_nemochonk_tt`.
+- [ ] The checkpoint is staged. The 95B download is IN FLIGHT, coordinated with
+      the burn-vllm peer session; the exact staging path is pinned in the record
+      when it lands. Each file is verified against its published LFS sha256
+      before use (hashes held by this census, repo commit
+      `9cd610c3f4de49ebdaed5ca745acee74757713d6`):
+
+      These are the published names at that revision; any staging rename must
+      be stated here when the path is pinned.
+
+      | File | sha256 |
+      |---|---|
+      | `consolidated-00001-of-00004.safetensors` | `f7a6ffbcbe96242076b318ede8d13e9e38564722a32408d8518a8120ba25ba3e` |
+      | `consolidated-00002-of-00004.safetensors` | `6b7d762f3d42c0814af95b8072eeb80cf6fdf84bce5a11872cc76d8d7b5f156e` |
+      | `consolidated-00003-of-00004.safetensors` | `c223213ae9037270e62d21d140c9df7dea0811c7f7cd5586b2cb1eeb59e3e1c5` |
+      | `consolidated-00004-of-00004.safetensors` | `259048d286b6ba23b26c9664336be73976a7d9f296ac975420152c9a26b5bf54` |
+      | `tekken.json` | `27aeaa4a09f008272de4fb4636d39e11822ac0fe6b6c7431344a191d8f1bb70c` |
 
 ## Now
 
