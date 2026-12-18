@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MA4S1BWE0H7WSR7P721EN1BR
 Title: qwen35-q4km TT capture pair drifted on both tt-metal pins: band-internal re-roll, re-derived
 Row: BACKEND-TENSTORRENT
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-18
 Updated: 2026-12-18
-Closed: -
+Closed: 2026-12-18
 
 ## Problem
 
@@ -20,4 +20,25 @@ The pair was last re-derived 2026-09-12 (commit 2415a6b22) and 138 commits touch
 
 ## Resolution
 
--
+- 2026-12-18 (helper, row/BACKEND-TENSTORRENT-anchor-recapture): re-derived
+  the TT capture pair on the 9cca6a3e893 install and re-gated GREEN.
+  Classification A: at the first drift cell (2,2) the recorded anchor is 11,
+  the CPU engine is 303, and the TT engine is 303 (the oracle greedy), so the
+  CPU engine no longer matches the anchor.
+  Fresh TT capture: 88/256 cells changed from the committed anchor
+  (old (2,2)=11 quoted, new (2,2)=303). The old anchor's teacher-forced gap at
+  that cell was 250 mnats, and the new token is the oracle greedy, so the
+  first divergence is a band-internal near-tie re-roll, not a forward
+  divergence. The rest of the changed cells are the cascade after it.
+  Gap re-derived with the pinned recipe (scripts/qwen35-q4km-neartie-gap.sh:
+  python 3.12.13, torch 2.7.1+cpu, transformers 5.8.1, dequant artifact
+  sha256 946f72d34d8ac6e68429c50d88b61c55499c5c6c7fcd3197e842618f9c0f50a5):
+  new pair max gap 250 mnats, 0 cells above the 500-mnat band.
+  Re-gate (P150, flock mutex, taskset 32-63): SUCCESS, 147/147 assertions,
+  16/16 prompts (10 strict + 6 near-tie), max gap 0.25 nats @ (4,12),
+  0 forward-divergent, exit 0.
+  Caveat recorded: the CPU arm is a different numerical path from the TT arm
+  (92/256 cells differ overall), so "CPU != anchor" holds at the drift cell
+  but is not specific to it; the band re-derivation is the load-bearing proof.
+  Old-pin arm: first drift (0,0) engine=7172 anchor=279 (gap 0), a non-near-tie
+  divergence on the retiring pin, not adjudicated here.
