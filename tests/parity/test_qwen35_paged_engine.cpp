@@ -276,7 +276,13 @@ void RunGate(const std::string& golden_subdir, const char* label,
   // entries are the GEMM/MLP pair that differs per arm (see RunGate's
   // keep_quant comment).
   const std::vector<vt::OpId> kGdnOps = {
-      vt::OpId::kEmbedding,        vt::OpId::kRmsNorm,
+      // The gather table is the arm's own: a block-quantized embedding table
+      // (the q4km vehicle's Q6_K token_embd) dispatches kEmbeddingQuant, the
+      // elementwise table kEmbedding (vt::Embedding selects on the table dtype,
+      // ops.cpp). The keep-quant arm never reaches kEmbedding, so asserting it
+      // there proves nothing and fails on the op it does not dispatch.
+      keep_quant ? vt::OpId::kEmbeddingQuant : vt::OpId::kEmbedding,
+      vt::OpId::kRmsNorm,
       vt::OpId::kRmsNormGated,
       vt::OpId::kCausalConv1dFwd,  vt::OpId::kCausalConv1dUpdate,
       vt::OpId::kGdnPrefill,       vt::OpId::kGdnDecode,
