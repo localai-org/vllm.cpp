@@ -1053,9 +1053,14 @@ TEST_CASE("NemoChonk MoE combine latent norm order and shared expert mirror the 
                 "the output equals norm(up(combine)): the norm follows `up`, or the "
                 "two orders coincide on this fixture");
 
-  // `expert_latent_rms_norm` is consulted, not assumed: with it false the up
-  // projection reads the raw combine, so the answer differs from the
-  // normalized arm and matches the double reference with the norm removed.
+  // The flag-off arm is synthetic. The fork applies the latent RMSNorm
+  // unconditionally (nvidia/moe.py:450-451) and refuses a config whose
+  // `expert_latent_rms_norm` is not true (configs/mistral.py:524-529). The
+  // loader mirrors that refusal, so no parsed config reaches this arm. The
+  // test sets the flag false on the struct after parsing. With the flag
+  // false, the up projection reads the raw combine. The answer then differs
+  // from the normalized arm and matches the double reference with the norm
+  // removed.
   config.moe.expert_latent_rms_norm = false;
   const std::vector<float> got_off =
       vllm::NemoChonkMoeForward(config, block, shortcutf, tokens, NemoChonkDType::kF32);

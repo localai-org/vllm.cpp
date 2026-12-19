@@ -48,8 +48,11 @@ struct NemoChonkMoeConfig {
   int64_t num_shared_experts = 0;
   int64_t expert_latent_dim = 0;
   double routed_scale = 1.0;
-  bool expert_latent_rms_norm = false;
-  bool shortcut_moe_pos1 = false;
+  // Mistral's vLLM fork requires both flags to be true
+  // (configs/mistral.py:523-524), and the parser refuses any other value, so
+  // the defaults carry the only value a parsed config can hold.
+  bool expert_latent_rms_norm = true;
+  bool shortcut_moe_pos1 = true;
   bool use_load_balancing_bias = false;
   std::string experts_fake_quant;
   std::string renorm_strategy;
