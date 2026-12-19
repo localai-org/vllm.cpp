@@ -3575,9 +3575,17 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
   const ModelRegistration& registration = ModelRegistry::Resolve(config);
   // NemoChonk (Mistral 5 Nano, row NEW-CANDIDATE-PORTS): the params.json parsed
   // and the architecture resolved, so this refusal is reached after the
-  // registration and BEFORE any shard is opened. The Mistral-native
-  // consolidated safetensors layout has no weight-map reader in W0, and the
-  // factory behind this registration refuses it by name as well.
+  // registration and BEFORE any shard is opened. W1 gave the factory behind
+  // this registration a reader for the consolidated safetensors layout and a
+  // CPU text forward, so the factory no longer refuses the layout by name. It
+  // refuses a DSA block, the MTP head and the vision tower by name, and the
+  // forward refuses the 8 DSA sublayers. Nothing above ModelRegistry::Forward
+  // reaches that forward while this throw stands. The throw stays because the
+  // real checkpoint can only refuse later: its 8 DSA sublayers are refused by
+  // name, and the end-to-end leg on real weights is pending. The wiring is
+  // owed to row NEW-CANDIDATE-PORTS, issue
+  // ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424, and is listed under `## Owed` in
+  // the W1 spec.
   if (vllm::IsNemoChonkConfig(config)) {
     // The Tekken v15 tokenizer binding runs BEFORE the refusal, so this
     // production entry point reaches it: a malformed tekken.json (or a

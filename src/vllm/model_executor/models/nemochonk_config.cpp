@@ -374,6 +374,25 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
   if (c.gdp.num_householder < 1) {
     Bad("gdp.num_householder must be >= 1");
   }
+  // Mistral's vLLM fork maps the consolidated Megatron tensor names
+  // (nvidia/model.py::map_ml5_weight_name) and requires
+  // `layer_naming_convention == "megatron"` (configs/mistral.py:520). The
+  // parser mirrors that refusal.
+  if (c.layer_naming_convention != "megatron") {
+    Bad("layer_naming_convention must be \"megatron\" for NemoChonk (got \"" +
+        c.layer_naming_convention +
+        "\"): Mistral's vLLM fork maps Megatron "
+        "tensor names and refuses any other value (configs/mistral.py:520-521)");
+  }
+  // Mistral's vLLM fork sets `hidden_act` to the clamped squared ReLU
+  // (configs/mistral.py:531, nvidia/moe.py:195-199) and requires
+  // `ffn_type == "squared_relu"` (configs/mistral.py:521). The parser mirrors
+  // that refusal.
+  if (c.ffn_type != "squared_relu") {
+    Bad("ffn_type must be \"squared_relu\" for NemoChonk (got \"" + c.ffn_type +
+        "\"): Mistral's vLLM fork applies the clamped squared ReLU and refuses "
+        "any other value (configs/mistral.py:520-521)");
+  }
   if (c.moe.num_experts <= 0 || c.moe.num_experts_per_tok <= 0 ||
       c.moe.num_experts_per_tok > c.moe.num_experts) {
     Bad("moe.num_experts / num_experts_per_tok are not a sane top-k");
@@ -497,12 +516,14 @@ bool IsNemoChonkConfig(const HfConfig& config) {
 
 std::string NemoChonkForwardRefusal() {
   return std::string(
-      "NemoChonk (Mistral 5 Nano): the params.json config parsed "
-      "(ParseNemoChonkParamsFile) and the architecture is registered; the "
-      "FORWARD is not implemented in this build and is owed to row "
-      "NEW-CANDIDATE-PORTS (issue "
-      "ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN). Refused at the forward "
-      "boundary - nothing ran.");
+      "NemoChonk (Mistral 5 Nano) is refused by name. The params.json config "
+      "parsed and the architecture is registered. This loader is not wired to "
+      "the CPU text forward, so nothing ran. That forward is implemented and is "
+      "verified on synthetic configs only. The port still refuses the 8 sparse "
+      "attention sublayers by name, and the end-to-end leg on the real "
+      "checkpoint is pending. The wiring is owed to row NEW-CANDIDATE-PORTS "
+      "under issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424. The parse and the "
+      "census are tracked as issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.");
 }
 
 std::string NemoChonkWeightsRefusal() {

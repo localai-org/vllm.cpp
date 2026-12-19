@@ -142,8 +142,13 @@ std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& c, const NemoChonk
       Linear(shortcut, b.moe.gate, tokens, hidden, experts, NemoChonkDType::kF32);
   std::vector<int32_t> ids;
   std::vector<float> weights;
-  NemoChonkRouter(logits, tokens, experts, b.moe.router_bias, top_k, c.moe.routed_scale,
-                  c.moe.router_bias_space, &ids, &weights);
+  // moe.py:314-318: `router_biases` is None when the config's
+  // `use_load_balancing_bias` is false, whatever the checkpoint carries. An
+  // empty bias is that None.
+  const std::vector<float> no_bias;
+  NemoChonkRouter(logits, tokens, experts,
+                  c.moe.use_load_balancing_bias ? b.moe.router_bias : no_bias, top_k,
+                  c.moe.routed_scale, c.moe.router_bias_space, &ids, &weights);
 
   const std::vector<float> routed_x = Linear(shortcut, b.moe.down, tokens, hidden, latent, dtype);
 
@@ -283,7 +288,8 @@ void NemoChonkRouter(const std::vector<float>& logits, int64_t tokens, int64_t e
                      const std::vector<float>& bias, int64_t top_k, double routed_scale,
                      const std::string& bias_space, std::vector<int32_t>* ids,
                      std::vector<float>* weights) {
-  VT_CHECK(bias.size() == static_cast<size_t>(experts),
+  // An empty `bias` is the fork's `router_biases is None` (moe.py:314-318).
+  VT_CHECK(bias.empty() || bias.size() == static_cast<size_t>(experts),
            "NemoChonk router: bias size does not match the expert count");
   VT_CHECK(top_k > 0 && top_k <= experts, "NemoChonk router: top_k out of range");
   ids->assign(static_cast<size_t>(tokens * top_k), 0);
@@ -294,9 +300,12 @@ void NemoChonkRouter(const std::vector<float>& logits, int64_t tokens, int64_t e
     for (int64_t e = 0; e < experts; ++e) {
       const float logit = logits[static_cast<size_t>(t * experts + e)];
       scores[static_cast<size_t>(e)] = Sigmoid(logit);
+      // moe.py:181-185: with no bias the selection keys are the plain scores.
       keys[static_cast<size_t>(e)] =
-          bias_space == "score" ? scores[static_cast<size_t>(e)] + bias[static_cast<size_t>(e)]
-                                : logit + bias[static_cast<size_t>(e)];
+          bias.empty() ? scores[static_cast<size_t>(e)]
+                       : (bias_space == "score"
+                              ? scores[static_cast<size_t>(e)] + bias[static_cast<size_t>(e)]
+                              : logit + bias[static_cast<size_t>(e)]);
     }
     for (int64_t j = 0; j < top_k; ++j) {
       int64_t best = -1;
@@ -498,7 +507,11 @@ void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHost
       need_logits(bw.shortcut_reader, false, "shortcut_moe_reader");
       need(bw.shortcut_norm, hidden, "shortcut_moe_pre_norm");
       need(bw.moe.gate, config.moe.num_experts * hidden, "gate");
-      need(bw.moe.router_bias, config.moe.num_experts, "router_biases");
+      // moe.py:314-318: the `router_biases` parameter exists only when the
+      // config's `use_load_balancing_bias` is true.
+      if (config.moe.use_load_balancing_bias) {
+        need(bw.moe.router_bias, config.moe.num_experts, "router_biases");
+      }
       VT_CHECK(static_cast<int64_t>(bw.moe.experts.size()) == config.moe.num_experts,
                "NemoChonk weights: expert count does not match the config");
       for (const NemoChonkExpertWeights& e : bw.moe.experts) {
