@@ -165,7 +165,13 @@ std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& c, const NemoChonk
     }
   }
 
-  // moe.py:453 applies the latent RMSNorm only when `expert_latent_rms_norm`.
+  // Mistral's vLLM fork applies the latent RMSNorm unconditionally and then
+  // the up projection (nvidia/moe.py:450-451, `MistralLatentMoE::forward`).
+  // The fork has no arm that skips the norm. The config remap at
+  // configs/mistral.py:524-529 refuses a config whose
+  // `moe.expert_latent_rms_norm` is not true. The parser mirrors that
+  // refusal. The gate below serves the synthetic test arms that set the
+  // flag on the struct after parsing.
   std::vector<float> normed = routed;
   if (c.moe.expert_latent_rms_norm) {
     normed.assign(static_cast<size_t>(tokens * latent), 0.0F);
