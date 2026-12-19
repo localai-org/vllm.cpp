@@ -208,6 +208,35 @@ bias when the flag is false, and the weight validation requires
 checkpoint keeps the tensors, because the fork's parameter is `None` either
 way.
 
+**Correction (2026-12-19, review repair of #3638).** `moe.renorm_strategy` has
+one implemented path. `configs/mistral.py:589-596` maps the value onto two
+routing switches. `NORMALIZED_SIGMOID`, which is also the default of an absent
+key, gives `scoring_func = "sigmoid"` and `norm_topk_prob = True`.
+`WEIGHTS` gives `scoring_func = "softmax"` and `norm_topk_prob = True`. Every
+other value gives `scoring_func = "softmax"` and `norm_topk_prob = False`.
+`MistralLatentMoE.__init__` picks the path at `nvidia/moe.py:335-363`: the
+sigmoid branch routes through `sigmoid_bias_routing`, and the other branch
+asserts `router_bias_space == "score"`, passes `router_biases` as
+`e_score_correction_bias` and passes `renormalize = norm_topk_prob` to
+`FusedMoEFactory`. The parser refused only an empty value, and `NemoChonkRouter`
+always scores with the sigmoid and renormalizes the selected scores. The parser
+now refuses `WEIGHTS` and every other value by value, and each message names
+the key, the value, the path the fork maps it to and
+`configs/mistral.py:589-596`. The fork makes no such refusal.
+`NORMALIZED_SIGMOID` stays the only accepted value. The key stays required
+here, where the fork defaults it. That difference belongs to the config-parity
+pass listed under `## Owed`.
+
+**Correction (2026-12-19, review repair of #3638).**
+`moe.use_load_balancing_bias` is optional and defaults to true.
+`configs/mistral.py:587` reads it with
+`moe.get("use_load_balancing_bias", True)`, and `nvidia/moe.py:316` defaults the
+attribute the same way. The parser required the key, and the struct default was
+false. A params.json that omits the key now parses with the flag true, a stated
+false stays false, and the `NemoChonkMoeConfig` default is true beside the two
+flags above it. A present value that is not a boolean is still refused, as the
+parser refuses it for every key.
+
 The 512-expert loop is a host loop in W1; it is the reference the grouped GEMM
 arm will be validated against.
 
@@ -281,6 +310,14 @@ semantics cannot be confirmed is refused by name. A tensor the map does not
 know is refused BY NAME, never ignored. A `qscale_weight` is the SIDECAR of its
 `<module>.weight` companion, so it is consumed once and skipped, exactly as an
 expert's `weight_scale` is; it is never dispatched as a tensor of its own.
+
+**Correction (2026-12-19, review repair of #3638).**
+`NemoChonkWeightsRefusal()` is removed with its declaration and its one test
+assertion. It said that the consolidated safetensors layout is not readable in
+this build. W1 gave the factory `LoadNemoChonkSafetensors`, so the statement
+was false, and nothing in production called the function. The deleted assertion
+read the removed function and nothing else, so the deletion weakens no kept
+assertion.
 
 ## Risks / decisions
 
@@ -371,6 +408,12 @@ Gates: build, `tests/test_nemochonk` (W0 stays green), the new test,
   `ModelRegistry::Forward` therefore reaches `NemoChonkForward`. The refusal
   stays until the end-to-end leg and the DSA consumer land. Row
   `NEW-CANDIDATE-PORTS`, issue `ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424`.
+- Before the loader refusal is lifted, run a config-parity pass of
+  `src/vllm/model_executor/models/nemochonk_config.cpp` against
+  `vllm/transformers_utils/configs/mistral.py` in the fork, covering the
+  required, default and allowed value of every key. Three parser discrepancies
+  were found one at a time by review after W1. Issue
+  `ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424`.
 - DSA attention (indexer and sparse consumer), MTP, the vision tower, the Tekken
   tokenizer binding, GGUF k-quants, the FP8/NVFP4 device arms, paged KV and
   decode, and the GPU / Tenstorrent legs.

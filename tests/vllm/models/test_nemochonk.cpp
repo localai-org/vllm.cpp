@@ -80,6 +80,32 @@ const char kFfnTypeRefusal[] =
     "(got \"gelu\"): Mistral's vLLM fork applies the clamped squared ReLU and "
     "refuses any other value (configs/mistral.py:520-521)";
 
+// The parser's refusal of a config whose `moe.renorm_strategy` is "WEIGHTS".
+// Mistral's vLLM fork maps that value to softmax scoring with a renormalized
+// top-k (configs/mistral.py:589-596, nvidia/moe.py:340-363). The CPU forward
+// implements the normalized sigmoid path only.
+const char kRenormWeightsRefusal[] =
+    "NemoChonk params.json: moe.renorm_strategy \"WEIGHTS\" is not implemented "
+    "for NemoChonk: Mistral's vLLM fork maps it to softmax scoring with the "
+    "router bias as the expert-score correction bias and a renormalized top-k "
+    "(nvidia/moe.py:340-363), and the NemoChonk CPU forward implements the "
+    "normalized sigmoid path only (configs/mistral.py:589-596); use "
+    "\"NORMALIZED_SIGMOID\"";
+
+// The parser's refusal of a config whose `moe.renorm_strategy` is any other
+// value. The fork names two values only, and it maps every other one to
+// softmax scoring without a renormalized top-k (configs/mistral.py:589-596,
+// nvidia/moe.py:340-363). The CPU forward implements the normalized sigmoid
+// path only.
+const char kRenormOtherValueRefusal[] =
+    "NemoChonk params.json: moe.renorm_strategy \"SOFTMAX\" is not "
+    "implemented for NemoChonk: Mistral's vLLM fork maps every value other "
+    "than NORMALIZED_SIGMOID and WEIGHTS to softmax scoring with the router "
+    "bias as the expert-score correction bias and no top-k renormalization "
+    "(nvidia/moe.py:340-363), and the NemoChonk CPU forward implements the "
+    "normalized sigmoid path only (configs/mistral.py:589-596); use "
+    "\"NORMALIZED_SIGMOID\"";
+
 // The loader's refusal of a NemoChonk model directory. The CPU text forward
 // exists, but `LoadedEngine::FromModelDir` is not wired to it, and the message
 // says so.
@@ -337,6 +363,25 @@ TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
         "NemoChonk: the router needs a renorm strategy",
         std::runtime_error);
   }
+  // Mistral's vLLM fork maps `moe.renorm_strategy` onto two routing switches
+  // (configs/mistral.py:589-596): NORMALIZED_SIGMOID scores with the sigmoid
+  // and renormalizes the top-k, WEIGHTS scores with the softmax and
+  // renormalizes, and every other value scores with the softmax and does not
+  // renormalize (nvidia/moe.py:340-363). The CPU forward implements the first
+  // path only. The pinned fixture carries NORMALIZED_SIGMOID, which the
+  // control at the top of this test case still parses.
+  SUBCASE("moe.renorm_strategy WEIGHTS is refused") {
+    json mutated = pinned;
+    mutated["moe"]["renorm_strategy"] = "WEIGHTS";
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated), kRenormWeightsRefusal,
+                         std::runtime_error);
+  }
+  SUBCASE("moe.renorm_strategy with a value the fork does not name is refused") {
+    json mutated = pinned;
+    mutated["moe"]["renorm_strategy"] = "SOFTMAX";
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated), kRenormOtherValueRefusal,
+                         std::runtime_error);
+  }
   SUBCASE("a negative moe.num_shared_experts is refused") {
     json mutated = pinned;
     mutated["moe"]["num_shared_experts"] = -1;
@@ -442,6 +487,42 @@ TEST_CASE("NemoChonk MoE config defaults carry the oracle's required values") {
   const vllm::NemoChonkMoeConfig defaults;
   CHECK(defaults.expert_latent_rms_norm);
   CHECK(defaults.shortcut_moe_pos1);
+  // The fork defaults the load-balancing bias to true as well
+  // (configs/mistral.py:587).
+  CHECK(defaults.use_load_balancing_bias);
+}
+
+TEST_CASE("NemoChonk params.json defaults moe.use_load_balancing_bias to true") {
+  // Mistral's vLLM fork reads the flag with a default of true
+  // (configs/mistral.py:587), and its MoE block creates `router_biases` only
+  // when the flag is true, defaulting the attribute the same way
+  // (nvidia/moe.py:314-318).
+  const json pinned = LoadJson(FixturePath("params.json"));
+  SUBCASE("a params.json without the key parses with the flag true") {
+    json mutated = pinned;
+    mutated["moe"].erase("use_load_balancing_bias");
+    const NemoChonkConfig config = vllm::ParseNemoChonkParamsJson(mutated);
+    CHECK(config.moe.use_load_balancing_bias);
+  }
+  // The control: the default fills in an absent key only. A params.json that
+  // states false keeps false, because the forward then routes without a bias.
+  SUBCASE("a params.json that states false keeps false") {
+    json mutated = pinned;
+    mutated["moe"]["use_load_balancing_bias"] = false;
+    CHECK_FALSE(vllm::ParseNemoChonkParamsJson(mutated).moe.use_load_balancing_bias);
+  }
+  // A recorded divergence, the same one the two MoE flags carry: the fork's
+  // `bool(...)` accepts any JSON value here (configs/mistral.py:587), and the
+  // parser refuses a present value that is not a boolean.
+  SUBCASE("a non-boolean moe.use_load_balancing_bias is refused: "
+          "a recorded divergence") {
+    json mutated = pinned;
+    mutated["moe"]["use_load_balancing_bias"] = 1;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         "NemoChonk params.json: moe.use_load_balancing_bias is "
+                         "not a boolean",
+                         std::runtime_error);
+  }
 }
 
 TEST_CASE("NemoChonk HfConfig mapping and registration") {
@@ -608,13 +689,42 @@ TEST_CASE(
   CHECK(thrown == kFfnTypeRefusal);
 }
 
+TEST_CASE(
+    "NemoChonk FromModelDir refuses a params.json whose renorm strategy is "
+    "WEIGHTS") {
+  // The production entry point on a refusal that Mistral's vLLM fork does not
+  // make: the fork maps WEIGHTS to softmax scoring (configs/mistral.py:589-596)
+  // and this CPU forward implements the normalized sigmoid path only. A
+  // params.json whose moe.renorm_strategy is "WEIGHTS" stops in the parser.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w1-renorm-strategy-refusal-" + std::to_string(vllm_test::ProcessId()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["moe"]["renorm_strategy"] = "WEIGHTS";
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kRenormWeightsRefusal);
+}
+
 TEST_CASE("NemoChonk refusals name the model and the row") {
   CHECK(vllm::NemoChonkForwardRefusal().find("NemoChonk") != std::string::npos);
   CHECK(vllm::NemoChonkForwardRefusal().find("NEW-CANDIDATE-PORTS") !=
         std::string::npos);
   CHECK(vllm::NemoChonkForwardRefusal().find(
             "ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN") != std::string::npos);
-  CHECK(vllm::NemoChonkWeightsRefusal().find("consolidated") != std::string::npos);
 }
 
 TEST_CASE("NemoChonk published-index census matches the parsed config") {

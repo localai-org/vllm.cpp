@@ -151,6 +151,15 @@ BEFORE any shard is opened. W0 therefore has one reached refusal (the
 boundary) and one staged refusal (the factory), and the factory one is listed
 under Owed.
 
+**Correction (2026-12-19).** The factory refusal no longer exists. W1 gave the
+factory a reader for the consolidated layout in commit `931e3ae78`
+(`LoadNemoChonkSafetensors`, called at
+`src/vllm/model_executor/models/nemochonk_registry.cpp:75`), and nothing called
+`NemoChonkWeightsRefusal()` after that. The function was removed on 2026-12-19
+with its declaration and its one test assertion (issue
+`ISSUE-LOCAL-01MA7TD6A4NQC9ECJC07RF9RPD`). The first bullet under `## Owed` is
+discharged by the same change.
+
 ### Tensor census
 
 `NemoChonkTensorClass ClassifyNemoChonkTensor(const std::string& name)` maps a
@@ -429,6 +438,9 @@ path) is owed until the forward opens.
 - The factory-level weights refusal is unreached while the boundary refusal
   stands; the boundary is W0's production refusal, and the factory refusal is
   reached when the forward boundary opens. Row `NEW-CANDIDATE-PORTS`.
+  Discharged 2026-12-19: W1 replaced the factory refusal with a reader, and the
+  refusal function is removed. See the correction under Registration and
+  refusal.
 - The forward, weight loader, MXFP4/FP8 arms, GDP, DSA, MoE, wide residual,
   MTP and vision are W1+.
 - The tokenizer binding now loads Tekken v15, but its result is discarded at
