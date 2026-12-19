@@ -336,6 +336,19 @@ TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
     CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
                          kLatentNormRefusal, std::runtime_error);
   }
+  // A recorded divergence. The fork's Python comparison accepts the integer 1,
+  // because `1 == True` (configs/mistral.py:524-526). The parser's `ReqBool`
+  // refuses every value that is not a boolean. This subcase pins that behavior
+  // so the divergence stays visible. The fork makes no such refusal.
+  SUBCASE("moe.expert_latent_rms_norm integer 1 is refused: "
+          "a recorded divergence") {
+    json mutated = pinned;
+    mutated["moe"]["expert_latent_rms_norm"] = 1;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         "NemoChonk params.json: moe.expert_latent_rms_norm is "
+                         "not a boolean",
+                         std::runtime_error);
+  }
   SUBCASE("a sharing plan that disagrees with the layer count is refused") {
     json mutated = pinned;
     mutated["dsa"]["sharing"] = "off,off";
@@ -374,6 +387,14 @@ TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
         mutated["hybrid_layer_pattern"].get<std::string>().substr(0, 71);
     CHECK_THROWS_AS(vllm::ParseNemoChonkParamsJson(mutated), std::runtime_error);
   }
+}
+
+TEST_CASE("NemoChonk MoE config defaults carry the oracle's required values") {
+  // Mistral's vLLM fork requires both flags to be true
+  // (configs/mistral.py:523-524), and the parser refuses any other value.
+  const vllm::NemoChonkMoeConfig defaults;
+  CHECK(defaults.expert_latent_rms_norm);
+  CHECK(defaults.shortcut_moe_pos1);
 }
 
 TEST_CASE("NemoChonk HfConfig mapping and registration") {
