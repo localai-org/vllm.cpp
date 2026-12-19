@@ -259,3 +259,36 @@ facts for anyone extending this row, not just implementation trivia:
    decision, not an oversight (`tenstorrent_backend.cpp`'s SCOPE note).
    Avoiding the round trip is real future work (§ Work breakdown step 6), not
    attempted here.
+
+## Substrate pin
+
+The tt-metal revision this backend is built and gated against is
+`9cca6a3e893` (tt-metal `origin/main`, 2026-12-18). The pin branch
+`vllm-cpp-pin/20261218` has head `88225937679`, four commits on top: three
+local portability commits plus a packaging-only fix that installs the
+`topk_large_indices` kernels beside the API headers. The install was built at
+`6d4d8323dc`, the head of the first three (version
+`0.85.0-dev20261207+742.6d4d8323dc`, SFPI 8.6.0, tt-umd `f2b56bc7469a`), so it
+predates the fourth commit; the retained install already carries the kernels,
+and the committed fix makes a fresh install reproduce them.
+The reference install is `/tmp/ttmetal-freshen-20261218/install`; its runtime
+root is `.../install/libexec/tt-metalium`. Point `CMAKE_PREFIX_PATH` at the
+install's `lib64/cmake` and `share/cmake` directories.
+
+Earlier values, with where each was recorded: `bfd2468bf19` was the pin from
+the 2026-12-07 advance, recorded as a pin value only in
+`.agents/evidence/tt-metal-pin-advance-20261207.md` on its records branch. No
+file in this tree carried it as a pin value, but historical commentary still
+names it at `src/vt/tenstorrent/tenstorrent_internal.h:138,144`,
+`src/vt/tenstorrent/tenstorrent_paged.cpp:1786` and
+`.agents/specs/tenstorrent-rmsnorm-composed-stale.md:133` (which also names the
+old install path). Those are prose and comments, not pin values;
+`tenstorrent_internal.h:138` is identical at the merge base and at HEAD, so it
+is not a line this change introduced. It is superseded, not falsified: the new
+pin is a descendant, 731 commits forward and 0 in the other direction.
+`2500c1d8f63` + SFPI 7.89.0 was the pin recorded at
+`src/vt/tenstorrent/tt_tensor_spec_compat.hpp:1`; the 2026-12-18 advance
+updates that comment. The gate matrix, the same-binary A/B waiver and the
+ratified Qwen3.5-0.8B anchor re-record are in
+`.agents/evidence/tt-metal-pin-advance-20261218.md`; the advance issue is
+`ISSUE-LOCAL-01MA3ZEF689C224PRSSBRFE5ZY`.

@@ -95,3 +95,9 @@ and the decode bench anchor 109726 as STILL OWED.
 
 What settles it: the B2b-ii device token gate on the new stack, which is a
 P150 measurement.
+
+2026-12-18: the tt-metal pin advanced to `9cca6a3e893` (built source head
+`6d4d8323dc`; SFPI 8.6.0, tt-umd `f2b56bc7469a`), and the swap branch
+`row/BACKEND-TENSTORRENT-ttmetal-pin-9cca` carries it. The old install
+(`/tmp/ttmetal-freshen/install`) stays until the swap lands, for rollback.
+The device gates listed above are still owed, so this issue stays open.
