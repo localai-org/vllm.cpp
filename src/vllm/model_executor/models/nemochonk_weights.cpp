@@ -1,0 +1,322 @@
+// vllm.cpp ORIGINAL - NemoChonk (Mistral 5 Nano) W1 weight name map and loader.
+// Owning row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1.
+// Spec: .agents/specs/nemochonk-nano-w1-cpu-text-forward.md.
+//
+// The consolidated Mistral safetensors names are the ones the W0 census
+// classified (tools/nemochonk-index-census.py). `layers.<N>` is the SUBLAYER
+// index; the W0 schedule maps it to a mixer block, exactly as the fork's
+// map_ml5_weight_name does (model.py:276-303). The E MoE tensors live under the
+// preceding mixer's index and the '-' dense FFN under its own; both resolve to
+// the same block.
+#include "vllm/model_executor/models/nemochonk_weights.h"
+
+#include <cstring>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "vllm/model_executor/model_loader/mxfp4_dequant.h"
+#include "vllm/model_executor/model_loader/nvfp4_dequant.h"
+#include "vllm/model_executor/model_loader/safetensors_reader.h"
+#include "vt/dtype.h"
+
+namespace vllm {
+namespace {
+
+bool StartsWith(const std::string& s, const std::string& p) {
+  return s.size() >= p.size() && s.compare(0, p.size(), p) == 0;
+}
+bool EndsWith(const std::string& s, const std::string& p) {
+  return s.size() >= p.size() && s.compare(s.size() - p.size(), p.size(), p) == 0;
+}
+
+[[noreturn]] void Refuse(const std::string& name, const std::string& why) {
+  throw std::runtime_error("NemoChonk weights: tensor '" + name + "' " + why +
+                           " - owed to row NEW-CANDIDATE-PORTS (issue "
+                           "ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1)");
+}
+
+int64_t Numel(const StTensor& t) {
+  int64_t n = 1;
+  for (int64_t d : t.shape) n *= d;
+  return n;
+}
+
+// A dense tensor (F32/BF16) as f32 values.
+std::vector<float> DenseToF32(const std::string& name, const StTensor& t) {
+  const int64_t n = Numel(t);
+  std::vector<float> out(static_cast<size_t>(n));
+  if (t.dtype == "F32") {
+    std::memcpy(out.data(), t.data, sizeof(float) * static_cast<size_t>(n));
+  } else if (t.dtype == "BF16") {
+    const auto* p = reinterpret_cast<const uint16_t*>(t.data);
+    for (int64_t i = 0; i < n; ++i) out[static_cast<size_t>(i)] = vt::BF16ToF32(p[i]);
+  } else {
+    Refuse(name,
+           "has dtype '" + t.dtype + "', which the W1 CPU loader does not read (F32/BF16 only)");
+  }
+  return out;
+}
+
+// A 2-D weight as f32, dequantized when an MXFP8 `qscale_weight` sidecar exists.
+std::vector<float> LinearToF32(const std::string& name, const StTensor& w, const StTensor* qscale) {
+  VT_CHECK(w.shape.size() == 2, "NemoChonk weights: '" + name + "' is not a 2-D linear weight");
+  const int64_t n = w.shape[0];
+  const int64_t k = w.shape[1];
+  if (qscale == nullptr) return DenseToF32(name, w);
+  VT_CHECK(w.dtype == "F8_E4M3",
+           "NemoChonk weights: '" + name + "' carries a qscale_weight but is not F8_E4M3");
+  VT_CHECK(qscale->shape.size() == 2 && qscale->shape[0] == n && qscale->shape[1] == (k + 31) / 32,
+           "NemoChonk weights: '" + name + "' qscale_weight is not [out, in/32]");
+  std::vector<float> out(static_cast<size_t>(n * k));
+  // The checkpoint's quantization block is 1 out x 32 in with ue8m0 scales
+  // (params.json). Reuses the tree's block-fp8 decoder.
+  DequantFp8BlockToF32(w.data, qscale->data, n, k, 1, 32, out.data());
+  return out;
+}
+
+// A packed MXFP4 tensor plus its E8M0 scale as f32 values.
+std::vector<float> Mxfp4ToF32(const std::string& name, const StTensor& packed,
+                              const StTensor& scale) {
+  VT_CHECK(packed.shape.size() == 2 && scale.shape.size() == 2,
+           "NemoChonk weights: MXFP4 '" + name + "' is not 2-D");
+  const int64_t n = packed.shape[0];
+  const int64_t k = packed.shape[1] * 2;
+  VT_CHECK(scale.shape[0] == n && scale.shape[1] == k / 32,
+           "NemoChonk weights: MXFP4 '" + name + "' scale is not [out, in/32]");
+  std::vector<float> out(static_cast<size_t>(n * k));
+  DequantMxfp4ToF32(packed.data, scale.data, n, k, out.data());
+  return out;
+}
+
+void AssignConnection(NemoChonkWideResidual* connection, const std::string& name,
+                      const std::string& rest, const StTensor& t) {
+  std::vector<float> values = DenseToF32(name, t);
+  if (EndsWith(rest, "reader.read_logit")) {
+    connection->read_logit = std::move(values);
+  } else if (EndsWith(rest, "writer.write_logit")) {
+    connection->write_logit = std::move(values);
+  } else if (EndsWith(rest, "writer.discount.retention_logit")) {
+    connection->retention_logit = std::move(values);
+  } else {
+    Refuse(name, "is an unknown wide-residual member");
+  }
+}
+
+}  // namespace
+
+NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name) {
+  if (name == "tok_embeddings.weight" || name == "output.weight" || name == "norm.weight" ||
+      name == "wide_residual_readout.read_logit") {
+    return NemoChonkNameKind::kGlobal;
+  }
+  if (StartsWith(name, "mtp_")) return NemoChonkNameKind::kMtp;
+  if (StartsWith(name, "vision_encoder.") || StartsWith(name, "vision_language_adapter.") ||
+      StartsWith(name, "patch_merger.") || StartsWith(name, "pre_mm_projector_norm.")) {
+    return NemoChonkNameKind::kVision;
+  }
+  if (!StartsWith(name, "layers.")) return NemoChonkNameKind::kUnknown;
+  const size_t dot = name.find('.', 7);
+  if (dot == std::string::npos) return NemoChonkNameKind::kUnknown;
+  const std::string rest = name.substr(dot + 1);
+  if (rest == "attention_norm.weight") return NemoChonkNameKind::kAttentionNorm;
+  if (StartsWith(rest, "attention_connection.")) {
+    return NemoChonkNameKind::kAttentionConnection;
+  }
+  if (StartsWith(rest, "attention.indexer.")) return NemoChonkNameKind::kDsaIndexer;
+  if (StartsWith(rest, "attention.")) return NemoChonkNameKind::kAttentionMixer;
+  if (rest == "ffn_norm.weight") return NemoChonkNameKind::kFfnNorm;
+  if (StartsWith(rest, "ffn_connection.")) return NemoChonkNameKind::kFfnConnection;
+  if (StartsWith(rest, "ffn.ffn.")) return NemoChonkNameKind::kDenseFfn;
+  if (rest == "gate.weight" || rest == "router_biases" || StartsWith(rest, "routed_expert_") ||
+      StartsWith(rest, "shared_experts.") || StartsWith(rest, "experts.") ||
+      StartsWith(rest, "shortcut_moe")) {
+    return NemoChonkNameKind::kMoe;
+  }
+  return NemoChonkNameKind::kUnknown;
+}
+
+NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
+                                              const std::vector<SafetensorsFile>& shards) {
+  std::map<std::string, const StTensor*> tensors;
+  for (const SafetensorsFile& shard : shards) {
+    for (const std::string& name : shard.Names()) {
+      tensors.emplace(name, &shard.Get(name));
+    }
+  }
+  auto find = [&](const std::string& name) -> const StTensor* {
+    const auto it = tensors.find(name);
+    return it == tensors.end() ? nullptr : it->second;
+  };
+  // The MXFP8 scale sidecar of a linear: `<module>.qscale_weight` beside
+  // `<module>.weight`.
+  auto qscale_of = [&](const std::string& weight_name) -> const StTensor* {
+    if (!EndsWith(weight_name, ".weight")) return nullptr;
+    return find(weight_name.substr(0, weight_name.size() - 7) + ".qscale_weight");
+  };
+
+  NemoChonkHostWeights weights;
+  weights.dtype = NemoChonkDType::kBF16;
+  weights.blocks.resize(static_cast<size_t>(config.schedule.num_blocks));
+
+  int64_t consumed = 0;
+  for (const auto& [name, tensor] : tensors) {
+    const NemoChonkNameKind kind = ClassifyNemoChonkTensorName(name);
+    if (kind == NemoChonkNameKind::kGlobal) {
+      if (name == "tok_embeddings.weight") {
+        weights.embed = DenseToF32(name, *tensor);
+      } else if (name == "output.weight") {
+        weights.output = DenseToF32(name, *tensor);
+      } else if (name == "norm.weight") {
+        weights.final_norm = DenseToF32(name, *tensor);
+      } else {
+        weights.readout.read_logit = DenseToF32(name, *tensor);
+      }
+      ++consumed;
+      continue;
+    }
+    if (kind == NemoChonkNameKind::kMtp) {
+      Refuse(name, "belongs to the MTP head, which W1 does not implement");
+    }
+    if (kind == NemoChonkNameKind::kVision) {
+      Refuse(name,
+             "belongs to the vision tower, which the text-only W1 "
+             "forward does not implement");
+    }
+    if (kind == NemoChonkNameKind::kUnknown) Refuse(name, "is not a known tensor");
+
+    // layers.<N>.<rest>
+    const size_t first = name.find('.');
+    const size_t second = name.find('.', first + 1);
+    const int64_t sublayer = std::stoll(name.substr(first + 1, second - first - 1));
+    VT_CHECK(
+        sublayer >= 0 && sublayer < static_cast<int64_t>(config.schedule.block_of_sublayer.size()),
+        "NemoChonk weights: '" + name + "' has a sublayer index out of range");
+    const int64_t block = config.schedule.block_of_sublayer[static_cast<size_t>(sublayer)];
+    NemoChonkBlockWeights& bw = weights.blocks[static_cast<size_t>(block)];
+    const std::string rest = name.substr(second + 1);
+    // A DSA block is refused whole: no tensor of it can run in W1.
+    if (config.schedule.mixer_types[static_cast<size_t>(block)] != "linear_attention") {
+      NemoChonkRefuseDsa(sublayer);
+    }
+
+    // An MXFP8 `qscale_weight` is the sidecar its `<module>.weight` companion
+    // consumes (qscale_of above); it carries no value of its own. The census
+    // records one for every quantized linear, so without this every real load
+    // refused on `ffn.ffn.w1.qscale_weight` / `shared_experts.w1.qscale_weight`.
+    // Mirrors the experts' `weight_scale` leaf below.
+    if (EndsWith(rest, ".qscale_weight")) {
+      VT_CHECK(find(name.substr(0, name.size() - 14) + ".weight") != nullptr,
+               "NemoChonk weights: '" + name +
+                   "' is a qscale sidecar with no matching .weight tensor");
+      ++consumed;
+      continue;
+    }
+
+    if (kind == NemoChonkNameKind::kAttentionNorm) {
+      bw.attn_norm = DenseToF32(name, *tensor);
+    } else if (kind == NemoChonkNameKind::kAttentionConnection) {
+      AssignConnection(&bw.attn_conn, name, rest, *tensor);
+    } else if (kind == NemoChonkNameKind::kAttentionMixer) {
+      if (rest == "attention.wq.weight") {
+        bw.gdp.wq = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.wk.weight") {
+        bw.gdp.wk = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.wv.weight") {
+        bw.gdp.wv = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.wo.weight") {
+        bw.gdp.wo = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.wo_gate.weight") {
+        bw.gdp.wo_gate = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.q_conv1d.weight") {
+        bw.gdp.q_conv = DenseToF32(name, *tensor);
+      } else if (rest == "attention.k_conv1d.weight") {
+        bw.gdp.k_conv = DenseToF32(name, *tensor);
+      } else if (rest == "attention.v_conv1d.weight") {
+        bw.gdp.v_conv = DenseToF32(name, *tensor);
+      } else if (rest == "attention.w_decay.weight") {
+        bw.gdp.w_decay = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.w_beta.weight") {
+        bw.gdp.w_beta = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.decay.A_log") {
+        bw.gdp.a_log = DenseToF32(name, *tensor);
+      } else if (rest == "attention.decay.dt_bias") {
+        bw.gdp.dt_bias = DenseToF32(name, *tensor);
+      } else if (rest == "attention.o_norm.weight") {
+        bw.gdp.o_norm = DenseToF32(name, *tensor);
+      } else {
+        Refuse(name, "is an attention tensor the GDP mixer does not read");
+      }
+    } else if (kind == NemoChonkNameKind::kFfnNorm) {
+      bw.ffn_norm = DenseToF32(name, *tensor);
+    } else if (kind == NemoChonkNameKind::kFfnConnection) {
+      AssignConnection(&bw.ffn_conn, name, rest, *tensor);
+    } else if (kind == NemoChonkNameKind::kDenseFfn) {
+      if (rest == "ffn.ffn.w1.weight") {
+        bw.dense_w1 = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "ffn.ffn.w2.weight") {
+        bw.dense_w2 = LinearToF32(name, *tensor, qscale_of(name));
+      } else {
+        Refuse(name, "is a dense-FFN tensor the forward does not read");
+      }
+    } else {
+      // MoE and its shortcut read.
+      if (rest == "shortcut_moe_reader.read_logit") {
+        bw.shortcut_reader.read_logit = DenseToF32(name, *tensor);
+      } else if (rest == "shortcut_moe_pre_norm.weight") {
+        bw.shortcut_norm = DenseToF32(name, *tensor);
+      } else if (rest == "gate.weight") {
+        bw.moe.gate = DenseToF32(name, *tensor);
+      } else if (rest == "router_biases") {
+        bw.moe.router_bias = DenseToF32(name, *tensor);
+      } else if (rest == "routed_expert_down_proj.weight") {
+        bw.moe.down = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "routed_expert_norm.weight") {
+        bw.moe.norm = DenseToF32(name, *tensor);
+      } else if (rest == "routed_expert_up_proj.weight") {
+        bw.moe.up = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "shared_experts.w1.weight") {
+        bw.moe.shared_w1 = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "shared_experts.w2.weight") {
+        bw.moe.shared_w2 = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (StartsWith(rest, "experts.")) {
+        // rest is `experts.<E>.<leaf>`, e.g. `experts.0.w1.weight`.
+        const size_t e0 = rest.find('.', 8);
+        const int64_t expert = std::stoll(rest.substr(8, e0 - 8));
+        const std::string leaf = rest.substr(e0 + 1);
+        VT_CHECK(expert >= 0 && expert < config.moe.num_experts,
+                 "NemoChonk weights: '" + name + "' names an expert out of range");
+        if (bw.moe.experts.size() != static_cast<size_t>(config.moe.num_experts)) {
+          bw.moe.experts.resize(static_cast<size_t>(config.moe.num_experts));
+        }
+        NemoChonkExpertWeights& ew = bw.moe.experts[static_cast<size_t>(expert)];
+        if (leaf == "w1.weight") {
+          const StTensor* scale = find(name + "_scale");
+          VT_CHECK(scale != nullptr,
+                   "NemoChonk weights: MXFP4 '" + name + "' has no weight_scale sidecar");
+          ew.w1 = Mxfp4ToF32(name, *tensor, *scale);
+        } else if (leaf == "w2.weight") {
+          const StTensor* scale = find(name + "_scale");
+          VT_CHECK(scale != nullptr,
+                   "NemoChonk weights: MXFP4 '" + name + "' has no weight_scale sidecar");
+          ew.w2 = Mxfp4ToF32(name, *tensor, *scale);
+        } else if (leaf == "w1.weight_scale" || leaf == "w2.weight_scale") {
+          // Consumed by the packed weight's branch above.
+        } else {
+          Refuse(name, "is an expert tensor the routed experts do not read");
+        }
+      } else {
+        Refuse(name, "is a MoE tensor the forward does not read");
+      }
+    }
+    ++consumed;
+  }
+
+  VT_CHECK(consumed == static_cast<int64_t>(tensors.size()),
+           "NemoChonk weights: not every checkpoint tensor was accounted for");
+  weights.materialized = true;
+  return weights;
+}
+
+}  // namespace vllm

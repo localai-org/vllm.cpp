@@ -239,6 +239,15 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
     c.gdp.output_gate = ReqString(gdp, "output_gate", "gdp");
     const json& decay = ReqObject(gdp, "decay", "gdp");
     c.gdp.decay_activation = ReqString(decay, "activation", "gdp.decay");
+    // Required, but nullable: the pinned params.json carries null, and the fork
+    // reads it into `linear_decay_lower_bound` either way (mistral.py:572).
+    const json& lower_bound = Req(decay, "lower_bound", "gdp.decay");
+    if (!lower_bound.is_null()) {
+      if (!lower_bound.is_number()) {
+        Bad("gdp.decay.lower_bound is not a number or null");
+      }
+      c.gdp.decay_lower_bound = lower_bound.get<double>();
+    }
   }
 
   {
