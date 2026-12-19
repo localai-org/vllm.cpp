@@ -48,7 +48,10 @@ struct NemoChonkExpertWeights {
 
 struct NemoChonkMoEWeights {
   std::vector<float> gate;         // [num_experts, hidden]
-  std::vector<float> router_bias;  // [num_experts]
+  // [num_experts]. A config whose `moe.use_load_balancing_bias` is false has
+  // no such parameter in the fork (moe.py:314-318): the forward does not
+  // require the weight, and the router reads none of what the loader filled.
+  std::vector<float> router_bias;
   std::vector<NemoChonkExpertWeights> experts;
   std::vector<float> down;       // [latent, hidden]
   std::vector<float> norm;       // [latent]
@@ -109,10 +112,12 @@ struct NemoChonkHostWeights {
 void NemoChonkClampedRelu2(std::vector<float>* x, double clamp_scale, NemoChonkDType dtype,
                            bool round_clamped);
 
-// moe.py:105-192. logits [tokens, experts], bias [experts]. Selects by
-// `sigmoid(logits)+bias` in score space (or `logits+bias` in logit space),
-// then weights are the renormalized UNbiased sigmoid scores times
-// routed_scale.
+// moe.py:105-192. logits [tokens, experts], bias [experts]. An EMPTY bias is
+// the fork's `router_biases is None` (moe.py:314-318): selection is then on the
+// plain `sigmoid(logits)` scores and `bias_space` decides nothing
+// (moe.py:181-185). With a bias, selection is by `sigmoid(logits)+bias` in
+// score space (or `logits+bias` in logit space). The weights are the
+// renormalized UNbiased sigmoid scores times routed_scale either way.
 void NemoChonkRouter(const std::vector<float>& logits, int64_t tokens, int64_t experts,
                      const std::vector<float>& bias, int64_t top_k, double routed_scale,
                      const std::string& bias_space, std::vector<int32_t>* ids,

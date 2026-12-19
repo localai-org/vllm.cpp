@@ -5,6 +5,7 @@
 // The fixture is generated from the real 60,861-tensor index by
 // tools/nemochonk-index-census.py; the 5 MB index itself is never committed.
 // Row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.
+#include "support/process_id.h"  // vllm_test::ProcessId, for unique temp dirs
 #include "vllm/entrypoints/model_loader.h"
 #include "vllm/model_executor/models/model_registry.h"
 #include "vllm/model_executor/models/nemochonk.h"
@@ -19,7 +20,6 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -63,6 +63,35 @@ const char kShortcutPos1Refusal[] =
     "(got false): Mistral's vLLM fork reads the MoE shortcut from the "
     "pre-attention streams and refuses any other value "
     "(configs/mistral.py:523)";
+
+// The parser's refusal of a config whose `layer_naming_convention` is not
+// "megatron". Mistral's vLLM fork refuses the same config in the loop that
+// checks the two MoE flags (configs/mistral.py:519-529).
+const char kLayerNamingConventionRefusal[] =
+    "NemoChonk params.json: layer_naming_convention must be \"megatron\" for "
+    "NemoChonk (got \"llama\"): Mistral's vLLM fork maps Megatron tensor names "
+    "and refuses any other value (configs/mistral.py:520-521)";
+
+// The parser's refusal of a config whose `ffn_type` is not "squared_relu".
+// Mistral's vLLM fork refuses the same config in that loop
+// (configs/mistral.py:519-529).
+const char kFfnTypeRefusal[] =
+    "NemoChonk params.json: ffn_type must be \"squared_relu\" for NemoChonk "
+    "(got \"gelu\"): Mistral's vLLM fork applies the clamped squared ReLU and "
+    "refuses any other value (configs/mistral.py:520-521)";
+
+// The loader's refusal of a NemoChonk model directory. The CPU text forward
+// exists, but `LoadedEngine::FromModelDir` is not wired to it, and the message
+// says so.
+const char kForwardRefusal[] =
+    "NemoChonk (Mistral 5 Nano) is refused by name. The params.json config "
+    "parsed and the architecture is registered. This loader is not wired to "
+    "the CPU text forward, so nothing ran. That forward is implemented and is "
+    "verified on synthetic configs only. The port still refuses the 8 sparse "
+    "attention sublayers by name, and the end-to-end leg on the real "
+    "checkpoint is pending. The wiring is owed to row NEW-CANDIDATE-PORTS "
+    "under issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424. The parse and the "
+    "census are tracked as issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.";
 
 NemoChonkTensorClass ClassNamed(const std::string& name) {
   for (int i = 0; i <= static_cast<int>(NemoChonkTensorClass::kUnknown); ++i) {
@@ -317,6 +346,23 @@ TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
         "NemoChonk, got -1",
         std::runtime_error);
   }
+  // Mistral's vLLM fork requires `layer_naming_convention == "megatron"` and
+  // `ffn_type == "squared_relu"` in the same loop that checks the two MoE
+  // flags below (configs/mistral.py:519-529). The pinned fixture carries both
+  // required values, which the control at the top of this test case still
+  // parses.
+  SUBCASE("layer_naming_convention other than megatron is refused") {
+    json mutated = pinned;
+    mutated["layer_naming_convention"] = "llama";
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated), kLayerNamingConventionRefusal,
+                         std::runtime_error);
+  }
+  SUBCASE("ffn_type other than squared_relu is refused") {
+    json mutated = pinned;
+    mutated["ffn_type"] = "gelu";
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated), kFfnTypeRefusal,
+                         std::runtime_error);
+  }
   // Mistral's vLLM fork reads the MoE shortcut from the pre-attention streams
   // (nvidia/model.py:439-444) and refuses a config whose flag is not true
   // (configs/mistral.py:523). The pinned fixture carries true, which the
@@ -425,11 +471,12 @@ TEST_CASE("NemoChonk HfConfig mapping and registration") {
 
 TEST_CASE("NemoChonk FromModelDir reaches the parser and refuses") {
   // The production entry point: a directory carrying only params.json must
-  // parse through the NemoChonk arm and refuse at the forward boundary with
-  // the exact message, before any shard is opened.
+  // parse through the NemoChonk arm and refuse with the exact message, after
+  // the registration and before any shard is opened. The loader is not wired
+  // to the CPU text forward yet (issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424).
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() /
-      ("nemochonk-w0-reach-" + std::to_string(::getpid()));
+      ("nemochonk-w0-reach-" + std::to_string(vllm_test::ProcessId()));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   std::filesystem::copy_file(FixturePath("params.json"), dir / "params.json");
@@ -441,6 +488,9 @@ TEST_CASE("NemoChonk FromModelDir reaches the parser and refuses") {
     thrown = e.what();
   }
   std::filesystem::remove_all(dir);
+  // The literal text and the product constant: both must equal what the
+  // loader threw.
+  CHECK(thrown == kForwardRefusal);
   CHECK(thrown == vllm::NemoChonkForwardRefusal());
 }
 
@@ -451,7 +501,7 @@ TEST_CASE("NemoChonk FromModelDir refuses a params.json without the latent norm 
   // moe.expert_latent_rms_norm is false stops in the parser.
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() /
-      ("nemochonk-w1-latent-norm-refusal-" + std::to_string(::getpid()));
+      ("nemochonk-w1-latent-norm-refusal-" + std::to_string(vllm_test::ProcessId()));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   json mutated = LoadJson(FixturePath("params.json"));
@@ -479,7 +529,7 @@ TEST_CASE("NemoChonk FromModelDir refuses a params.json without the shortcut "
   // moe.shortcut_moe_pos1 is false stops in the parser.
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() /
-      ("nemochonk-w1-shortcut-pos1-refusal-" + std::to_string(::getpid()));
+      ("nemochonk-w1-shortcut-pos1-refusal-" + std::to_string(vllm_test::ProcessId()));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   json mutated = LoadJson(FixturePath("params.json"));
@@ -498,6 +548,64 @@ TEST_CASE("NemoChonk FromModelDir refuses a params.json without the shortcut "
   }
   std::filesystem::remove_all(dir);
   CHECK(thrown == kShortcutPos1Refusal);
+}
+
+TEST_CASE(
+    "NemoChonk FromModelDir refuses a params.json whose layer names are "
+    "not Megatron") {
+  // The production entry point on the refusal that Mistral's vLLM fork makes
+  // too (configs/mistral.py:520-521): a params.json whose
+  // layer_naming_convention is not "megatron" stops in the parser.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w1-naming-convention-refusal-" + std::to_string(vllm_test::ProcessId()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["layer_naming_convention"] = "llama";
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kLayerNamingConventionRefusal);
+}
+
+TEST_CASE(
+    "NemoChonk FromModelDir refuses a params.json whose FFN is not the "
+    "squared ReLU") {
+  // The production entry point on the refusal that Mistral's vLLM fork makes
+  // too (configs/mistral.py:520-521): a params.json whose ffn_type is not
+  // "squared_relu" stops in the parser.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w1-ffn-type-refusal-" + std::to_string(vllm_test::ProcessId()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["ffn_type"] = "gelu";
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kFfnTypeRefusal);
 }
 
 TEST_CASE("NemoChonk refusals name the model and the row") {

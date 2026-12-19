@@ -187,6 +187,27 @@ One divergence is deliberate: the parser's `ReqBool` refuses every non-boolean
 value for these two keys, including `1` and `1.0`, where the fork's Python
 comparison (`1 == True`, `1.0 == True`) accepts them.
 
+**Correction (2026-12-19, review repair of #3638).** The fork also refuses a
+config whose `layer_naming_convention` is not `megatron` or whose `ffn_type`
+is not `squared_relu` (`configs/mistral.py:520-521`, checked by the same loop
+at `:525-529`). The loader mirrors both refusals. The two required values are
+the only ones the port reads: `configs/mistral.py:531` sets `hidden_act` to
+`clamped_relu2`, and `nvidia/model.py::map_ml5_weight_name` maps the Megatron
+tensor names.
+
+**Correction (2026-12-19, review repair of #3638).** The router has a second
+mode. `nvidia/moe.py:314-318` creates the `router_biases` parameter only when
+the config's `use_load_balancing_bias` is true. When the flag is false the
+parameter is `None`, `sigmoid_bias_routing` selects on the plain sigmoid
+scores and reads `router_bias_space` for nothing (`moe.py:181-185`), and the
+weights need no `router_biases` tensor. The first W1 implementation added the
+bias on every path and required the weight on every config, although the
+parser accepts false for the flag. The forward now runs the router without a
+bias when the flag is false, and the weight validation requires
+`router_biases` only when the flag is true. The flag decides even when the
+checkpoint keeps the tensors, because the fork's parameter is `None` either
+way.
+
 The 512-expert loop is a host loop in W1; it is the reference the grouped GEMM
 arm will be validated against.
 
@@ -342,6 +363,14 @@ Gates: build, `tests/test_nemochonk` (W0 stays green), the new test,
 
 - The end-to-end leg on the real 95B checkpoint (decode a token, compare to the
   oracle) is PENDING the in-flight download. Row `NEW-CANDIDATE-PORTS`.
+- The user entry point is not wired to the CPU text forward.
+  `LoadedEngine::FromModelDir` at
+  `src/vllm/entrypoints/model_loader.cpp:3584-3586` throws
+  `NemoChonkForwardRefusal()` for every NemoChonk model directory, before any
+  shard is opened and before `ModelRegistry::Load`. Nothing above
+  `ModelRegistry::Forward` therefore reaches `NemoChonkForward`. The refusal
+  stays until the end-to-end leg and the DSA consumer land. Row
+  `NEW-CANDIDATE-PORTS`, issue `ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424`.
 - DSA attention (indexer and sparse consumer), MTP, the vision tower, the Tekken
   tokenizer binding, GGUF k-quants, the FP8/NVFP4 device arms, paged KV and
   decode, and the GPU / Tenstorrent legs.

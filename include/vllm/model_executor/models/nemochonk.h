@@ -53,6 +53,8 @@ struct NemoChonkMoeConfig {
   // the defaults carry the only value a parsed config can hold.
   bool expert_latent_rms_norm = true;
   bool shortcut_moe_pos1 = true;
+  // False runs the router without a bias, as the fork's `None` parameter does
+  // (nvidia/moe.py:314-318).
   bool use_load_balancing_bias = false;
   std::string experts_fake_quant;
   std::string renorm_strategy;
@@ -169,7 +171,9 @@ bool IsNemoChonkParamsFile(const std::string& path);
 HfConfig NemoChonkHfConfig(const NemoChonkConfig& config);
 bool IsNemoChonkConfig(const HfConfig& config);
 
-// The refuse-at-the-forward message for a model this row PARSES.
+// The message `LoadedEngine::FromModelDir` throws for a NemoChonk model
+// directory. The CPU text forward exists, but the loader is not wired to it
+// yet, and the message says so.
 std::string NemoChonkForwardRefusal();
 // The loader-facing refusal for the Mistral-native consolidated safetensors
 // layout (no weight-map reader in W0).

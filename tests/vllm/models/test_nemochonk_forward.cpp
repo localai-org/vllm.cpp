@@ -21,9 +21,9 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
+#include "support/process_id.h"  // vllm_test::ProcessId, for a unique temp file
 #include "vllm/model_executor/model_loader/safetensors_reader.h"
 #include "vllm/model_executor/models/nemochonk.h"
 #include "vllm/model_executor/models/nemochonk_forward.h"
@@ -665,10 +665,14 @@ void RefRouter(const std::vector<double>& logits, int64_t tokens, int64_t expert
     for (int64_t e = 0; e < experts; ++e) {
       const double logit = logits[static_cast<size_t>(t * experts + e)];
       scores[static_cast<size_t>(e)] = RefSigmoid(logit);
+      // moe.py:181-185: an empty bias is the fork's `router_biases is None`,
+      // and the selection keys are then the plain sigmoid scores.
       keys[static_cast<size_t>(e)] =
-          bias_space == "score"
-              ? scores[static_cast<size_t>(e)] + static_cast<double>(bias[static_cast<size_t>(e)])
-              : logit + static_cast<double>(bias[static_cast<size_t>(e)]);
+          bias.empty()
+              ? scores[static_cast<size_t>(e)]
+              : (bias_space == "score" ? scores[static_cast<size_t>(e)] +
+                                             static_cast<double>(bias[static_cast<size_t>(e)])
+                                       : logit + static_cast<double>(bias[static_cast<size_t>(e)]));
     }
     for (int64_t j = 0; j < top_k; ++j) {
       int64_t best = -1;
@@ -724,8 +728,11 @@ std::vector<double> RefMoe(const NemoChonkConfig& c, const NemoChonkBlockWeights
   const std::vector<double> logits = RefLinear(shortcut, b.moe.gate, tokens, hidden, experts);
   std::vector<int32_t> ids;
   std::vector<double> weights;
-  RefRouter(logits, tokens, experts, b.moe.router_bias, top_k, c.moe.routed_scale,
-            c.moe.router_bias_space, &ids, &weights);
+  // moe.py:314-318: `router_biases` is None when the config's
+  // `use_load_balancing_bias` is false, whatever the checkpoint carries.
+  const std::vector<float> no_bias;
+  RefRouter(logits, tokens, experts, c.moe.use_load_balancing_bias ? b.moe.router_bias : no_bias,
+            top_k, c.moe.routed_scale, c.moe.router_bias_space, &ids, &weights);
 
   const std::vector<double> routed_x = RefLinear(shortcut, b.moe.down, tokens, hidden, latent);
   std::vector<double> routed(static_cast<size_t>(tokens * latent), 0.0);
@@ -894,7 +901,8 @@ class TempSafetensors {
  public:
   explicit TempSafetensors(const std::vector<FixtureTensor>& tensors) {
     path_ = std::filesystem::temp_directory_path() /
-            ("nemochonk_w1_" + std::to_string(::getpid()) + "_" + std::to_string(counter_++));
+            ("nemochonk_w1_" + std::to_string(vllm_test::ProcessId()) + "_" +
+             std::to_string(counter_++));
     const std::string bytes = BuildSafetensors(tensors);
     std::ofstream out(path_, std::ios::binary);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -1052,6 +1060,154 @@ TEST_CASE("NemoChonk MoE combine latent norm order and shared expert mirror the 
   CHECK_MESSAGE(differs,
                 "the output equals norm(up(combine)): the norm follows `up`, or the "
                 "two orders coincide on this fixture");
+}
+
+TEST_CASE("NemoChonk MoE without a load-balancing bias routes on the plain scores") {
+  // nvidia/moe.py:314-318: `router_biases` is None when the config's
+  // `use_load_balancing_bias` is false. The router then selects on the plain
+  // sigmoid scores, and `bias_space` decides nothing (moe.py:181-185).
+  // sigmoid(logits) = {0.731, 0.269} on the logits of the score-space test
+  // case, so the selection is expert 0 in both spaces. The bias {0, 0.5} in
+  // score space selects expert 1 instead.
+  const std::vector<float> logits = {1.0F, -1.0F};
+  const std::vector<float> no_bias;
+  const double routed_scale = 3.16;
+  std::vector<int32_t> ids;
+  std::vector<float> weights;
+  for (const char* bias_space : {"score", "logit"}) {
+    vllm::NemoChonkRouter(logits, 1, 2, no_bias, 1, routed_scale, bias_space, &ids, &weights);
+    REQUIRE(ids.size() == 1);
+    CHECK(ids[0] == 0);
+    // The weight is the unbiased score of the one selected expert, renormalized
+    // over itself and scaled.
+    CHECK(std::fabs(weights[0] - static_cast<float>(routed_scale)) < 1e-5);
+  }
+  // Top-2 keeps both experts and renormalizes their scores to routed_scale.
+  vllm::NemoChonkRouter(logits, 1, 2, no_bias, 2, routed_scale, "score", &ids, &weights);
+  REQUIRE(weights.size() == 2);
+  CHECK(ids[0] == 0);
+  CHECK(ids[1] == 1);
+  const double s0 = RefSigmoid(1.0);
+  const double s1 = RefSigmoid(-1.0);
+  CHECK(std::fabs(weights[0] - routed_scale * s0 / (s0 + s1)) < 1e-5);
+  CHECK(std::fabs(weights[1] - routed_scale * s1 / (s0 + s1)) < 1e-5);
+
+  // The routed path on a parsed config whose flag is false and whose weights
+  // carry no bias. TinyWeights fills a bias for every MoE block, so the bias
+  // is removed here: a checkpoint of this config carries none.
+  json params = TinyConfig("ME").raw;
+  params["moe"]["use_load_balancing_bias"] = false;
+  const NemoChonkConfig unbiased = vllm::ParseNemoChonkParamsJson(params);
+  REQUIRE_FALSE(unbiased.moe.use_load_balancing_bias);
+  NemoChonkHostWeights no_bias_weights = TinyWeights(unbiased);
+  for (NemoChonkBlockWeights& block : no_bias_weights.blocks) {
+    block.moe.router_bias.clear();
+  }
+  const NemoChonkBlockWeights& block = no_bias_weights.blocks[0];
+  REQUIRE(block.moe.router_bias.empty());
+  const int64_t tokens = 3;
+  const int64_t hidden = unbiased.dim;
+  const std::vector<float> shortcutf = Fill(static_cast<size_t>(tokens * hidden), 71);
+  const std::vector<float> got =
+      vllm::NemoChonkMoeForward(unbiased, block, shortcutf, tokens, NemoChonkDType::kF32);
+  const std::vector<double> want = RefMoe(unbiased, block, ToD(shortcutf), tokens);
+  REQUIRE(got.size() == want.size());
+  for (size_t i = 0; i < got.size(); ++i) {
+    CHECK_MESSAGE(std::fabs(got[i] - want[i]) < kTol, "moe no-bias index ", i);
+  }
+
+  // The control, on an input with fixed router logits. A zero gate except
+  // gate[1][0] = -1 gives logits {0, -1} for a shortcut of ones, so the scores
+  // are {0.5, 0.269} and the unbiased selection is expert 0 for every token. A
+  // bias of {0, 0.5} in score space moves the keys to {0.5, 0.769} and the
+  // selection to expert 1. Each arm matches its reference, and the two outputs
+  // differ, so the match above is not a fixture where the bias decides nothing.
+  NemoChonkConfig biased = unbiased;
+  biased.moe.use_load_balancing_bias = true;
+  NemoChonkBlockWeights fixed = block;
+  fixed.moe.gate.assign(fixed.moe.gate.size(), 0.0F);
+  REQUIRE(fixed.moe.gate.size() == static_cast<size_t>(2 * hidden));
+  fixed.moe.gate[static_cast<size_t>(hidden)] = -1.0F;  // expert 1, input 0
+  const std::vector<float> ones(static_cast<size_t>(tokens * hidden), 1.0F);
+  const std::vector<double> ones_d(ones.begin(), ones.end());
+  const std::vector<float> fixed_unbiased =
+      vllm::NemoChonkMoeForward(unbiased, fixed, ones, tokens, NemoChonkDType::kF32);
+  const std::vector<double> fixed_unbiased_want = RefMoe(unbiased, fixed, ones_d, tokens);
+  REQUIRE(fixed_unbiased.size() == fixed_unbiased_want.size());
+  for (size_t i = 0; i < fixed_unbiased.size(); ++i) {
+    CHECK_MESSAGE(std::fabs(fixed_unbiased[i] - fixed_unbiased_want[i]) < kTol,
+                  "moe fixed no-bias index ", i);
+  }
+  NemoChonkBlockWeights fixed_biased = fixed;
+  fixed_biased.moe.router_bias = {0.0F, 0.5F};
+  const std::vector<float> fixed_got_biased =
+      vllm::NemoChonkMoeForward(biased, fixed_biased, ones, tokens, NemoChonkDType::kF32);
+  const std::vector<double> fixed_biased_want = RefMoe(biased, fixed_biased, ones_d, tokens);
+  REQUIRE(fixed_got_biased.size() == fixed_biased_want.size());
+  for (size_t i = 0; i < fixed_got_biased.size(); ++i) {
+    CHECK_MESSAGE(std::fabs(fixed_got_biased[i] - fixed_biased_want[i]) < kTol,
+                  "moe fixed biased index ", i);
+  }
+  REQUIRE(fixed_got_biased.size() == fixed_unbiased.size());
+  bool differs = false;
+  for (size_t i = 0; i < fixed_unbiased.size(); ++i) {
+    differs = differs || std::fabs(fixed_got_biased[i] - fixed_unbiased[i]) > kTol;
+  }
+  CHECK_MESSAGE(differs, "the bias decides nothing on fixed router logits");
+}
+
+TEST_CASE("NemoChonk forward runs a config without a load-balancing bias") {
+  // nvidia/moe.py:314-318: `router_biases` is None when the config's
+  // `use_load_balancing_bias` is false, so such a checkpoint carries no
+  // `router_biases` tensor and the forward must not require one. With the flag
+  // true the parameter exists and the weight stays required.
+  json params = TinyConfig("ME").raw;
+  params["moe"]["use_load_balancing_bias"] = false;
+  const NemoChonkConfig unbiased = vllm::ParseNemoChonkParamsJson(params);
+  REQUIRE(unbiased.moe.num_experts == 2);
+  const std::vector<int32_t> ids = {1, 2, 3};
+
+  NemoChonkHostWeights no_bias = TinyWeights(unbiased);
+  for (NemoChonkBlockWeights& block : no_bias.blocks) block.moe.router_bias.clear();
+  const std::vector<float> logits = vllm::NemoChonkForward(unbiased, no_bias, ids);
+  const std::vector<double> want = RefForward(unbiased, no_bias, ids);
+  REQUIRE(logits.size() == want.size());
+  for (size_t i = 0; i < logits.size(); ++i) {
+    CHECK_MESSAGE(std::fabs(logits[i] - want[i]) < kTol, "logit no-bias index ", i);
+  }
+
+  // The flag decides, not the presence of the tensor. In score space this bias
+  // selects expert 1 for every token, because the scores stay in (0, 1). A
+  // checkpoint that keeps such tensors with the flag false runs the path that
+  // carries none, because the fork's parameter is None either way.
+  NemoChonkConfig biased = unbiased;
+  biased.moe.use_load_balancing_bias = true;
+  NemoChonkHostWeights kept = no_bias;
+  kept.blocks[0].moe.router_bias = {-2.0F, 2.0F};
+  const std::vector<float> kept_logits = vllm::NemoChonkForward(unbiased, kept, ids);
+  REQUIRE(kept_logits.size() == logits.size());
+  for (size_t i = 0; i < logits.size(); ++i) {
+    CHECK_MESSAGE(std::fabs(kept_logits[i] - logits[i]) < kTol, "logit kept-bias index ", i);
+  }
+
+  // The control: the same weights with the flag true apply the bias, follow the
+  // biased reference, and differ from the unbiased logits. So the match above
+  // does not come from a fixture where the bias decides nothing.
+  const std::vector<float> biased_logits = vllm::NemoChonkForward(biased, kept, ids);
+  const std::vector<double> biased_want = RefForward(biased, kept, ids);
+  REQUIRE(biased_logits.size() == biased_want.size());
+  for (size_t i = 0; i < biased_logits.size(); ++i) {
+    CHECK_MESSAGE(std::fabs(biased_logits[i] - biased_want[i]) < kTol, "logit biased index ", i);
+  }
+  bool differs = false;
+  for (size_t i = 0; i < logits.size(); ++i) {
+    differs = differs || std::fabs(biased_logits[i] - logits[i]) > kTol;
+  }
+  CHECK_MESSAGE(differs, "the bias changes no logit on this fixture");
+
+  // With the flag true the bias weight is still required, by name.
+  CHECK_THROWS_WITH_AS(vllm::NemoChonkForward(biased, no_bias, {1}),
+                       doctest::Contains("router_biases"), std::runtime_error);
 }
 
 TEST_CASE("NemoChonk GDP mixer conv SiLU softplus decay and o_norm mirror the double loop") {
