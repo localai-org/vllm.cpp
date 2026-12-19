@@ -46,6 +46,15 @@ NemoChonkConfig PinnedConfig() {
   return vllm::ParseNemoChonkParamsFile(FixturePath("params.json"));
 }
 
+// The parser's refusal of a config whose `moe.expert_latent_rms_norm` is not
+// true. Mistral's vLLM fork refuses the same config
+// (configs/mistral.py:524-529).
+const char kLatentNormRefusal[] =
+    "NemoChonk params.json: moe.expert_latent_rms_norm must be true for "
+    "NemoChonk (got false): Mistral's vLLM fork applies the latent RMSNorm "
+    "unconditionally and refuses any other value "
+    "(configs/mistral.py:524-529)";
+
 NemoChonkTensorClass ClassNamed(const std::string& name) {
   for (int i = 0; i <= static_cast<int>(NemoChonkTensorClass::kUnknown); ++i) {
     const auto value = static_cast<NemoChonkTensorClass>(i);
@@ -299,6 +308,16 @@ TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
         "NemoChonk, got -1",
         std::runtime_error);
   }
+  // Mistral's vLLM fork applies the latent RMSNorm unconditionally
+  // (nvidia/moe.py:450-451) and refuses a config whose flag is not true
+  // (configs/mistral.py:524-529). The pinned fixture carries true, which the
+  // control at the top of this test case still parses.
+  SUBCASE("moe.expert_latent_rms_norm false is refused") {
+    json mutated = pinned;
+    mutated["moe"]["expert_latent_rms_norm"] = false;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         kLatentNormRefusal, std::runtime_error);
+  }
   SUBCASE("a sharing plan that disagrees with the layer count is refused") {
     json mutated = pinned;
     mutated["dsa"]["sharing"] = "off,off";
@@ -382,6 +401,33 @@ TEST_CASE("NemoChonk FromModelDir reaches the parser and refuses") {
   }
   std::filesystem::remove_all(dir);
   CHECK(thrown == vllm::NemoChonkForwardRefusal());
+}
+
+TEST_CASE("NemoChonk FromModelDir refuses a params.json without the latent norm "
+          "flag") {
+  // The production entry point on the refusal that Mistral's vLLM fork makes
+  // too (configs/mistral.py:524-529): a params.json whose
+  // moe.expert_latent_rms_norm is false stops in the parser.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "nemochonk-w1-latent-norm-refusal";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["moe"]["expert_latent_rms_norm"] = false;
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kLatentNormRefusal);
 }
 
 TEST_CASE("NemoChonk refusals name the model and the row") {

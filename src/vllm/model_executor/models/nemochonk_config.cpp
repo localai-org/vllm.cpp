@@ -389,6 +389,14 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
     Bad("moe.num_shared_experts must be >= 0 for NemoChonk, got " +
         std::to_string(c.moe.num_shared_experts));
   }
+  // Mistral's vLLM fork applies the latent RMSNorm unconditionally
+  // (nvidia/moe.py:450-451) and refuses a config whose flag is not true
+  // (configs/mistral.py:524-529). The parser mirrors that refusal.
+  if (!c.moe.expert_latent_rms_norm) {
+    Bad("moe.expert_latent_rms_norm must be true for NemoChonk (got false): "
+        "Mistral's vLLM fork applies the latent RMSNorm unconditionally and "
+        "refuses any other value (configs/mistral.py:524-529)");
+  }
   if (c.quantization.block_size_in != 32 ||
       c.quantization.block_size_out != 1) {
     Bad("quantization block must be 32 in / 1 out");
