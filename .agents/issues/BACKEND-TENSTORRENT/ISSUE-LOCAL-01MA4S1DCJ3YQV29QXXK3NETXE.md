@@ -223,3 +223,12 @@ anchor loop through the uncommitted `VT_GATE_MEASURE_CPU` bypass).
   the oracle path did not change; only the ids and their gap did. The first
   flip is a near-tie (oracle 8.39 mnats between 303 and 13), and the other 51
   cells are its cascade. The issue closes.
+- 2026-12-19 (coordinator, same row): rebase record. The row branch was
+  rebased onto main 482a5f8ad, which carries the stale supported-arch pin
+  fix. Every commit replayed unchanged (`git range-diff` reports `=` for
+  all six) and the row's net delta is byte-identical, so every measurement
+  above stands at the same content. Commit identities changed. The SHAs
+  quoted above are the pre-rebase identities the runs observed:
+  215dac57c is now 92391b3bd, 87d35d825 is now 8568f9be8, 388d0487a is
+  37cfc8447, 5d11e17e7 is 3369ba2be, 432653b93 is 223892b33, and
+  ed564e824 is d409b43a4.
