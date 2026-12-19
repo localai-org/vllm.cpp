@@ -42,6 +42,14 @@ enum class SplitPattern {
             // [^\s\p{L}\p{N}] with no \p{M} (like kLlama3) -- a combination no
             // other pattern has. Its punct run also ends [\r\n/]*, absorbing a
             // '/' that follows a newline.
+  kTekkenV15,  // Tekken v15 (the NemoChonk checkpoint): kTekken byte-for-byte
+               // EXCEPT the number alternative, which is
+               //   \p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))|\p{N}{1,2}
+               // i.e. digit groups are aligned to the END of the run
+               // ("1234" -> "1" + "234"), where kTekken's single \p{N} and
+               // kGpt4o/kLlama3's greedy \p{N}{1,3} both align to the START
+               // ("123" + "4"). A separate arm rather than a flag because it is
+               // a different split language, not a different class set.
   kGpt4o,   // GPT-4o / o200k family (llama.cpp's LLAMA_VOCAB_PRE_TYPE_GPT4O:
             // pre names "gpt-4o", "llama4", "kanana2", "talkie"). NOT a
             // variant of kLlama3 despite sharing its \p{N}{1,3} digit

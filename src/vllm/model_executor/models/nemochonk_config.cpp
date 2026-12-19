@@ -276,6 +276,12 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
     c.vision_encoder.image_size = ReqInt(vision, "image_size", "vision_encoder");
     c.vision_encoder.spatial_merge_size =
         ReqInt(vision, "spatial_merge_size", "vision_encoder");
+    c.vision_encoder.image_token_id =
+        ReqInt(vision, "image_token_id", "vision_encoder");
+    c.vision_encoder.image_break_token_id =
+        ReqInt(vision, "image_break_token_id", "vision_encoder");
+    c.vision_encoder.image_end_token_id =
+        ReqInt(vision, "image_end_token_id", "vision_encoder");
   }
 
   {
