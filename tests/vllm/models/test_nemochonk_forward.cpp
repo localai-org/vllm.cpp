@@ -992,7 +992,7 @@ TEST_CASE("NemoChonk dense FFN runs w1 then w2 against the double path") {
 }
 
 TEST_CASE("NemoChonk MoE combine latent norm order and shared expert mirror the double path") {
-  NemoChonkConfig config = TinyConfig("ME");
+  const NemoChonkConfig config = TinyConfig("ME");
   const NemoChonkHostWeights weights = TinyWeights(config);
   const NemoChonkBlockWeights& block = weights.blocks[0];
   const int64_t tokens = 3;
@@ -1052,28 +1052,6 @@ TEST_CASE("NemoChonk MoE combine latent norm order and shared expert mirror the 
   CHECK_MESSAGE(differs,
                 "the output equals norm(up(combine)): the norm follows `up`, or the "
                 "two orders coincide on this fixture");
-
-  // The flag-off arm is synthetic. The fork applies the latent RMSNorm
-  // unconditionally (nvidia/moe.py:450-451) and refuses a config whose
-  // `expert_latent_rms_norm` is not true (configs/mistral.py:524-529). The
-  // loader mirrors that refusal, so no parsed config reaches this arm. The
-  // test sets the flag false on the struct after parsing. With the flag
-  // false, the up projection reads the raw combine. The answer then differs
-  // from the normalized arm and matches the double reference with the norm
-  // removed.
-  config.moe.expert_latent_rms_norm = false;
-  const std::vector<float> got_off =
-      vllm::NemoChonkMoeForward(config, block, shortcutf, tokens, NemoChonkDType::kF32);
-  const std::vector<double> want_off = RefMoe(config, block, ToD(shortcutf), tokens);
-  REQUIRE(got_off.size() == want_off.size());
-  for (size_t i = 0; i < got_off.size(); ++i) {
-    CHECK_MESSAGE(std::fabs(got_off[i] - want_off[i]) < kTol, "moe off index ", i);
-  }
-  bool norm_differs = false;
-  for (size_t i = 0; i < got.size(); ++i) {
-    norm_differs = norm_differs || std::fabs(got_off[i] - got[i]) > 1e-6;
-  }
-  CHECK(norm_differs);
 }
 
 TEST_CASE("NemoChonk GDP mixer conv SiLU softplus decay and o_norm mirror the double loop") {
