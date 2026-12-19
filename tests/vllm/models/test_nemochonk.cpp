@@ -55,6 +55,14 @@ const char kLatentNormRefusal[] =
     "unconditionally and refuses any other value "
     "(configs/mistral.py:524-529)";
 
+// The parser's refusal of a config whose `moe.shortcut_moe_pos1` is not true.
+// Mistral's vLLM fork refuses the same config (configs/mistral.py:523).
+const char kShortcutPos1Refusal[] =
+    "NemoChonk params.json: moe.shortcut_moe_pos1 must be true for NemoChonk "
+    "(got false): Mistral's vLLM fork reads the MoE shortcut from the "
+    "pre-attention streams and refuses any other value "
+    "(configs/mistral.py:523)";
+
 NemoChonkTensorClass ClassNamed(const std::string& name) {
   for (int i = 0; i <= static_cast<int>(NemoChonkTensorClass::kUnknown); ++i) {
     const auto value = static_cast<NemoChonkTensorClass>(i);
@@ -308,6 +316,16 @@ TEST_CASE("NemoChonk params.json refuses what it cannot honour") {
         "NemoChonk, got -1",
         std::runtime_error);
   }
+  // Mistral's vLLM fork reads the MoE shortcut from the pre-attention streams
+  // (nvidia/model.py:439-444) and refuses a config whose flag is not true
+  // (configs/mistral.py:523). The pinned fixture carries true, which the
+  // control at the top of this test case still parses.
+  SUBCASE("moe.shortcut_moe_pos1 false is refused") {
+    json mutated = pinned;
+    mutated["moe"]["shortcut_moe_pos1"] = false;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         kShortcutPos1Refusal, std::runtime_error);
+  }
   // Mistral's vLLM fork applies the latent RMSNorm unconditionally
   // (nvidia/moe.py:450-451) and refuses a config whose flag is not true
   // (configs/mistral.py:524-529). The pinned fixture carries true, which the
@@ -428,6 +446,33 @@ TEST_CASE("NemoChonk FromModelDir refuses a params.json without the latent norm 
   }
   std::filesystem::remove_all(dir);
   CHECK(thrown == kLatentNormRefusal);
+}
+
+TEST_CASE("NemoChonk FromModelDir refuses a params.json without the shortcut "
+          "pos1 flag") {
+  // The production entry point on the refusal that Mistral's vLLM fork makes
+  // too (configs/mistral.py:523): a params.json whose
+  // moe.shortcut_moe_pos1 is false stops in the parser.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "nemochonk-w1-shortcut-pos1-refusal";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["moe"]["shortcut_moe_pos1"] = false;
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kShortcutPos1Refusal);
 }
 
 TEST_CASE("NemoChonk refusals name the model and the row") {

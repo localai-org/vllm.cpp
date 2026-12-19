@@ -176,6 +176,14 @@ forward keeps its consulted gate for its synthetic test arms, which set the
 flag on the struct after parsing, so no parsed config reaches the arm that
 skips the norm.
 
+**Correction (2026-12-19, review repair of #3638).** The fork also refuses a
+config whose `moe.shortcut_moe_pos1` is not true (`configs/mistral.py:523`,
+checked by the loop at `:525-529`). The loader mirrors that refusal. The
+`NemoChonkMoeConfig` defaults for `expert_latent_rms_norm` and
+`shortcut_moe_pos1` are true, because a parsed config can hold no other value.
+One divergence is deliberate: the parser's `ReqBool` refuses the non-boolean
+`1`, where the fork's Python comparison (`1 == True`) accepts it.
+
 The 512-expert loop is a host loop in W1; it is the reference the grouped GEMM
 arm will be validated against.
 

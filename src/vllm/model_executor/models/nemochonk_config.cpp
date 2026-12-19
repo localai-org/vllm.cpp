@@ -389,6 +389,14 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
     Bad("moe.num_shared_experts must be >= 0 for NemoChonk, got " +
         std::to_string(c.moe.num_shared_experts));
   }
+  // Mistral's vLLM fork reads the MoE shortcut from the pre-attention streams
+  // (nvidia/model.py:439-444) and refuses a config whose flag is not true
+  // (configs/mistral.py:523). The parser mirrors that refusal.
+  if (!c.moe.shortcut_moe_pos1) {
+    Bad("moe.shortcut_moe_pos1 must be true for NemoChonk (got false): "
+        "Mistral's vLLM fork reads the MoE shortcut from the pre-attention "
+        "streams and refuses any other value (configs/mistral.py:523)");
+  }
   // Mistral's vLLM fork applies the latent RMSNorm unconditionally
   // (nvidia/moe.py:450-451) and refuses a config whose flag is not true
   // (configs/mistral.py:524-529). The parser mirrors that refusal.
