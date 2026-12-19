@@ -436,6 +436,8 @@ const char* OpNameImpl(OpId op) {
       return "MoeSiluMul";
     case OpId::kMoeRelu2:
       return "MoeRelu2";
+    case OpId::kClampSquareRelu:
+      return "ClampSquareRelu";
     case OpId::kClampedSwiGLU:
       return "ClampedSwiGLU";
     case OpId::kCastBf16:
