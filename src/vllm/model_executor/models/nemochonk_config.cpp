@@ -222,7 +222,17 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
     c.moe.routed_scale = ReqDouble(moe, "routed_scale", "moe");
     c.moe.expert_latent_rms_norm = ReqBool(moe, "expert_latent_rms_norm", "moe");
     c.moe.shortcut_moe_pos1 = ReqBool(moe, "shortcut_moe_pos1", "moe");
-    c.moe.use_load_balancing_bias = ReqBool(moe, "use_load_balancing_bias", "moe");
+    // Optional, default true: the fork reads the flag with
+    // `moe.get("use_load_balancing_bias", True)` (configs/mistral.py:587) and
+    // defaults the router parameter the same way (nvidia/moe.py:316). An absent
+    // key leaves the struct default.
+    const auto load_balancing_bias = moe.find("use_load_balancing_bias");
+    if (load_balancing_bias != moe.end()) {
+      if (!load_balancing_bias->is_boolean()) {
+        Bad("moe.use_load_balancing_bias is not a boolean");
+      }
+      c.moe.use_load_balancing_bias = load_balancing_bias->get<bool>();
+    }
     c.moe.experts_fake_quant = ReqString(moe, "experts_fake_quant", "moe");
     c.moe.renorm_strategy = ReqString(moe, "renorm_strategy", "moe");
     c.moe.router_bias_space = ReqString(moe, "router_bias_space", "moe");
@@ -404,6 +414,30 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
     Bad("moe.renorm_strategy must not be empty for NemoChonk: the router needs "
         "a renorm strategy");
   }
+  // Mistral's vLLM fork maps `moe.renorm_strategy` onto two routing switches
+  // (configs/mistral.py:589-596): NORMALIZED_SIGMOID scores with the sigmoid
+  // and renormalizes the top-k, WEIGHTS scores with the softmax and
+  // renormalizes, and every other value scores with the softmax and does not
+  // renormalize (nvidia/moe.py:340-363). `NemoChonkRouter` implements the
+  // first path only, so the parser refuses the other two by value. The fork
+  // makes no such refusal.
+  if (c.moe.renorm_strategy == "WEIGHTS") {
+    Bad("moe.renorm_strategy \"WEIGHTS\" is not implemented for NemoChonk: "
+        "Mistral's vLLM fork maps it to softmax scoring with the router bias "
+        "as the expert-score correction bias and a renormalized top-k "
+        "(nvidia/moe.py:340-363), and the NemoChonk CPU forward implements the "
+        "normalized sigmoid path only (configs/mistral.py:589-596); use "
+        "\"NORMALIZED_SIGMOID\"");
+  }
+  if (c.moe.renorm_strategy != "NORMALIZED_SIGMOID") {
+    Bad("moe.renorm_strategy \"" + c.moe.renorm_strategy +
+        "\" is not implemented for NemoChonk: Mistral's vLLM fork maps every "
+        "value other than NORMALIZED_SIGMOID and WEIGHTS to softmax scoring "
+        "with the router bias as the expert-score correction bias and no top-k "
+        "renormalization (nvidia/moe.py:340-363), and the NemoChonk CPU forward "
+        "implements the normalized sigmoid path only "
+        "(configs/mistral.py:589-596); use \"NORMALIZED_SIGMOID\"");
+  }
   if (c.moe.num_shared_experts < 0) {
     Bad("moe.num_shared_experts must be >= 0 for NemoChonk, got " +
         std::to_string(c.moe.num_shared_experts));
@@ -524,15 +558,6 @@ std::string NemoChonkForwardRefusal() {
       "checkpoint is pending. The wiring is owed to row NEW-CANDIDATE-PORTS "
       "under issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424. The parse and the "
       "census are tracked as issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.");
-}
-
-std::string NemoChonkWeightsRefusal() {
-  return std::string(
-      "NemoChonk (Mistral 5 Nano): the Mistral-native consolidated safetensors "
-      "layout (consolidated-*.safetensors with Megatron tensor names) is not "
-      "readable in this build; the weight map is owed to row "
-      "NEW-CANDIDATE-PORTS (issue "
-      "ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN).");
 }
 
 }  // namespace vllm

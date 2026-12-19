@@ -53,9 +53,12 @@ struct NemoChonkMoeConfig {
   // the defaults carry the only value a parsed config can hold.
   bool expert_latent_rms_norm = true;
   bool shortcut_moe_pos1 = true;
-  // False runs the router without a bias, as the fork's `None` parameter does
-  // (nvidia/moe.py:314-318).
-  bool use_load_balancing_bias = false;
+  // The fork defaults `use_load_balancing_bias` to true
+  // (`moe.get("use_load_balancing_bias", True)`, configs/mistral.py:587) and
+  // creates `router_biases` only when it is true, defaulting the attribute the
+  // same way (nvidia/moe.py:314-318). False runs the router without a bias, as
+  // the fork's `None` parameter does.
+  bool use_load_balancing_bias = true;
   std::string experts_fake_quant;
   std::string renorm_strategy;
   std::string router_bias_space;
@@ -175,9 +178,6 @@ bool IsNemoChonkConfig(const HfConfig& config);
 // directory. The CPU text forward exists, but the loader is not wired to it
 // yet, and the message says so.
 std::string NemoChonkForwardRefusal();
-// The loader-facing refusal for the Mistral-native consolidated safetensors
-// layout (no weight-map reader in W0).
-std::string NemoChonkWeightsRefusal();
 
 // --- tensor census --------------------------------------------------------
 enum class NemoChonkTensorClass {
