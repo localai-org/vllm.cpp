@@ -1,0 +1,27 @@
+# b10451 load+run excerpt from repair/oracle/validate/b10451-load-run.log
+# Full log (2795 lines, 149.3K) kept at /tmp/tt-anchor-recapture/repair/oracle/validate/b10451-load-run.log
+# Command: LD_LIBRARY_PATH=/tmp/b10451-build/bin ./llamacpp_oracle <gguf> golden 16 16 32
+
+print_info: vocab_only            = 0
+print_info: no_alloc              = 0
+print_info: n_ctx_train           = 262144
+print_info: n_embd_inp            = 5120
+print_info: n_embd                = 5120
+print_info: n_embd_out            = 5120
+print_info: n_layer               = 64
+print_info: n_layer_all           = 65
+print_info: n_head                = 24
+print_info: n_head_kv             = 4
+print_info: n_rot                 = 64
+print_info: n_swa                 = 0
+print_info: is_swa_any            = 0
+print_info: n_embd_head_k         = 256
+print_info: n_embd_head_v         = 256
+print_info: n_gqa                 = 6
+...
+prompt 14 greedy done
+prompt 14 teacher-forced done
+prompt 15 greedy done
+prompt 15 teacher-forced done
+~llama_context:        CPU compute buffer size is 516.0196 MiB, matches expectation of 516.0196 MiB
+ORACLE_RC=0

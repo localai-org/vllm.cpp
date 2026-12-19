@@ -1,0 +1,21 @@
+# TT capture + gate excerpt from repair/27b-tt-dump-b10451.log
+# Full log (216 lines) kept at /tmp/tt-anchor-recapture/repair/27b-tt-dump-b10451.log
+
+./tests/parity/test_qwen35_paged_engine.cpp:517: MESSAGE: 1: BACKEND PROOF — Qwen3.5 GDN ops on device type 6 with 0 declines (kPagedAttention selections=768, kGdnDecode selections=1536, kCausalConv1dUpdate selections=1536)
+
+./tests/parity/test_qwen35_paged_engine.cpp:537: MESSAGE: 1 dumped our token ids -> /tmp/tt-anchor-recapture/tests/parity/goldens/qwen38_gguf_q4km_27b/our_ids_tenstorrent_capture.i32
+
+./tests/parity/test_qwen35_paged_engine.cpp:550: MESSAGE: 1 correctness gate: 16/16 prompts PASS  (STRICT token-exact vs oracle per-prompt greedy: 11/16; near-tie-band only: 5/16; max gap 0.062 nats @ prompt[8] tok=8; 0 forward-divergent)
+
+===============================================================================
+[doctest] test cases:   1 |   1 passed | 0 failed | 6 skipped
+[doctest] assertions: 147 | 147 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-18 18:45:38.172 | info     |    BuildKernels | JIT cache stats: 863/940 hits (91.8%) [863 cached, 1435 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-18 18:45:38.172 | info     |    BuildKernels | JIT telemetry: 48 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-18 18:45:38.205 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-18 18:45:38.205 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-18 18:45:38.246 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-18 18:45:38.246 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-18 18:45:38.246 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+RC=0
