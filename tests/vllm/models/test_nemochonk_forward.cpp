@@ -1016,16 +1016,43 @@ TEST_CASE("NemoChonk MoE combine latent norm order and shared expert mirror the 
     CHECK_MESSAGE(std::fabs(got_shared[i] - want_shared[i]) < kTol, "shared index ", i);
   }
 
-  // The latent RMSNorm really sits between the combine and the up projection:
-  // normalizing AFTER `up` changes the answer.
-  std::vector<double> wrong = RefMoe(config, block, ToD(shortcutf), tokens);
-  std::vector<double> reordered = RefLinear(RefRmsNorm(wrong, block.moe.norm, tokens,
-                                                       config.dim, config.norm_eps),
-                                            block.moe.up, tokens, config.dim,
-                                            config.dim);
+  // The latent RMSNorm really sits between the combine and the up projection
+  // (moe.py:450-451): normalizing AFTER `up` changes the answer. The norm
+  // weight has one entry per latent channel (moe.py:326), so the after-`up`
+  // norm over the hidden channels can read the same weight only where the
+  // latent is as wide as the hidden. A square latent makes the two orders
+  // differ in the order alone. On the 4-wide latent above, an after-`up` norm
+  // reads 4 entries past `routed_expert_norm`.
+  json square_params = config.raw;
+  square_params["moe"]["expert_latent_dim"] = config.dim;
+  NemoChonkConfig square = vllm::ParseNemoChonkParamsJson(square_params);
+  const NemoChonkHostWeights square_weights = TinyWeights(square);
+  const NemoChonkBlockWeights& square_block = square_weights.blocks[0];
+  REQUIRE(square_block.moe.norm.size() == static_cast<size_t>(square.dim));
+  const std::vector<double> shortcut_d = ToD(shortcutf);
+  const std::vector<float> square_got =
+      vllm::NemoChonkMoeForward(square, square_block, shortcutf, tokens, NemoChonkDType::kF32);
+  // The order the code under test must take: up(norm(combine)).
+  const std::vector<double> before = RefMoe(square, square_block, shortcut_d, tokens);
+  REQUIRE(square_got.size() == before.size());
+  for (size_t i = 0; i < before.size(); ++i) {
+    CHECK_MESSAGE(std::fabs(square_got[i] - before[i]) < kTol, "moe square index ", i);
+  }
+  // The other order is norm(up(combine)). With the flag off, RefMoe returns
+  // up(combine) and applies no norm.
+  square.moe.expert_latent_rms_norm = false;
+  const std::vector<double> up_raw = RefMoe(square, square_block, shortcut_d, tokens);
+  const std::vector<double> after =
+      RefRmsNorm(up_raw, square_block.moe.norm, tokens, square.dim, square.norm_eps);
+  REQUIRE(after.size() == square_got.size());
   bool differs = false;
-  for (size_t i = 0; i < got.size(); ++i) differs = differs || std::fabs(got[i] - reordered[i]) > 1e-6;
-  CHECK(differs);
+  for (size_t i = 0; i < square_got.size(); ++i) {
+    differs = differs || std::fabs(square_got[i] - after[i]) > 1e-6;
+  }
+  CHECK_MESSAGE(differs,
+                "the output equals norm(up(combine)): the norm follows `up`, or the "
+                "two orders coincide on this fixture");
+
 
   // `expert_latent_rms_norm` is consulted, not assumed: with it false the up
   // projection reads the raw combine, so the answer differs from the
