@@ -167,22 +167,25 @@ pre-attention streams read through `shortcut_moe_reader` and
 - `shared = shared_w2 @ relu(clamp*tanh((shared_w1 @ h)/clamp))^2`;
 - the block writes `out + shared` into the FFN wide residual.
 
-**Correction (2026-12-19, review repair of #3638).** The bullet above
-describes a conditional arm that the fork does not have.
+**Correction (2026-12-19, review repair of #3638).** The bullet above is
+superseded. It describes a conditional arm that the fork does not have.
 `nvidia/moe.py:450-451` applies the latent RMSNorm and then the up projection
 unconditionally. `configs/mistral.py:524-529` refuses a config whose
-`moe.expert_latent_rms_norm` is not true. The loader mirrors that refusal. The
-forward keeps its consulted gate for its synthetic test arms, which set the
-flag on the struct after parsing, so no parsed config reaches the arm that
-skips the norm.
+`moe.expert_latent_rms_norm` is not true. The loader mirrors that refusal.
+`NemoChonkMoeForward` applies the norm unconditionally. An earlier repair kept
+a gate on the flag for a synthetic test arm, and no production path reached
+the arm that skipped the norm. A later repair on the same date removed the
+gate and the test arm.
 
 **Correction (2026-12-19, review repair of #3638).** The fork also refuses a
 config whose `moe.shortcut_moe_pos1` is not true (`configs/mistral.py:523`,
 checked by the loop at `:525-529`). The loader mirrors that refusal. The
 `NemoChonkMoeConfig` defaults for `expert_latent_rms_norm` and
 `shortcut_moe_pos1` are true, because a parsed config can hold no other value.
-One divergence is deliberate: the parser's `ReqBool` refuses the non-boolean
-`1`, where the fork's Python comparison (`1 == True`) accepts it.
+Only a config built without the parser reads these defaults.
+One divergence is deliberate: the parser's `ReqBool` refuses every non-boolean
+value for these two keys, including `1` and `1.0`, where the fork's Python
+comparison (`1 == True`, `1.0 == True`) accepts them.
 
 The 512-expert loop is a host loop in W1; it is the reference the grouped GEMM
 arm will be validated against.

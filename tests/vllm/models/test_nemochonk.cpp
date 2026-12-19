@@ -19,6 +19,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -427,7 +428,8 @@ TEST_CASE("NemoChonk FromModelDir reaches the parser and refuses") {
   // parse through the NemoChonk arm and refuse at the forward boundary with
   // the exact message, before any shard is opened.
   const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / "nemochonk-w0-reach";
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w0-reach-" + std::to_string(::getpid()));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   std::filesystem::copy_file(FixturePath("params.json"), dir / "params.json");
@@ -448,7 +450,8 @@ TEST_CASE("NemoChonk FromModelDir refuses a params.json without the latent norm 
   // too (configs/mistral.py:524-529): a params.json whose
   // moe.expert_latent_rms_norm is false stops in the parser.
   const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / "nemochonk-w1-latent-norm-refusal";
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w1-latent-norm-refusal-" + std::to_string(::getpid()));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   json mutated = LoadJson(FixturePath("params.json"));
@@ -475,7 +478,8 @@ TEST_CASE("NemoChonk FromModelDir refuses a params.json without the shortcut "
   // too (configs/mistral.py:523): a params.json whose
   // moe.shortcut_moe_pos1 is false stops in the parser.
   const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / "nemochonk-w1-shortcut-pos1-refusal";
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w1-shortcut-pos1-refusal-" + std::to_string(::getpid()));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   json mutated = LoadJson(FixturePath("params.json"));

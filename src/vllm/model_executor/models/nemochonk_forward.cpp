@@ -170,13 +170,10 @@ std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& c, const NemoChonk
   // The fork has no arm that skips the norm. The config remap at
   // configs/mistral.py:524-529 refuses a config whose
   // `moe.expert_latent_rms_norm` is not true. The parser mirrors that
-  // refusal. The gate below serves the synthetic test arms that set the
-  // flag on the struct after parsing.
-  std::vector<float> normed = routed;
-  if (c.moe.expert_latent_rms_norm) {
-    normed.assign(static_cast<size_t>(tokens * latent), 0.0F);
-    NemoChonkRmsNorm(routed.data(), b.moe.norm.data(), normed.data(), tokens, latent, c.norm_eps);
-  }
+  // refusal, so the norm below runs for every config that the parser
+  // accepts.
+  std::vector<float> normed(static_cast<size_t>(tokens * latent), 0.0F);
+  NemoChonkRmsNorm(routed.data(), b.moe.norm.data(), normed.data(), tokens, latent, c.norm_eps);
   const std::vector<float> up = Linear(normed, b.moe.up, tokens, latent, hidden, dtype);
   return up;
 }
