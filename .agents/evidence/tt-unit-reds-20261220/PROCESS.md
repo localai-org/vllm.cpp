@@ -11,7 +11,10 @@ not live links. The four logs beside it are the committed evidence.
 
 The failing set was first recorded by the tt-metal pin-advance matrix
 (`.agents/evidence/tt-metal-pin-advance-20261218/PROCESS.md`, legs 7-8: 137
-cases, 15 failed on the new pin, the same 15 on the old pin). The triage and
+cases, 15 failed on the new pin, the same 15 on the old pin; until PR #3640
+merges that record and its `01-full-test_tenstorrent_backend-new.log` live on
+branch `row/BACKEND-TENSTORRENT-ttmetal-pin-9cca`, and the citations in this
+file resolve there, not in this branch's tree). The triage and
 its tracked record were owed since: the fresh review of the kRelu f32-shadow
 repair (`630b41181` + `c5bad05db`, branch
 `row/BACKEND-TENSTORRENT-krelu-f32-dest`) blocked the branch until this
@@ -20,9 +23,9 @@ provisional claim ("~126-134 passed, 3 known red") was wrong and is
 superseded by everything below; nothing in the claim survives.
 
 ## Measured state at `c5bad05db` (2026-12-20)
-
 `dev-full-suite-nosn.log`: **141 cases, 125 passed, 16 failed, 0 skipped;
-821,438/821,638 assertions; Status FAILURE.** Run under the lock+ritual,
+821,440/821,638 assertions passed, 198 failed; Status FAILURE.** Run under the
+lock+ritual,
 `TT_METAL_RUNTIME_ROOT` set, non-sanitized build.
 
 Base A/B (`dev-base-subset.log`, `dev-head-subset.log`; base binary
@@ -71,6 +74,9 @@ record; a sanitized change to those files must not cite this lane as green.
 - 2026-12-20: the intermittent flip is measured, not assumed: the
   pin-advance full log (`01-full-test_tenstorrent_backend-new.log`) contains
   all three intermittent cases passing on 2026-12-18 under identical case
-  names. Values 1.77/2.52 (kAdd), 0.90 (kSiluAndMul), 0.30 vs tol 0.02
-  (kL2Norm) and the 16/60/30-assertion sub-case failures are in
-  `dev-full-suite-nosn.log`.
+  names. The sanitized run's magnitudes 1.77/2.52 (kAdd) and 0.90
+  (kSiluAndMul) are in `dev-full-suite.log` (:34, :43, :86); the non-sanitized
+  run shows the stale-heap magnitudes for those two cases instead
+  (1.59691e+38, 1.68173e+38, 2.26034 in `dev-full-suite-nosn.log`), and the
+  kL2Norm 0.30 vs tol 0.02 and the 16/60/30-assertion sub-case failures are
+  in `dev-full-suite-nosn.log`.
