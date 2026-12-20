@@ -445,4 +445,5 @@ this clone, so the repository default of one pull request applies).
 ## Now
 
 W1 in progress on branch `row/NEW-CANDIDATE-PORTS-nemochonk-w1`, worktree
-`/tmp/nemochonk-cpu-w1`, base `62e866150`.
+`/tmp/nemochonk-cpu-w1`, base `c68008bfb`. The branch was rebased onto it on
+2026-12-20, after pull request #3636 landed, from base `62e866150`.
