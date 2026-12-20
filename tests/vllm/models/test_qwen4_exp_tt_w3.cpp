@@ -268,12 +268,13 @@ void RunPleGate(bool device_path, DType out_dtype) {
   Tensor tz = DeviceTensor(mem_z, DType::kF32, {T, Hc});
   if (device_path) {
     // kRelu would clamp the negative scores the sign branch must see, so the
-    // shadow is installed by an exact identity add (x + 0). The staging dtype
-    // is bf16, so the probe reads it there; the score values are bf16-grid, so
-    // the round trip is identity.
+    // shadow is installed by an exact identity add (x + 0). The add commits an
+    // F32 shadow on this f32 slot (the class-A destination widening), so the
+    // probe reads at f32; the score values are bf16-grid, so the round trip is
+    // identity at either width. The kRelu-primed probes below still read bf16.
     vt::Add(q, ts, ts, tz);
-    // (b) width from the slot: kAdd still commits a bf16 shadow here
-    // (ISSUE-LOCAL-01M9GJ9HTN0WWRN8X7S07DAGJ2), so this reads bf16 for now.
+    // (b) width from the slot: the probe reads whatever dtype the priming
+    // add commits; the class-A widening on this branch makes it f32.
     RequireDeviceShadow(backend, q, ts, mem_s, score);
   }
   vt::Qwen4ExpPleGate(q, to, ts, tv, args);
