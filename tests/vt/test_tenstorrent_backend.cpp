@@ -6148,12 +6148,21 @@ TEST_CASE("kTENSTORRENT kGdnStateGather/Scatter match the CPU f32 oracle (indexe
                  "ssm wide-row (262144 > L1 page budget)");
 
   // --- Untouched rows: scatter must not write rows no index names.
+  // The step runs through the PRODUCTION GdnStateScatter (ScatterRowsExact)
+  // with an admitted unsorted id form: the guarded strictly-ascending gapped
+  // form {1, 3} is the W21-measured indexed_fill miswrite class and is
+  // refused by name (tenstorrent_gdn.cpp:1940, issue
+  // ISSUE-LOCAL-01MA9P6NBXB73QZQHX63WC7NBF), so it can never reach the
+  // device. The unsorted form is the production shape (qwen3_5.cpp
+  // GdnStateScatter {2,0}/{4,0,2}) and is measured bit-exact on untouched
+  // rows (diag-A1.log, diag-C3.log: 40/40 reps x 6 cache configs). The named
+  // slots are still {1, 3}, so rows {0, 2, 4} must keep their bytes.
   {
     const int64_t slots = 5, rows = 2;
     std::vector<float> cache(static_cast<size_t>(slots * Hv * Dv * Dk));
     uint32_t s = 95000u;
     for (float& x : cache) x = 0.3f * GdnLcg(s);
-    const std::vector<int32_t> idx{1, 3};
+    const std::vector<int32_t> idx{3, 1};  // UNSORTED — see the comment below.
     auto scatter_only = [&](Backend& b, DeviceType dt, std::vector<float>& ca) {
       std::vector<float> work(static_cast<size_t>(rows * Hv * Dv * Dk));
       {
