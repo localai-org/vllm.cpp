@@ -1,0 +1,4 @@
+[1/4] Linking CXX executable tests/test_qwen4_exp_tt_w1
+[2/4] Linking CXX executable tests/test_qwen4_exp_tt_w2
+[3/4] Linking CXX executable tests/test_nemochonk
+[4/4] Linking CXX executable tests/test_tenstorrent_backend

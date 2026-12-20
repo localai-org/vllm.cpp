@@ -1,0 +1,30 @@
+d6a5a409d records(BACKEND-TENSTORRENT): file the pin-advance evidence as a campaign directory
+5a6955263 records(BACKEND-TENSTORRENT): correct the tt-metal pin record's provenance and stale fields
+66a5fd905 fix(BACKEND-TENSTORRENT-ttmetal-advance): re-record the Qwen3.5-0.8B TT anchor pairs on 9cca6a3e893
+c3a7f8495 build(tenstorrent): adapt vllm.cpp to the 9cca6a3e893 tt-metal APIs
+df7b4b98b records(BACKEND-TENSTORRENT): record the tt-metal pin at 9cca6a3e893
+ddede1bde records(BACKEND-TENSTORRENT): map the issue's pre-rebase commit ids onto the rebased heads
+e2b688621 evidence(BACKEND-TENSTORRENT): commit the 27B TT anchor re-capture evidence
+31d78ed36 issues(BACKEND-TENSTORRENT): re-capture the 27B TT pair with the real b10451 oracle
+cf2f28c23 issues(BACKEND-TENSTORRENT): retract the 27B TT class-B call; (6,2) is a 9.5-mnat near-tie
+73a020216 test(parity): assert the keep-quant arm's gather op in the qwen35 TT gate
+cf0571730 test(parity): re-derive the qwen35-q4km TT capture pair after a band-internal re-roll
+5b1c4812e issues(BACKEND-TENSTORRENT): file the TT anchor-drift adjudication set
+c7ded6160 records(NEW-CANDIDATE-PORTS): cite two NemoChonk anchors by what they name
+5931389b9 records(NEW-CANDIDATE-PORTS): state the W1 base and the refusal's new order
+7de79f0f3 test(NEW-CANDIDATE-PORTS): add required image ids to the NemoChonk W1 fixture
+632b4d6c2 records(NEW-CANDIDATE-PORTS): re-anchor NemoChonk records after rebase
+cb0d4f0d7 fix(NEW-CANDIDATE-PORTS): close three NemoChonk params.json parser gaps
+ef7190ada fix(NEW-CANDIDATE-PORTS): name the owed NemoChonk hop and mirror its router
+ae3e2515d fix(NEW-CANDIDATE-PORTS): make the NemoChonk latent norm unconditional
+73510f841 test(NEW-CANDIDATE-PORTS): hold the NemoChonk MoE config defaults
+9818c625a fix(NEW-CANDIDATE-PORTS): refuse a false NemoChonk shortcut MoE flag
+4556a4f34 fix(NEW-CANDIDATE-PORTS): refuse a false NemoChonk latent norm flag
+5903a13ac fix(NEW-CANDIDATE-PORTS): keep the NemoChonk norm-order control in bounds
+d8ed65941 fix(NEW-CANDIDATE-PORTS): include the declaration of getpid in the NemoChonk forward test
+9e923e91a fix(NEW-CANDIDATE-PORTS): consult the NemoChonk latent norm flag
+8da54d41a fix(NEW-CANDIDATE-PORTS): repair the NemoChonk W1 loader and gates
+cc1f6ac6c feat(NEW-CANDIDATE-PORTS): NemoChonk W1 CPU text forward
+4e91bda14 spec(NEW-CANDIDATE-PORTS): NemoChonk W1 CPU text forward
+6112e8c0d records(NEW-CANDIDATE-PORTS): close the TT W1 MQA evidence gap
+a9317b64f feat(NEW-CANDIDATE-PORTS): land the NemoChonk TT W1 arms

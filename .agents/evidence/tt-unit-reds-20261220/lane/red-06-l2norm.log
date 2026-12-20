@@ -1,0 +1,97 @@
+Found 1 chips to reset
+Resetting chips
+Waiting for reset to complete
+New chip! We now have 1 chips
+Chip initialization complete (found )
+Chip initializing complete...
+ ARC
+
+ [8/8] DRAM
+
+ [14/14] ETH
+
+ [4/4] CPU
+
+Chip detection complete (found )
+2026-12-20 13:46:16.107 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-20 13:46:16.107 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-20 13:46:16.107 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-20 13:46:16.107 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-20 13:46:21.110 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:46:26.110 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:46:31.110 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:46:36.110 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:46:40.870 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-20 13:46:40.870 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-20 13:46:40.871 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-20 13:46:40.871 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-20 13:46:40.871 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-20 13:46:40.871 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-20 13:46:40.873 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-20 13:46:40.911 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-20 13:46:40.986 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-20 13:46:41.088 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-20 13:46:41.088 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-20 13:46:41.088 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-20 13:46:41.088 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-20 13:46:41.847 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3318:
+TEST CASE:  kTENSTORRENT kL2Norm matches the CPU f32 oracle (GDN q/k row shape)
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=3 H=2 rows=6: max_abs=2.42244e+33 max_rel=8.66892e+35 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=3 H=8 rows=24: max_abs=0.300321 max_rel=76.1477 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=64 H=2 rows=128: max_abs=0.326624 max_rel=121.906 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=64 H=8 rows=512: max_abs=0.318346 max_rel=130.76 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=65 H=2 rows=130: max_abs=0.314147 max_rel=128.657 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=65 H=8 rows=520: max_abs=0.32616 max_rel=147.874 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=200 H=2 rows=400: max_abs=0.316202 max_rel=140.758 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=200 H=8 rows=1600: max_abs=0.321906 max_rel=154.548 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+[doctest] test cases:  1 | 0 passed | 1 failed | 140 skipped
+[doctest] assertions: 16 | 8 passed | 8 failed |
+[doctest] Status: FAILURE!
+2026-12-20 13:46:41.938 | info     |    BuildKernels | JIT cache stats: 55/55 hits (100.0%) [55 cached, 38 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-20 13:46:41.938 | info     |    BuildKernels | JIT telemetry: 38 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-20 13:46:41.994 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-20 13:46:41.994 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-20 13:46:42.094 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-20 13:46:42.094 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-20 13:46:42.094 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

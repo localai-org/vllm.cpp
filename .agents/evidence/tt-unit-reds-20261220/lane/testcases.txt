@@ -1,0 +1,142 @@
+86: TEST_CASE("kTENSTORRENT backend registers iff a device is present") {
+95: TEST_CASE("kTENSTORRENT Platform mirrors the registered Backend") {
+169: TEST_CASE("kTENSTORRENT kMatmul matches a host F32 reference") {
+219: TEST_CASE("kTENSTORRENT kMatmulBT matches a host F32 reference (a @ b^T)") {
+269: TEST_CASE("kTENSTORRENT kAdd matches a host F32 reference (elementwise + bias broadcast)") {
+343: TEST_CASE("kTENSTORRENT kRelu matches a host F32 reference") {
+385: TEST_CASE("kTENSTORRENT kClampSquareRelu matches the tanh-clamp reference") {
+435: TEST_CASE("kTENSTORRENT kEmbeddingQuant decodes gathered rows to the bf16 "
+544: TEST_CASE("kTENSTORRENT kEmbedding matches a host F32 reference (row gather)") {
+600: TEST_CASE("kTENSTORRENT kLayerNorm matches a host F32 reference (affine + plain)") {
+688: TEST_CASE("kTENSTORRENT kRmsNorm matches a host F32 reference (weight, no residual)") {
+757: TEST_CASE("kTENSTORRENT kRmsNorm bf16 [48,128] per-head arm matches the host f32 oracle") {
+853: TEST_CASE("kTENSTORRENT kRmsNorm gemma matches a host F32 reference (w+1)") {
+916: TEST_CASE("kTENSTORRENT kSiluAndMul matches host F32 within BF16 envelope") {
+965: TEST_CASE("kTENSTORRENT kMoeSiluMul matches host F32 within BF16 envelope") {
+1028: TEST_CASE("kTENSTORRENT kMoeCombine matches the CPU reference within the f32-accumulate bf16 envelope") {
+1143: TEST_CASE("kTENSTORRENT kCastBf16 / kCastF32 round-trip F32 values") {
+1203: TEST_CASE("kTENSTORRENT kCastBf16 serves a [128,6144] f32 shadow without the "
+1277: TEST_CASE("kTENSTORRENT kRopeNeox is BIT-EXACT vs a host F32 reference (small)") {
+1367: TEST_CASE("kTENSTORRENT kRopeCosSinCache + kRopeFromCache match kRopeNeox") {
+1446: TEST_CASE("kTENSTORRENT kQkvSplit is BIT-EXACT vs a host reference (unequal widths)") {
+1505: TEST_CASE("kTENSTORRENT kQkvSplit device path matches host within BF16 envelope") {
+1576: TEST_CASE("kTENSTORRENT kQkvSplit accepts rank-3 [T, H, Dh] outs (OPT shape)") {
+1634: TEST_CASE("kTENSTORRENT kReshapeAndCache is BIT-EXACT incl. slot<0 skip") {
+1709: TEST_CASE("kTENSTORRENT kPagedAttention matches a host causal GQA reference") {
+1831: TEST_CASE("kTENSTORRENT kPagedAttention host microbench (opt-in)") {
+1912: TEST_CASE("kTENSTORRENT kPagedAttention pure-decode matches host within BF16 envelope") {
+2028: TEST_CASE("kTENSTORRENT kPagedAttention NoPE MQA decode 16/1 x 256 bf16 KV "
+2159: TEST_CASE("kTENSTORRENT kPagedAttention pure-decode batched B=2 keeps the device path") {
+2287: TEST_CASE("kTENSTORRENT kPagedAttention pure-prefill matches host within BF16 envelope") {
+2412: TEST_CASE("kTENSTORRENT SupportsGraphCapture and matmul capture/replay") {
+2480: TEST_CASE("kTENSTORRENT EnsureDevice2D rank-3 reshape is capture-safe (one chain both passes)") {
+2547: TEST_CASE("kTENSTORRENT fresh-slot Memset installs the same shadow in both passes") {
+2633: TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
+2876: TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=2)") {
+3125: TEST_CASE("kTENSTORRENT kRmsNorm residual: device vs CPU f32 oracle across the rows=32 boundary") {
+3224: TEST_CASE("kTENSTORRENT host-free helpers decline by default (inertness guard)") {
+3318: TEST_CASE("kTENSTORRENT kL2Norm matches the CPU f32 oracle (GDN q/k row shape)") {
+3363: TEST_CASE("kTENSTORRENT kRmsNormGated matches the CPU f32 oracle (silu + sigmoid, padded gate stride)") {
+3450: TEST_CASE("kTENSTORRENT kRmsNormGated serves a [256,6144] committed gate "
+3567: TEST_CASE("kTENSTORRENT kCausalConv1dFwd matches the CPU f32 oracle (rolling conv state, varlen)") {
+3658: TEST_CASE("kTENSTORRENT kGdnPrefill matches the CPU f32 oracle (out AND final state, GQA + varlen)") {
+3787: TEST_CASE("kTENSTORRENT kCausalConv1dUpdate matches the CPU f32 oracle (read-old-then-roll, indexed + NULL + widened)") {
+4243: TEST_CASE("kTENSTORRENT kCausalConv1dSpecUpdate matches the CPU f32 oracle (widened window, accepted-prefix offset, NULL + mixed seqlens + bf16 state)") {
+4678: TEST_CASE("kTENSTORRENT EnsureDevice2D uploads a row-strided bf16 view (the qkvz z slice) byte-exactly") {
+4724: TEST_CASE("kTENSTORRENT kGdnDecode matches the CPU f32 oracle (rank-1 step, both state_idx forms, NULL slot)") {
+5203: TEST_CASE("kTENSTORRENT kGdnSpecDecode matches the CPU f32 oracle (accepted-prefix init slot, per-timestep snapshots, NULL + mixed seqlens + bf16 state)") {
+5642: TEST_CASE("kTENSTORRENT kGreedyRejectionSample is BIT-EXACT vs the CPU oracle (accept, reject, bonus)") {
+5774: TEST_CASE("kTENSTORRENT kGdnPrefill<->kGdnDecode round-trip (final states agree, both arms, traffic)") {
+5951: TEST_CASE("kTENSTORRENT kGdnDecode step microbench (opt-in)") {
+6047: TEST_CASE("kTENSTORRENT kGdnStateGather/Scatter match the CPU f32 oracle (indexed cache I/O, inverse on live slots)") {
+6210: TEST_CASE("kTENSTORRENT ScatterRowsExact refuses the measured strided multi-replacement form (W21 residual-risk guard)") {
+6326: TEST_CASE("kTENSTORRENT GDN edge shapes (all-empty prefill early return, empty decode batch, empty gather)") {
+6503: TEST_CASE("kTENSTORRENT kSigmoidGateBf16 matches the CPU f32 oracle (attn dtype arms)") {
+6579: TEST_CASE("kTENSTORRENT kGdnPostConv matches the CPU f32 oracle (fused split + l2norm + g/beta)") {
+6769: TEST_CASE("kTENSTORRENT kAttnQkNormRopeGate matches the CPU f32 oracle (fused preamble, GQA + partial rope)") {
+6928: TEST_CASE("kTENSTORRENT kMatmulBT slice views do not consume the base staging") {
+6983: TEST_CASE("kTENSTORRENT kMatmulBT bf16 inputs to F32 output") {
+7038: TEST_CASE("kTENSTORRENT W4 EnsureDevice2D bulk bf16 staging: route, bytes, views") {
+7154: TEST_CASE("kTENSTORRENT W5 EnsureDevice2D persistent staging buffer: route, reuse, bytes") {
+7322: TEST_CASE("kTENSTORRENT W7 scratch-acquisition reservation: an acquired block restages nothing") {
+7373: TEST_CASE("kTENSTORRENT W7 eager full-slot zero-fill keeps the shadow") {
+7426: TEST_CASE("kTENSTORRENT W7 eager device-resident D2D copy skips the host round trip") {
+7484: TEST_CASE("kTENSTORRENT W7 reservation arm keeps an f32 master's declared dtype") {
+7538: TEST_CASE("kTENSTORRENT W7 D2D copy records the served geometry") {
+7628: TEST_CASE("kTENSTORRENT #2294 capture-lane D2D copy records the served geometry") {
+7725: TEST_CASE("kTENSTORRENT capture-lane D2D copy preserves an equal-numel dst slot's recorded geometry") {
+7835: TEST_CASE("kTENSTORRENT capture-lane D2D copy declines an equal-numel dst slot whose shadow dtype differs") {
+7928: TEST_CASE("kTENSTORRENT W7 reservation never serves over a live device shadow") {
+8040: TEST_CASE("kTENSTORRENT GDN d2h counter sees the EnsureGdnCacheDevice slow-path refresh (#2201)") {
+8084: TEST_CASE("kTENSTORRENT GDN d2h counter sees the CommitConvTransposed untracked fallback (#2201)") {
+8122: TEST_CASE("kTENSTORRENT EnsureGdnCacheDevice refuses a conv_transposed pointer presented as an ssm cache (#2201)") {
+8208: TEST_CASE("kTENSTORRENT GDN gather serves a conv_transposed slot across the decode-to-prefill transition (#2201)") {
+8319: TEST_CASE("kTENSTORRENT kKeepQuantDecode matches vt::cpu::BlockToFloat bit-exactly (Q4_K sweep)") {
+8417: TEST_CASE("kTENSTORRENT kMatmulBTQuant Q4_K via vt::MatmulBT matches the decode-based bf16 oracle") {
+8540: TEST_CASE("kTENSTORRENT kMatmulBTQuant matches the CPU integer vec_dot bit-exactly across the registered set (int8-dot sweep)") {
+8926: TEST_CASE("kTENSTORRENT kMatmulBTQuant IQ3_XXS serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+9054: TEST_CASE("kTENSTORRENT kMatmulBTQuant IQ2_XXS and IQ2_S serve the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+9193: TEST_CASE("kTENSTORRENT kMatmulBTQuant Q3_K serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+9321: TEST_CASE("kTENSTORRENT int8-dot 27B prefill shapes M=256 (ISSUE-LOCAL-01M2NSDATJQ1YNW1PA9ZBMAAM5)") {
+9536: TEST_CASE("kTENSTORRENT kMatmulBTQuant IQ3_S serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+9682: TEST_CASE("kTENSTORRENT kMatmulBTQuant IQ4_XS serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+9828: TEST_CASE("kTENSTORRENT kMatmulBTQuant IQ2_XS serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+9971: TEST_CASE("kTENSTORRENT kMatmulBTQuant Q2_K serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+10120: TEST_CASE("kTENSTORRENT kMatmulBTQuant IQ1_S serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+10266: TEST_CASE("kTENSTORRENT kMatmulBTQuant IQ1_M serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)") {
+10414: TEST_CASE("kTENSTORRENT kKeepQuantDecode matches vt::cpu::BlockToFloat bit-exactly (Q5_K/Q6_K/Q8_0 sweep)") {
+10553: TEST_CASE("kTENSTORRENT kMatmulBTQuant admits the registered keep-quant set via vt::MatmulBT") {
+10708: TEST_CASE("kTENSTORRENT keep-quant decode stages zero words during capture") {
+10796: TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped registers {Q4_K,Q5_K,Q6_K,Q8_0,Q8_K,IQ1_S,IQ1_M,IQ2_XXS,IQ2_XS} and refuses the rest") {
+10969: TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider inside the ratified envelope") {
+11410: TEST_CASE("kTENSTORRENT kMatmulBTQuantGrouped decode (P=1) matches the CPU f32 quantized dot within the elementwise envelope") {
+11534: TEST_CASE("kTENSTORRENT fused keep-quant decode is bit-exact to the chain "
+11662: TEST_CASE("kTENSTORRENT E=1 grouped keep-quant capture survives the 50 MiB trace region") {
+11859: TEST_CASE("kTENSTORRENT E=1 int8-dot keep-quant capture survives the 50 MiB trace region (F32-out dispatch)") {
+11988: TEST_CASE("keepquant int8-dot: in-kernel row0/rowc derivation equals the per-core host values") {
+12032: TEST_CASE("kTENSTORRENT E=1 int8-dot keep-quant capture survives the 50 MiB trace region (BF16-out dispatch)") {
+12189: TEST_CASE("kTENSTORRENT keep-quant dense matmul packed-vs-int8dot microbench (opt-in)") {
+12318: TEST_CASE("kTENSTORRENT E=1 grouped keep-quant never reads the routing ids; E=N still range-checks") {
+12484: TEST_CASE("kTENSTORRENT E=1 grouped keep-quant chunked slice-decode is bit-exact vs BlockToFloat") {
+12603: TEST_CASE("kTENSTORRENT dense keep-quant matmul stages PACKED words and builds NO twin (all four encodings)") {
+12757: TEST_CASE("kTENSTORRENT dense keep-quant matmul serves ROW-PACKED rows (Q8_0/Q6_K, multi-block)") {
+12890: TEST_CASE("kTENSTORRENT dense keep-quant ROW-PACKED pad rule: ceil64 divergence rows stage exact geometry, zero pads, kernel page stride (Q8_0/Q6_K + legacy Q4_K/Q5_K pad-zero)") {
+13176: TEST_CASE("kTENSTORRENT embedding gather twin survives the wave-3b-1 switch (gather class)") {
+13238: TEST_CASE("kTENSTORRENT dense keep-quant matmul converts a ROW_MAJOR chained activation to TILE (decode shape)") {
+13356: TEST_CASE("kTENSTORRENT alloc-trace: zero without env, positive with it (#3042)") {
+13465: TEST_CASE("kTENSTORRENT keep-quant decode planes return to the allocator (#3042)") {
+13616: TEST_CASE("kTENSTORRENT single-chunk keep-quant decode keeps the word shadow resident (#3042)") {
+13884: TEST_CASE("kTENSTORRENT VT_TT_WEIGHT_RESIDENCY default OFF leaves kMatmulBT "
+13922: TEST_CASE("kTENSTORRENT VT_TT_WEIGHT_RESIDENCY=bfp8 stages the weight as a "
+13990: TEST_CASE("kTENSTORRENT VT_TT_WEIGHT_RESIDENCY=bfp8 refuses a non-TILE-aligned "
+14023: TEST_CASE("kTENSTORRENT VT_TT_WEIGHT_RESIDENCY=bfp4 refuses BY NAME "
+14060: TEST_CASE("kTENSTORRENT BFP8 vs bf16 resident-weight matmul timing (VT_TT_BFP8_BENCH=1)") {
+14116: TEST_CASE("kTENSTORRENT region replay: state handoff across a region boundary, replay byte-identical to eager") {
+14254: TEST_CASE("kTENSTORRENT capture-scope upload refuses and the warmed capture records the 2 KB floor") {
+14324: TEST_CASE("kTENSTORRENT matmul region record class split (VT_TT_MMCLASS=1)") {
+14463: TEST_CASE("kTENSTORRENT wave-2 fused MatmulBT launch is bit-exact to the chunk chain") {
+14557: TEST_CASE("kTENSTORRENT wave-3 fused Q4_K decode launch is bit-exact to the chain") {
+14645: TEST_CASE("kTENSTORRENT kSigmoidBiasTopK matches the CPU reference "
+14772: TEST_CASE("kTENSTORRENT kSigmoidBiasTopK k=10 padded-bucket arm matches the CPU reference") {
+14910: TEST_CASE("tt residency: freeing a buffer drops the weight-view shadows "
+14959: TEST_CASE("kTENSTORRENT GDN spec-state shadow restores pre-step bytes on reject and declines on eviction") {
+15085: TEST_CASE("kTENSTORRENT capture-lane D2D copy declines an interior destination pointer") {
+15174: TEST_CASE("kTENSTORRENT Q8_K keep-quant staging: 80 padded words, byte-exact") {
+15256: TEST_CASE("kTENSTORRENT keep-quant word shadows die with the borrowed mmap") {
+15332: TEST_CASE("kTENSTORRENT Q8_K keep-quant composite matmul matches the CPU "
+15719: TEST_CASE("kTENSTORRENT kMatmulBT bf16 weight staged BFP8 at the spec geometry") {
+15816: TEST_CASE("kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls") {
+15839: TEST_CASE("kTENSTORRENT TT-PA-SMALL-WINDOW W1: Copy-seeded PA decode seq sweep 1..64 (coherence discriminator)") {
+15862: TEST_CASE("kTENSTORRENT TT-PA-SMALL-WINDOW W1: payload tracking at the garbage seqs (stale-read vs live-read)") {
+15971: TEST_CASE("kTENSTORRENT TT-PA-SMALL-WINDOW W1: fresh cache per seq (intrinsic-to-cur_pos vs process state)") {
+16051: TEST_CASE("kTENSTORRENT kMatmulBT M=9 bfp8 with unsynced staging temporary") {
+16132: TEST_CASE("kTENSTORRENT TT-PA-SMALL-WINDOW W1: RAC-seeded sweep with the program cache disabled (cache-hit run-args class)") {
+16157: // The W20 repeated-warm-calls case, whose TEST_CASE header the same botched
+16159: TEST_CASE("kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls") {
+16256: TEST_CASE("kTENSTORRENT W21 interleaved op mix: matmul + multi-replacement indexed_fill + gather through one shared program cache") {
+16429: TEST_CASE("kTENSTORRENT W22 harness: the engine's poison-site op mix — the GEMM trio on one h (bfp8 weights), embed, RAC+PA, the DBuf hold") {
+16960: TEST_CASE("kTENSTORRENT W22 discriminator: raw RAC write then PA decode at seq=1, no mix") {
+17211: TEST_CASE("kTENSTORRENT kMatmulBTQuant int8-dot dot microbench (HC K=256 and K=2048)") {
+17305: TEST_CASE("kTENSTORRENT kMatmulBTQuant int8-dot weight-prefetch microbench (HC K=256 and K=2048)") {
+17401: TEST_CASE("kTENSTORRENT kGdnDecode state commit: in-place identity arm is bit-identical and moves fewer bytes") {
+17540: TEST_CASE("kTENSTORRENT MXFP4 host-dequant weight through kMatmulBT matches the CPU dot") {

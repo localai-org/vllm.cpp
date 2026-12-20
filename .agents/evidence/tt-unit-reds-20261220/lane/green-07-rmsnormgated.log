@@ -1,0 +1,95 @@
+Found 1 chips to reset
+Resetting chips
+Waiting for reset to complete
+New chip! We now have 1 chips
+Chip initialization complete (found )
+Chip initializing complete...
+ ARC
+
+ [8/8] DRAM
+
+ [14/14] ETH
+
+ [4/4] CPU
+
+Chip detection complete (found )
+2026-12-20 14:00:33.510 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-20 14:00:33.510 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-20 14:00:33.510 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-20 14:00:33.510 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-20 14:00:38.513 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:00:43.513 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:00:48.513 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:00:53.513 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:00:58.285 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-20 14:00:58.286 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-20 14:00:58.287 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-20 14:00:58.287 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-20 14:00:58.287 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-20 14:00:58.287 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-20 14:00:58.288 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-20 14:00:58.325 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-20 14:00:58.400 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-20 14:00:58.491 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-20 14:00:58.491 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-20 14:00:58.491 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-20 14:00:58.491 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-20 14:00:59.247 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3363:
+TEST CASE:  kTENSTORRENT kRmsNormGated matches the CPU f32 oracle (silu + sigmoid, padded gate stride)
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=false rows=6: max_abs=0.00988388 max_rel=0.0113929 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=true rows=6: max_abs=0.0101742 max_rel=0.0106682 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=false rows=24: max_abs=0.0115733 max_rel=0.0164938 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=true rows=24: max_abs=0.0141454 max_rel=0.0123012 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=false rows=128: max_abs=0.0123236 max_rel=0.0152691 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=true rows=128: max_abs=0.0119022 max_rel=0.0131418 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=false rows=512: max_abs=0.0140126 max_rel=0.0178456 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=true rows=512: max_abs=0.0137368 max_rel=0.0156513 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=false rows=130: max_abs=0.0158298 max_rel=0.0156577 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=true rows=130: max_abs=0.0132979 max_rel=0.0143808 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=false rows=520: max_abs=0.015853 max_rel=0.0162436 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=true rows=520: max_abs=0.014959 max_rel=0.0157904 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=false rows=400: max_abs=0.0127126 max_rel=0.016681 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=true rows=400: max_abs=0.016535 max_rel=0.0143888 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=false rows=1600: max_abs=0.0162145 max_rel=0.0171471 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=true rows=1600: max_abs=0.016049 max_rel=0.0157445 tol=0.035
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3450:
+TEST CASE:  kTENSTORRENT kRmsNormGated serves a [256,6144] committed gate shadow at the batched-prefill [12288,128] geometry
+
+./tests/vt/test_tenstorrent_backend.cpp:3550: MESSAGE: kRmsNormGated committed-shadow [256,6144] -> [12288,128]: max_abs=0.016647 max_rel=0.013824 tol=0.035
+
+===============================================================================
+[doctest] test cases:  2 |  2 passed | 0 failed | 139 skipped
+[doctest] assertions: 35 | 35 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-20 14:01:02.173 | info     |    BuildKernels | JIT cache stats: 69/75 hits (92.0%) [69 cached, 69 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-20 14:01:02.173 | info     |    BuildKernels | JIT telemetry: 44 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-20 14:01:02.228 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-20 14:01:02.228 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-20 14:01:02.309 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-20 14:01:02.309 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-20 14:01:02.309 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

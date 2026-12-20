@@ -1,0 +1,8 @@
+[1/8] Building CXX object tests/CMakeFiles/test_qwen4_exp_tt_w3.dir/vllm/models/test_qwen4_exp_tt_w3.cpp.o
+[2/8] Building CXX object tests/CMakeFiles/test_qwen4_exp_tt_w1.dir/vllm/models/test_qwen4_exp_tt_w1.cpp.o
+[3/8] Building CXX object tests/CMakeFiles/test_qwen4_exp_tt_w2.dir/vllm/models/test_qwen4_exp_tt_w2.cpp.o
+[4/8] Linking CXX executable tests/test_qwen4_exp_tt_w3
+[5/8] Linking CXX executable tests/test_qwen4_exp_tt_w1
+[6/8] Linking CXX executable tests/test_qwen4_exp_tt_w2
+[7/8] Building CXX object tests/CMakeFiles/test_nemochonk.dir/vllm/models/test_nemochonk.cpp.o
+[8/8] Linking CXX executable tests/test_nemochonk

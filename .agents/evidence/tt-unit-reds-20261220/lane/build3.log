@@ -1,0 +1,18 @@
+[1/2] Building CXX object tests/CMakeFiles/test_tenstorrent_backend.dir/vt/test_tenstorrent_backend.cpp.o
+FAILED: [code=1] tests/CMakeFiles/test_tenstorrent_backend.dir/vt/test_tenstorrent_backend.cpp.o 
+ccache /usr/bin/c++ -DCPPHTTPLIB_OPENSSL_SUPPORT -DDISABLE_NAMESPACE_STATIC_ASSERT -DENCHANTUM_ENABLE_MSVC_SPEEDUP=1 -DFMT_HEADER_ONLY=1 -DGGML_USE_CPU -DNTEST -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL -DTRACY_ENABLE -DTRACY_IMPORTS -DTRACY_TIMER_FALLBACK -DTT_UMD_BUILD_SIMULATION -DVLLM_CPP_SERVER -DVLLM_CPP_TENSTORRENT -DVLLM_WITH_DIARIZATION=1 -I/tmp/tt-g1/tests -I/tmp/tt-g1/include -I/tmp/tt-g1-build/include -I/tmp/tt-g1-build/_deps/parakeet_cpp-src/include -I/tmp/tt-g1/third_party/blake3 -I/tmp/tt-g1-build/_deps/parakeet_cpp-src/third_party/ggml/src/../include -isystem /tmp/tt-g1/third_party -isystem /tmp/ttmetal-freshen-20261218/install/include -isystem /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/ttnn -isystem /tmp/ttmetal-freshen-20261218/install/include/tracy -isystem /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hostdevcommon/api -isystem /tmp/ttmetal-freshen-20261218/install/include/metalium-thirdparty -O3 -DNDEBUG -std=c++20 -fPIE -ffp-contract=off -ffile-prefix-map=/tmp/tt-g1=. -ffile-prefix-map=/tmp/tt-g1-build=. -Wall -Wextra -Werror -Wno-error=array-bounds -Wno-int-to-pointer-cast -fno-omit-frame-pointer -MD -MT tests/CMakeFiles/test_tenstorrent_backend.dir/vt/test_tenstorrent_backend.cpp.o -MF tests/CMakeFiles/test_tenstorrent_backend.dir/vt/test_tenstorrent_backend.cpp.o.d -o tests/CMakeFiles/test_tenstorrent_backend.dir/vt/test_tenstorrent_backend.cpp.o -c /tmp/tt-g1/tests/vt/test_tenstorrent_backend.cpp
+In file included from /tmp/tt-g1/tests/vt/test_tenstorrent_backend.cpp:18:
+/tmp/tt-g1/tests/vt/test_tenstorrent_backend.cpp:4718:3: error: expected unqualified-id before ‘do’
+ 4718 |   CHECK(bad == 0);
+      |   ^~~~~
+/tmp/tt-g1/tests/vt/test_tenstorrent_backend.cpp:4718:3: error: expected unqualified-id before ‘while’
+ 4718 |   CHECK(bad == 0);
+      |   ^~~~~
+/tmp/tt-g1/tests/vt/test_tenstorrent_backend.cpp:4719:3: error: ‘tt’ does not name a type; did you mean ‘tm’?
+ 4719 |   tt.Free(mh);
+      |   ^~
+      |   tm
+/tmp/tt-g1/tests/vt/test_tenstorrent_backend.cpp:4720:1: error: expected declaration before ‘}’ token
+ 4720 | }
+      | ^
+ninja: build stopped: subcommand failed.

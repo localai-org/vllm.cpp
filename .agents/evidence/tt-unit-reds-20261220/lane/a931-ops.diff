@@ -1,0 +1,108 @@
+commit a9317b64ffbe869ff127f5f104154d1b5719e336
+Author: Luca Barbato <lu_zero@gentoo.org>
+Date:   Fri Dec 18 05:58:49 2026 +0100
+
+    feat(NEW-CANDIDATE-PORTS): land the NemoChonk TT W1 arms
+    
+    Four gated pieces from the TT plan, each measured on thalia's P150 against
+    the recorded 0.85.0-dev20261207+742.6d4d8323dc install.
+    
+    kClampSquareRelu: a new vt OpId, because kMoeRelu2's relu(x)^2 signature cannot
+    carry NemoChonk's squared_relu_tanh_clamp_scale and TT cannot compose the clamp
+    today (no elementwise multiply, clamp or tanh registration). The TT kernel is
+    tanh(x / clamp) * clamp, relu, then square. Its first device run was RED: the
+    bf16 device chain was committed into an f32 destination with no widening, so
+    the readback reinterpreted bf16 pairs as f32. The repair is the
+    MulScalarKernel-style typecast to FLOAT32 when the destination is f32.
+    
+    kSigmoidBiasTopK k=10: the arm needed NO kernel change. The existing
+    k_bucket = 16 already selects the padded bucket and slices the leading ten, so
+    the padding experts are never gathered. The arm's first RED was its own
+    exact-set assertion at a 1-ulp bf16 score difference (the device adds in bf16,
+    the CPU reference in f32); it now asserts a two-ulp score agreement, K distinct
+    in-range ids, and each weight against sigmoid of its own unbiased logit.
+    
+    NoPE MQA decode at 16 q / 1 kv, head_dim 256, bf16 KV matches a local host MQA
+    reference. FP8 KV stays refused and unclaimed. MXFP4 host-dequantized weights
+    run through dense bf16 kMatmulBT with worst absolute error 0.027 against the
+    independent f32 dequant dot; no MXFP4 keep-quant path is added.
+    
+    Mutations: dropping the clamp reddens the clamp arm (5.25), slicing the padded
+    bucket reddens the k=10 arm (wrong element count), and both are green again
+    after a byte-for-byte restore.
+    
+    GDP/Householder is NOT in this wave: the plan calls it a new op and no
+    Householder code exists on TT. It is the next item.
+    
+    UNREACHED: kClampSquareRelu is registered and tested on TT but no production
+    forward calls it yet. Row NEW-CANDIDATE-PORTS owns the wiring, tracked by
+    ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN, and the spec lists it under Owed.
+    
+    The backend-matrix anchor for OpDispatchCount is repaired (op_provider.cpp:755
+    -> :757) because this change shifted the line.
+    
+    FOLLOWING_AGENTS_PROTOCOL
+    
+    Following-Agents-Protocol: true
+    AI-Assisted: true
+    Assisted-by: AGENT:subq/subq-savant-latest [maki]
+
+diff --git a/src/vt/tenstorrent/tenstorrent_ops.cpp b/src/vt/tenstorrent/tenstorrent_ops.cpp
+index 0b6a4b1ce..3e15d74a7 100644
+--- a/src/vt/tenstorrent/tenstorrent_ops.cpp
++++ b/src/vt/tenstorrent/tenstorrent_ops.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include <ttnn/operations/data_movement/bcast/bcast.hpp>
+ #include <ttnn/operations/data_movement/repeat/repeat.hpp>
++#include <ttnn/operations/eltwise/unary/unary.hpp>
+ #include <ttnn/operations/experimental/topk_large_indices/topk_large_indices.hpp>
+ 
+ namespace vt::tenstorrent {
+@@ -580,6 +581,36 @@ void ReluKernel(Queue&, Tensor& out, const Tensor& x) {
+   CommitDevice2D(out, std::move(dev_y));
+ }
+ 
++// kClampSquareRelu: out = relu(clamp * tanh(x / clamp))^2, the NemoChonk
++// `squared_relu_tanh_clamp_scale` FFN activation. The tanh is the soft clamp
++// (tanh saturates to +-1, so the magnitude never exceeds `clamp`), the relu
++// precedes the square (a negative input is zero, not a positive square), and
++// the square is an elementwise multiply because this pin has no unary square.
++void ClampSquareReluKernel(Queue&, Tensor& out, const Tensor& x, float clamp) {
++  TT_OP_TRACE("ClampSquareRelu");
++  VT_CHECK(x.rank == 2 && out.rank == 2,
++           "tenstorrent kClampSquareRelu: only rank-2 tensors are supported");
++  VT_CHECK(IsFloatDType(x.dtype) && (out.dtype == DType::kF32 || out.dtype == DType::kBF16),
++           "tenstorrent kClampSquareRelu: float in, f32/bf16 out");
++  VT_CHECK(x.shape[0] == out.shape[0] && x.shape[1] == out.shape[1],
++           "tenstorrent kClampSquareRelu: out shape mismatch");
++  VT_CHECK(x.IsContiguous() && out.IsContiguous(),
++           "tenstorrent kClampSquareRelu: strided (non-contiguous) tensors are not supported");
++  VT_CHECK(std::isfinite(clamp) && clamp > 0.0f,
++           "tenstorrent kClampSquareRelu: clamp must be finite and positive");
++
++  MeshDevice& device = SharedMeshDevice();
++  ttnn::Tensor dev_x = EnsureDevice2D(x, device);
++  ttnn::Tensor dev_y = ttnn::tanh(ttnn::multiply(dev_x, 1.0f / clamp));
++  dev_y = ttnn::relu(ttnn::multiply(dev_y, clamp));
++  dev_y = ttnn::square(dev_y);
++  // The device chain runs in the bf16 staging dtype; an f32 destination needs
++  // an f32 shadow, or the host readback reinterprets bf16 pairs as f32
++  // (MulScalarKernel does the same widening).
++  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
++  CommitDevice2D(out, std::move(dev_y));
++}
++
+ }  // namespace
+ 
+ // ---- Persistent embedding-table shadows (ROW_MAJOR BF16 on device) --------
+@@ -4155,6 +4186,9 @@ struct Registrar {
+                reinterpret_cast<void*>(static_cast<AddFn>(&AddKernel)));
+     RegisterOp(OpId::kRelu, DeviceType::kTENSTORRENT,
+                reinterpret_cast<void*>(static_cast<ReluFn>(&ReluKernel)));
++    RegisterOp(OpId::kClampSquareRelu, DeviceType::kTENSTORRENT,
++               reinterpret_cast<void*>(
++                   static_cast<ClampSquareReluFn>(&ClampSquareReluKernel)));
+     RegisterOp(OpId::kEmbedding, DeviceType::kTENSTORRENT,
+                reinterpret_cast<void*>(static_cast<EmbeddingFn>(&EmbeddingKernel)));
+     // TT-EMBED-DUAL-RESIDENCY: the SAME kernel serves the block-quant table
