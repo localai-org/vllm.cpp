@@ -1,0 +1,80 @@
+2026-12-20 21:50:08.395 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-20 21:50:08.395 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-20 21:50:08.396 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-20 21:50:08.396 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-20 21:50:13.398 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 21:50:18.398 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 21:50:23.398 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 21:50:28.398 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 21:50:33.152 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-20 21:50:33.152 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-20 21:50:33.153 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-20 21:50:33.153 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-20 21:50:33.153 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-20 21:50:33.153 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-20 21:50:33.155 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-20 21:50:33.192 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-20 21:50:33.267 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-20 21:50:33.268 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-20 21:50:33.268 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-20 21:50:33.268 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-20 21:50:33.268 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-20 21:50:34.016 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:16095:
+TEST CASE:  kTENSTORRENT kMatmulBT M=9 bfp8 with unsynced staging temporary
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=1: max_abs=0.001213241
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=2: max_abs=1.59507e+381 bf16-reread max_abs=1.2462e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=3: max_abs=0.08025491
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=4: max_abs=9.03875e+371 bf16-reread max_abs=9.0388e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=5: max_abs=1.728e+381 bf16-reread max_abs=1.728e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=6: max_abs=3.37624e+381 bf16-reread max_abs=3.3762e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=7: max_abs=0.1049861
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=8: max_abs=4.71876e+371 bf16-reread max_abs=4.5858e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15692: MESSAGE: 1: garbage seqs = [2 4 5 6 8 ] / 8 swept
+
+./tests/vt/test_tenstorrent_backend.cpp:16172: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1.59507e+38 <  0.5 )
+  logged: fresh-per-seq seq=2 max_abs=1.59507e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:16172: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 9.03875e+37 <  0.5 )
+  logged: fresh-per-seq seq=4 max_abs=9.03875e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:16172: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1.728e+38 <  0.5 )
+  logged: fresh-per-seq seq=5 max_abs=1.728e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:16172: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.37624e+38 <  0.5 )
+  logged: fresh-per-seq seq=6 max_abs=3.37624e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:16172: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 4.71876e+37 <  0.5 )
+  logged: fresh-per-seq seq=8 max_abs=4.71876e+37
+
+===============================================================================
+[doctest] test cases: 1 | 0 passed | 1 failed | 140 skipped
+[doctest] assertions: 8 | 3 passed | 5 failed |
+[doctest] Status: FAILURE!
+2026-12-20 21:50:34.041 | info     |    BuildKernels | JIT cache stats: 25/25 hits (100.0%) [25 cached, 0 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-20 21:50:34.041 | info     |    BuildKernels | JIT telemetry: 38 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-20 21:50:34.055 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-20 21:50:34.055 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-20 21:50:34.075 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-20 21:50:34.075 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-20 21:50:34.075 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

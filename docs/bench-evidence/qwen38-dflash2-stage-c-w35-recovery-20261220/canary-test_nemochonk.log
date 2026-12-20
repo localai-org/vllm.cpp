@@ -1,0 +1,28 @@
+2026-12-21 00:10:35.654 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-21 00:10:35.654 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-21 00:10:35.654 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-21 00:10:35.654 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-21 00:10:40.657 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-21 00:10:45.657 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-21 00:10:50.657 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-21 00:10:55.657 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-21 00:11:00.421 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-21 00:11:00.421 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-21 00:11:00.422 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-21 00:11:00.422 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-21 00:11:00.422 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-21 00:11:00.422 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-21 00:11:00.424 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-21 00:11:00.461 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-21 00:11:00.537 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:  16 |  16 passed | 0 failed | 0 skipped
+[doctest] assertions: 223 | 223 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-21 00:11:00.592 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-21 00:11:00.592 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-21 00:11:00.645 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-21 00:11:00.645 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-21 00:11:00.645 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

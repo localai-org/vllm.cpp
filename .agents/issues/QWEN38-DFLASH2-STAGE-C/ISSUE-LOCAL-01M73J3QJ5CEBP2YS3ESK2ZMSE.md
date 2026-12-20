@@ -7,7 +7,7 @@ GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-11-10
-Updated: 2026-11-15
+Updated: 2026-12-20
 Closed: -
 
 ## Problem
@@ -158,3 +158,19 @@ W4 kernel wave (2026-11-15, the fresh-implementer wave: the GDN spec kernel
   Evidence: docs/bench-evidence/qwen38-dflash2-stage-c-w3-20261115/
   (w4-gdnspec-{red,green}.log, w4-on-probe.*, w4-diag-spec.*,
   w4-nobfp8-probe.*, run-w4-gate.sh).
+
+## W35 (2026-12-20): the W31 hunt chain recovered onto main at pin 9cca6a3e893
+
+`row/QWEN38-DFLASH2-STAGE-C-HUNT-W31-LAND` recovers the 12 unmerged hunt
+commits onto `05309ad4c` (class-A widening kept, instruments ported to the
+new pin's `ttnn::read_buffer`/`write_buffer`) and re-adjudicates them:
+the drafter-ON degeneration is NOT fixed at the new pin (the solo unit
+replay fails on main AND the head — the matrix's leg-6 PASS was a
+run-shape artifact); the W34 staging-scratch fix lands as correctly
+scoped OLD-pin evidence; the pin-advance matrix's 27B anchor FAIL is
+stale at current main (passes 147/147 on both trees, both knob states).
+The salvage note is adjudicated: the deleted verify-fix branch's f32
+`kIndexSelect` arm is NOT ported — the DIRECT arm never reaches the
+selector's f32 gather — and is recorded in the row spec's new
+`## Owed`. Stage C remains OPEN; evidence in
+`docs/bench-evidence/qwen38-dflash2-stage-c-w35-recovery-20261220/`.
