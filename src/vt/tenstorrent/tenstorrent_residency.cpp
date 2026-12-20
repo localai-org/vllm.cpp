@@ -21,12 +21,16 @@
 #include <tt-metalium/memory_reporter.hpp>
 #include <tt-metalium/tt_metal.hpp>
 
+#include <ttnn/async_runtime.hpp>
 #include <ttnn/operations/data_movement/copy/copy.hpp>
 
 #include "vllm/config/tt_weight_residency.h"
 
 
 namespace vt::tenstorrent {
+
+// W28 stage-time check helper (defined with the canary below).
+size_t Bfp8DirectZeroHeaders(ttnn::Tensor& dev_b);
 
 namespace {
 // Per-check cost ledger (VT_TT_BFP8_DNR_TRACE=1 prints one line per check;
@@ -50,8 +54,8 @@ Bfp8DnrLedger& Bfp8DnrLedgers() {
 
 // W26 forward decls (defined below EnsureBfp8WeightDevice, which captures the
 // fingerprint at cold staging).
-std::vector<uint8_t> Bfp8HeaderProbe(const ttnn::Tensor& dev_b);
-ttnn::Tensor Bfp8DetectRepair(const Tensor& b, const ttnn::Tensor& dev_b,
+std::vector<uint8_t> Bfp8HeaderProbe(ttnn::Tensor& dev_b);
+ttnn::Tensor Bfp8DetectRepair(const Tensor& b, ttnn::Tensor& dev_b,
                               MeshDevice& device);
 
 namespace {
@@ -943,9 +947,7 @@ void DropWeightViewShadowsInRange(void* host, size_t bytes, bool drain) {
 }
 
 // W28 stage-time check helper (defined with the canary below).
-namespace {
-size_t Bfp8DirectZeroHeaders(const ttnn::Tensor& dev_b);
-}  // namespace
+size_t Bfp8DirectZeroHeaders(ttnn::Tensor& dev_b);
 
 // W34 STAGING-FREEZE BISECT holder (tenstorrent_residency.cpp): the retained
 // bf16 staging temporaries. Under VT_TT_BFP8_FREEZE=1 every Bfp8TypecastInstall
@@ -1142,23 +1144,58 @@ void Bfp8AttachMaster(const uintptr_t key, const ttnn::Tensor& fresh) {
   }
 }
 
+// The 9cca6a3e893 pin removed tt::tt_metal::detail::{ReadFromBuffer,
+// WriteToBuffer, ReadFromDeviceDRAMChannel}; ttnn::read_buffer /
+// ttnn::write_buffer are the pin's raw-byte replacements. The W29/W31
+// per-bank page reads collapse into one LOGICAL prefix read: for an
+// interleaved buffer page p lives at logical offset p * page_size with
+// bank = page % banks, so page 0 of each bank IS interleaved pages 0..7
+// (the identity the W29 scan documents) and one prefix read is byte-
+// identical for the header region.
+std::vector<uint8_t> Bfp8ReadRawBytes(ttnn::Tensor& dev,
+                                      tt::tt_metal::Buffer* buf, size_t bytes) {
+  const size_t n = std::min(bytes, buf->size());
+  std::vector<uint8_t> raw(n);
+  ttnn::read_buffer(
+      ttnn::QueueId(0), dev,
+      std::vector<std::shared_ptr<void>>{
+          std::shared_ptr<void>(raw.data(), [](void*) {})},
+      tt::tt_metal::BufferRegion(0, static_cast<tt::tt_metal::DeviceAddr>(n)),
+      /*src_offset=*/0, /*blocking=*/true);
+  return raw;
+}
+
+void Bfp8WriteRawBytes(ttnn::Tensor& dev, const std::vector<uint8_t>& raw) {
+  ttnn::write_buffer(
+      ttnn::QueueId(0), dev,
+      std::vector<std::shared_ptr<void>>{
+          std::shared_ptr<void>(const_cast<uint8_t*>(raw.data()),
+                                [](void*) {})},
+      tt::tt_metal::BufferRegion(
+          0, static_cast<tt::tt_metal::DeviceAddr>(raw.size())));
+}
+
 // W29 bracket probe: are a buffer's first-page-per-bank tile headers zero?
-// Reads ONE aligned page straight off each DRAM bank (8 x 2 KiB) instead of
-// the full-buffer ReadFromBuffer, so every staged weight can be scanned
-// cheaply. Returns the number of banks whose first page's 64-byte exponent
-// header is all zero.
-size_t Bfp8BankHeaderZeros(tt::tt_metal::Buffer* buf) {
-  auto* dev = buf->device();
-  const size_t banks = dev->allocator()->get_num_banks(tt::tt_metal::BufferType::DRAM);
-  std::vector<uint8_t> page(2048, 0xAB);
+// Reads ONE aligned page per bank (8 x 2 KiB, one logical prefix read) so
+// every staged weight can be scanned cheaply. Returns the number of banks
+// whose first page's 64-byte exponent header is all zero.
+size_t Bfp8BankHeaderZeros(ttnn::Tensor& dev) {
+  tt::tt_metal::Buffer* buf = dev.mesh_buffer().get_reference_buffer();
+  const size_t banks =
+      buf->device()->allocator()->get_num_banks(tt::tt_metal::BufferType::DRAM);
+  // The pin requires every BufferRegion to be a page multiple, and a BFP8
+  // tile page is 1088 B — derive the stride from the buffer instead of the
+  // W31-era 2048 constant. Byte-identical for the header region: page 0 of
+  // each bank still starts at logical offset b * page_size.
+  const size_t page_bytes = buf->page_size();
+  const std::vector<uint8_t> raw = Bfp8ReadRawBytes(dev, buf, banks * page_bytes);
   size_t zero = 0;
   for (size_t b = 0; b < banks; ++b) {
-    std::fill(page.begin(), page.end(), 0xAB);
-    tt::tt_metal::detail::ReadFromDeviceDRAMChannel(
-        dev, static_cast<int>(b), buf->address(), std::span<uint8_t>(page));
+    const size_t off = b * page_bytes;
+    if (off + 64 > raw.size()) break;
     bool z = true;
     for (size_t i = 0; i < 64; ++i)  // one BFP8_B tile exponent header
-      if (page[i] != 0) { z = false; break; }
+      if (raw[off + i] != 0) { z = false; break; }
     if (z) ++zero;
   }
   return zero;
@@ -1191,10 +1228,10 @@ void Bfp8ScanShadowHeaders(int seq) {
   std::vector<std::pair<uintptr_t, size_t>> hits;
   {
     std::lock_guard<std::mutex> g(Bfp8WeightMutex());
-    for (const auto& [key, sh] : Bfp8WeightShadows()) {
+    for (auto& [key, sh] : Bfp8WeightShadows()) {
       if (!sh.device.has_value()) continue;
       tt::tt_metal::Buffer* buf = sh.device->mesh_buffer().get_reference_buffer();
-      const size_t z = Bfp8BankHeaderZeros(buf);
+      const size_t z = Bfp8BankHeaderZeros(*sh.device);
       if (z != 0) hits.emplace_back(buf->address(), z);
     }
   }
@@ -1255,7 +1292,7 @@ ttnn::Tensor EnsureBfp8WeightDevice(const Tensor& b, MeshDevice& device) {
         if (h < 300) {
           tt::tt_metal::Buffer* sbuf =
               it->second.device->mesh_buffer().get_reference_buffer();
-          const size_t z = Bfp8BankHeaderZeros(sbuf);
+          const size_t z = Bfp8BankHeaderZeros(*it->second.device);
           std::fprintf(stderr, "[W29-SERVE] #%lld addr=0x%llx rows=%u cols=%u zero_banks=%zu\n",
                        (long long)h, (unsigned long long)sbuf->address(),
                        it->second.rows, it->second.cols, z);
@@ -1300,7 +1337,7 @@ ttnn::Tensor EnsureBfp8WeightDevice(const Tensor& b, MeshDevice& device) {
 constexpr size_t kDnrProbeTiles = 8;
 constexpr size_t kDnrHeaderBytes = 64;   // one BFP8_B tile's exponent region
 constexpr size_t kDnrTileStride = 1088;  // BFP8_B tile = 64 B hdr + 1024 B data
-std::vector<uint8_t> Bfp8HeaderProbe(const ttnn::Tensor& dev_b) {
+std::vector<uint8_t> Bfp8HeaderProbe(ttnn::Tensor& dev_b) {
   // W29 THE WRITER (ISSUE-LOCAL-01M7FY5W1A91XHV1PZDGZEKR7H): the legacy probe
   // body — ttnn::slice of the weight's first 8 tiles into an 8-page BFP8
   // temp — IS the corruption's writer. The slice's output temp lands on the
@@ -1338,8 +1375,7 @@ std::vector<uint8_t> Bfp8HeaderProbe(const ttnn::Tensor& dev_b) {
                    (unsigned long long)wbuf->size(),
                    (unsigned long long)buf->address(),
                    buf->address() == wbuf->address() ? "DOUBLE-HAND" : "ok");
-    std::vector<uint8_t> raw(buf->size());
-    tt::tt_metal::detail::ReadFromBuffer(*buf, raw.data());
+    const std::vector<uint8_t> raw = Bfp8ReadRawBytes(head, buf, buf->size());
     std::vector<uint8_t> out;
     out.reserve(kDnrProbeTiles * kDnrHeaderBytes);
     for (size_t t = 0; t < kDnrProbeTiles; ++t) {
@@ -1354,18 +1390,19 @@ std::vector<uint8_t> Bfp8HeaderProbe(const ttnn::Tensor& dev_b) {
   // interleaved buffer (bank = page_index % num_banks), so the 8 tile
   // headers are the first 64 bytes read straight off each bank. No device
   // temp is allocated, so the probe cannot write — the writer is gone.
-  auto* dev = wbuf->device();
   const size_t banks =
-      dev->allocator()->get_num_banks(tt::tt_metal::BufferType::DRAM);
-  std::vector<uint8_t> page(2048, 0xAB);
+      wbuf->device()->allocator()->get_num_banks(tt::tt_metal::BufferType::DRAM);
+  // page-aligned prefix read (the pin rejects a non-page-multiple region);
+  // see Bfp8BankHeaderZeros for the identity
+  const size_t page_bytes = wbuf->page_size();
+  const std::vector<uint8_t> raw = Bfp8ReadRawBytes(dev_b, wbuf, banks * page_bytes);
   std::vector<uint8_t> out;
   out.reserve(kDnrProbeTiles * kDnrHeaderBytes);
   for (size_t b = 0; b < banks && b < kDnrProbeTiles; ++b) {
-    std::fill(page.begin(), page.end(), 0xAB);
-    tt::tt_metal::detail::ReadFromDeviceDRAMChannel(
-        dev, static_cast<int>(b), wbuf->address(), std::span<uint8_t>(page));
-    out.insert(out.end(), page.begin(),
-               page.begin() + static_cast<long>(kDnrHeaderBytes));
+    const size_t off = b * page_bytes;
+    if (off + kDnrHeaderBytes > raw.size()) break;
+    out.insert(out.end(), raw.begin() + static_cast<long>(off),
+               raw.begin() + static_cast<long>(off + kDnrHeaderBytes));
   }
   return out;
 }
@@ -1379,10 +1416,9 @@ std::vector<uint8_t> Bfp8HeaderProbe(const ttnn::Tensor& dev_b) {
 // mechanism disabled (VT_TT_BFP8_RESTAGE=0): the poison reaches the matmul
 // unrepaired, the stream degenerates, and the tie-band gate must FAIL — the
 // proof that the gate separates corrupted from healthy runs.
-void Bfp8PlantHeaderZero(const ttnn::Tensor& dev_b) {
+void Bfp8PlantHeaderZero(ttnn::Tensor& dev_b) {
   auto buf = dev_b.mesh_buffer().get_reference_buffer();
-  std::vector<uint8_t> raw(buf->size());
-  tt::tt_metal::detail::ReadFromBuffer(*buf, raw.data());
+  std::vector<uint8_t> raw = Bfp8ReadRawBytes(dev_b, buf, buf->size());
   size_t zeroed = 0;
   for (size_t t = 0; t < kDnrProbeTiles; ++t) {
     const size_t off = t * kDnrTileStride;
@@ -1390,7 +1426,7 @@ void Bfp8PlantHeaderZero(const ttnn::Tensor& dev_b) {
     std::memset(raw.data() + off, 0, kDnrHeaderBytes);
     ++zeroed;
   }
-  tt::tt_metal::detail::WriteToBuffer(*buf, raw);
+  Bfp8WriteRawBytes(dev_b, raw);
   if (!tt_capture_active())
     std::fprintf(stderr,
                  "[BFP8-DNR-PLANT] zeroed %zu tile exponent headers in the "
@@ -1414,8 +1450,8 @@ void Bfp8PlantHeaderZero(const ttnn::Tensor& dev_b) {
 //   (3) an immediate re-read for stability (an async hazard shows as a
 //       differing second read).
 // The canary NEVER writes and never repairs; gate legs run without the env.
-void Bfp8WriterCanary(const Tensor& b, const ttnn::Tensor& dev_b, int seq);
-void Bfp8WriterCanaryTick(const Tensor& b, const ttnn::Tensor& dev_b,
+void Bfp8WriterCanary(const Tensor& b, ttnn::Tensor& dev_b, int seq);
+void Bfp8WriterCanaryTick(const Tensor& b, ttnn::Tensor& dev_b,
                           MeshDevice& device) {
   (void)device;
   (void)b;
@@ -1430,16 +1466,14 @@ void Bfp8WriterCanaryTick(const Tensor& b, const ttnn::Tensor& dev_b,
   Bfp8WriterCanary(b, dev_b, static_cast<int>(seq));
 }
 
-namespace {
 // Count the ZERO tile exponent headers (64 B at each page's offset 0) across
 // the weight's WHOLE buffer — the writer's true footprint, slice-free.
-size_t Bfp8DirectZeroHeaders(const ttnn::Tensor& dev_b) {
+size_t Bfp8DirectZeroHeaders(ttnn::Tensor& dev_b) {
   tt::tt_metal::Buffer* buf = dev_b.mesh_buffer().get_reference_buffer();
   const uint64_t size = buf->size();
   const uint64_t page = buf->page_size();
   const uint64_t pages = buf->num_pages();
-  std::vector<uint8_t> raw(size);
-  tt::tt_metal::detail::ReadFromBuffer(*buf, raw.data());
+  const std::vector<uint8_t> raw = Bfp8ReadRawBytes(dev_b, buf, buf->size());
   size_t zero_pages = 0;
   for (uint64_t p = 0; p < pages && (p + 1) * page <= size; ++p) {
     const uint8_t* h = raw.data() + p * page;
@@ -1451,9 +1485,7 @@ size_t Bfp8DirectZeroHeaders(const ttnn::Tensor& dev_b) {
   return zero_pages;
 }
 
-}  // namespace
-
-void Bfp8WriterCanary(const Tensor& b, const ttnn::Tensor& dev_b, int seq) {
+void Bfp8WriterCanary(const Tensor& b, ttnn::Tensor& dev_b, int seq) {
   // (MICRO) first check only: does the pin's bf16->bfp8_b typecast WRITE the
   // tile exponent headers of its output, or leave them at the recycled/zero
   // backing bytes? Prefill a fresh bfp8 buffer with 0xFF raw, typecast a
@@ -1487,7 +1519,7 @@ void Bfp8WriterCanary(const Tensor& b, const ttnn::Tensor& dev_b, int seq) {
     tt::tt_metal::Buffer* ib = into.mesh_buffer().get_reference_buffer();
     {
       std::vector<uint8_t> ff(ib->size(), 0xFF);
-      tt::tt_metal::detail::WriteToBuffer(*ib, ff);
+      Bfp8WriteRawBytes(into, ff);
     }
     const size_t ff_zero_before = Bfp8DirectZeroHeaders(into);
     (void)ttnn::typecast(bf16_dev, ttnn::DataType::BFLOAT8_B,
@@ -1558,12 +1590,10 @@ void Bfp8WriterCanary(const Tensor& b, const ttnn::Tensor& dev_b, int seq) {
     // the two device buffers byte-for-byte — the differing byte set is the
     // WRITER's exact write pattern (extent, alignment, page distribution).
     tt::tt_metal::Buffer* buf0 = dev_b.mesh_buffer().get_reference_buffer();
-    std::vector<uint8_t> raw(buf0->size());
-    tt::tt_metal::detail::ReadFromBuffer(*buf0, raw.data());
+    const std::vector<uint8_t> raw = Bfp8ReadRawBytes(dev_b, buf0, buf0->size());
     ttnn::Tensor clean = Bfp8TypecastInstall(b, SharedMeshDevice());
     tt::tt_metal::Buffer* cb2 = clean.mesh_buffer().get_reference_buffer();
-    std::vector<uint8_t> ref(cb2->size());
-    tt::tt_metal::detail::ReadFromBuffer(*cb2, ref.data());
+    const std::vector<uint8_t> ref = Bfp8ReadRawBytes(clean, cb2, cb2->size());
     size_t diff = 0, hdr_diff = 0, data_diff = 0, zero_bytes = 0;
     uint64_t first_diff = size, last_diff = 0;
     for (uint64_t i = 0; i < size && i < ref.size(); ++i) {
@@ -1611,7 +1641,7 @@ void Bfp8WriterCanary(const Tensor& b, const ttnn::Tensor& dev_b, int seq) {
 // This form compares each spec-geometry weight's 512 B header fingerprint
 // against the reference the cold staging captured, and re-stages ONLY the
 // weight whose headers clobbered. Clean weights: one KB-scale D2H each.
-ttnn::Tensor Bfp8DetectRepair(const Tensor& b, const ttnn::Tensor& dev_b,
+ttnn::Tensor Bfp8DetectRepair(const Tensor& b, ttnn::Tensor& dev_b,
                               MeshDevice& device) {
   const uintptr_t key = reinterpret_cast<uintptr_t>(b.data);
   const auto t0 = std::chrono::steady_clock::now();
