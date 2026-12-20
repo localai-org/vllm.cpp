@@ -2149,3 +2149,17 @@ keep-quant encodings -- at 53/60 greedy tokens exact, 7 near-tie, 0 hard,
 worst gap 2.48648, identical to the leg-F record. The TT suites and the W6
 parity legs do not consume `flint.cpp` or the rope cache and stand as
 recorded.
+
+### Wave-gate fixture dtype convention (2026-12-20, branch `row/BACKEND-TENSTORRENT-krelu-f32-dest`)
+
+The W1/W2/W3 fixtures primed device slots with in-place `kRelu` and assumed
+the primed shadow was bf16. The kRelu f32-destination repair (`630b41181`
+widens `ReluKernel`'s device result to F32 when the destination is f32;
+`c5bad05db` narrows `MulScalarKernel` back to the destination dtype, the
+`AttnGateSplitKernel`/`VHeadPermuteKernel` convention) invalidated that
+assumption, so the fixtures now probe `DebugSlotStateOf(...).dev_dtype`
+instead of asserting a width by name, with sentinel reads over the unwritten
+tail. The three wave gates stand re-run at `c5bad05db`: w1 3/3 cases, 55/55
+assertions; w2 4/4, 188/188; w3 3/3, 48/48. Convention going forward: a
+fixture that primes a slot through a TT op asserts the shadow dtype it
+actually observes, never the width an earlier pin happened to produce.
