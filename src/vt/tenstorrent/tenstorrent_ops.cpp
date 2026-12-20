@@ -386,8 +386,8 @@ void MatmulBTKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
         if (heavy) {
           auto wbuf = dev_b.mesh_buffer().get_reference_buffer();
           const uint32_t wbytes = wbuf->size();
-          std::vector<uint8_t> wraw(wbytes);
-          tt::tt_metal::detail::ReadFromBuffer(*wbuf, wraw.data());
+          std::vector<uint8_t> wraw =
+              Bfp8ReadRawBytes(dev_b, wbuf, wbytes);
           char p[512];
           std::snprintf(p, sizeof(p), "%s/wraw_sq%03lld_N%u.raw", lens_dir,
                         static_cast<long long>(sq), N);
@@ -426,10 +426,9 @@ void MatmulBTKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
         // decode (small dumps, every lens call).
         {
           char p[512];
-          auto dump_raw = [&](const ttnn::Tensor& t, const char* what) {
+          auto dump_raw = [&](ttnn::Tensor& t, const char* what) {
             auto buf = t.mesh_buffer().get_reference_buffer();
-            std::vector<uint8_t> raw(buf->size());
-            tt::tt_metal::detail::ReadFromBuffer(*buf, raw.data());
+            std::vector<uint8_t> raw = Bfp8ReadRawBytes(t, buf, buf->size());
             std::snprintf(p, sizeof(p), "%s/%s_sq%03lld_N%u.raw", lens_dir,
                           what, static_cast<long long>(sq), N);
             if (FILE* f = std::fopen(p, "wb"); f != nullptr) {
