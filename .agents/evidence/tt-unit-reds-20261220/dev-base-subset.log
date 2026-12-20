@@ -1,0 +1,717 @@
+2026-12-20 13:10:59.585 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-20 13:10:59.585 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-20 13:10:59.585 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-20 13:10:59.585 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-20 13:11:04.588 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:11:09.588 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:11:14.588 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:11:19.588 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:11:24.346 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-20 13:11:24.346 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-20 13:11:24.347 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-20 13:11:24.347 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-20 13:11:24.347 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-20 13:11:24.347 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-20 13:11:24.349 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-20 13:11:24.387 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-20 13:11:24.462 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-20 13:11:24.463 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-20 13:11:24.463 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-20 13:11:24.463 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-20 13:11:24.463 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-20 13:11:25.208 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:269:
+TEST CASE:  kTENSTORRENT kAdd matches a host F32 reference (elementwise + bias broadcast)
+  elementwise, same rank
+
+./tests/vt/test_tenstorrent_backend.cpp:307: ERROR: CHECK( max_abs_diff < 0.1f ) is NOT correct!
+  values: CHECK( 6.50655e+37 <  0.1 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:269:
+TEST CASE:  kTENSTORRENT kAdd matches a host F32 reference (elementwise + bias broadcast)
+  rank-1 bias broadcast over the last dim
+
+./tests/vt/test_tenstorrent_backend.cpp:339: ERROR: CHECK( max_abs_diff < 0.1f ) is NOT correct!
+  values: CHECK( 1.68676e+37 <  0.1 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:544:
+TEST CASE:  kTENSTORRENT kEmbedding matches a host F32 reference (row gather)
+
+./tests/vt/test_tenstorrent_backend.cpp:597: ERROR: CHECK( max_abs_diff < 0.1f ) is NOT correct!
+  values: CHECK( 2.25507 <  0.1 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:600:
+TEST CASE:  kTENSTORRENT kLayerNorm matches a host F32 reference (affine + plain)
+  elementwise_affine=True (weight + bias)
+
+./tests/vt/test_tenstorrent_backend.cpp:679: ERROR: CHECK( max_abs_diff < 0.5f ) is NOT correct!
+  values: CHECK( 6.57417e+29 <  0.5 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:600:
+TEST CASE:  kTENSTORRENT kLayerNorm matches a host F32 reference (affine + plain)
+  elementwise_affine=False (no weight/bias)
+
+./tests/vt/test_tenstorrent_backend.cpp:679: ERROR: CHECK( max_abs_diff < 0.5f ) is NOT correct!
+  values: CHECK( 1.68676e+37 <  0.5 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:916:
+TEST CASE:  kTENSTORRENT kSiluAndMul matches host F32 within BF16 envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:957: ERROR: CHECK( max_abs_diff < 0.05f ) is NOT correct!
+  values: CHECK( 6.5917e+29 <  0.05 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:965:
+TEST CASE:  kTENSTORRENT kMoeSiluMul matches host F32 within BF16 envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:1012: ERROR: CHECK( max_abs_diff < 0.05f ) is NOT correct!
+  values: CHECK( 1.68685e+37 <  0.05 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:2633:
+TEST CASE:  kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)
+
+./tests/vt/test_tenstorrent_backend.cpp:2748: MESSAGE: EAGER K bad u=1 h=1 e=0 got=9.85162e+14 want=0.00799561
+
+./tests/vt/test_tenstorrent_backend.cpp:2748: MESSAGE: EAGER K bad u=1 h=1 e=1 got=-7.0315e+29 want=0.00805664
+
+./tests/vt/test_tenstorrent_backend.cpp:2748: MESSAGE: EAGER K bad u=1 h=1 e=4 got=4.02653e+08 want=0.00823975
+
+./tests/vt/test_tenstorrent_backend.cpp:2748: MESSAGE: EAGER K bad u=1 h=1 e=5 got=-7.0315e+29 want=0.00830078
+
+./tests/vt/test_tenstorrent_backend.cpp:2753: MESSAGE: post-EAGER bad K elems: 8
+
+./tests/vt/test_tenstorrent_backend.cpp:2804: MESSAGE: post-CAPTURE (pre-replay) bad K elems: 8
+
+./tests/vt/test_tenstorrent_backend.cpp:2822: MESSAGE: post-REPLAY bad K elems: 8
+
+./tests/vt/test_tenstorrent_backend.cpp:2844: MESSAGE: K bad u=1 h=1 e=0 got=9.85162e+14 want=0.00799561
+
+./tests/vt/test_tenstorrent_backend.cpp:2844: MESSAGE: K bad u=1 h=1 e=1 got=-7.0315e+29 want=0.00805664
+
+./tests/vt/test_tenstorrent_backend.cpp:2844: MESSAGE: K bad u=1 h=1 e=4 got=4.02653e+08 want=0.00823975
+
+./tests/vt/test_tenstorrent_backend.cpp:2844: MESSAGE: K bad u=1 h=1 e=5 got=-7.0315e+29 want=0.00830078
+
+./tests/vt/test_tenstorrent_backend.cpp:2854: MESSAGE: token-exact K elems: 120/128 V: 128/128
+
+./tests/vt/test_tenstorrent_backend.cpp:2855: ERROR: CHECK( k_ok == total ) is NOT correct!
+  values: CHECK( 120 == 128 )
+
+2026-12-20 13:11:25.348 | warning  |           Metal | Allocating device buffers is potentially unsafe due to the existence of an active trace. These buffers may be corrupted once a trace is executed if they are not released before then. Use the trace allocation tracker to verify. (allocator.cpp:141)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3318:
+TEST CASE:  kTENSTORRENT kL2Norm matches the CPU f32 oracle (GDN q/k row shape)
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=3 H=2 rows=6: max_abs=0.297172 max_rel=60.927 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=3 H=8 rows=24: max_abs=0.300321 max_rel=76.1477 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=64 H=2 rows=128: max_abs=0.326624 max_rel=121.906 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=64 H=8 rows=512: max_abs=0.318346 max_rel=130.76 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=65 H=2 rows=130: max_abs=0.314147 max_rel=128.657 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=65 H=8 rows=520: max_abs=0.32616 max_rel=147.874 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=200 H=2 rows=400: max_abs=0.316202 max_rel=140.758 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=200 H=8 rows=1600: max_abs=0.321906 max_rel=154.548 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3358: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3363:
+TEST CASE:  kTENSTORRENT kRmsNormGated matches the CPU f32 oracle (silu + sigmoid, padded gate stride)
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=false rows=6: max_abs=1.33039 max_rel=597.567 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=true rows=6: max_abs=1.95921 max_rel=292.944 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=false rows=24: max_abs=1.74459 max_rel=487.839 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=true rows=24: max_abs=2.12948 max_rel=255.334 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=false rows=128: max_abs=2.17517 max_rel=626.954 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=true rows=128: max_abs=2.36774 max_rel=935.937 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=false rows=512: max_abs=2.21665 max_rel=695.637 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=true rows=512: max_abs=2.59292 max_rel=886.46 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=false rows=130: max_abs=2.33233 max_rel=1008.04 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=true rows=130: max_abs=2.26693 max_rel=657.847 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=false rows=520: max_abs=2.37344 max_rel=1146.46 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=true rows=520: max_abs=2.44322 max_rel=828.388 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=false rows=400: max_abs=2.21454 max_rel=1161.11 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=true rows=400: max_abs=2.78325 max_rel=1008.8 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=false rows=1600: max_abs=2.51458 max_rel=1260.33 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=true rows=1600: max_abs=2.61502 max_rel=934.62 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3437: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3450:
+TEST CASE:  kTENSTORRENT kRmsNormGated serves a [256,6144] committed gate shadow at the batched-prefill [12288,128] geometry
+
+./tests/vt/test_tenstorrent_backend.cpp:3550: MESSAGE: kRmsNormGated committed-shadow [256,6144] -> [12288,128]: max_abs=3.43251 max_rel=1452.01 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3564: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6579:
+TEST CASE:  kTENSTORRENT kGdnPostConv matches the CPU f32 oracle (fused split + l2norm + g/beta)
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=f32 out=f32: q[max_abs=1.08043] k[max_abs=0.282776] v[max_abs=1.82122] g[max_abs=0 max_rel=0] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=bf16 out=f32: q[max_abs=1.06836] k[max_abs=0.282411] v[max_abs=1.7999] g[max_abs=0 max_rel=0] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=f32 out=f32: q[max_abs=1.06645] k[max_abs=0.301433] v[max_abs=1.6787] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=6.01017e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=bf16 out=f32: q[max_abs=1.09864] k[max_abs=0.262207] v[max_abs=1.98143] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=5.96303e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.71051e-20 max_rel=0] beta[max_abs=1.86265e-09 max_rel=7.8321e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=6.22235e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=3.72529e-09 max_rel=7.26637e-08] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=7.85072e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=f32 out=f32: q[max_abs=0.30423] k[max_abs=0.305076] v[max_abs=1.93961] g[max_abs=5.96046e-08 max_rel=9.98477e-08] beta[max_abs=5.96046e-08 max_rel=1.0638e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=bf16 out=f32: q[max_abs=0.297971] k[max_abs=0.304694] v[max_abs=1.94887] g[max_abs=4.76837e-07 max_rel=1.00406e-07] beta[max_abs=5.96046e-08 max_rel=8.77599e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=f32 out=f32: q[max_abs=0.304264] k[max_abs=0.300058] v[max_abs=1.92771] g[max_abs=2.38419e-07 max_rel=1.02948e-07] beta[max_abs=5.96046e-08 max_rel=1.0252e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=bf16 out=f32: q[max_abs=0.302946] k[max_abs=0.299211] v[max_abs=1.97167] g[max_abs=1.49012e-08 max_rel=8.5113e-08] beta[max_abs=5.96046e-08 max_rel=1.07312e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=f32 out=bf16: q[max_abs=0.00195312] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.38419e-07 max_rel=9.95948e-08] beta[max_abs=5.96046e-08 max_rel=1.08831e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.82364e-07] beta[max_abs=5.96046e-08 max_rel=1.16936e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.09608e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.31323e-10 max_rel=1.31818e-07] beta[max_abs=5.96046e-08 max_rel=9.40607e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=f32 out=f32: q[max_abs=0.308402] k[max_abs=0.316413] v[max_abs=1.98954] g[max_abs=4.76837e-07 max_rel=1.14298e-07] beta[max_abs=5.96046e-08 max_rel=1.5505e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=bf16 out=f32: q[max_abs=0.312711] k[max_abs=0.305755] v[max_abs=1.99674] g[max_abs=2.32831e-10 max_rel=7.68471e-08] beta[max_abs=5.96046e-08 max_rel=1.46772e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=f32 out=f32: q[max_abs=0.304792] k[max_abs=0.306138] v[max_abs=1.97361] g[max_abs=5.96046e-08 max_rel=1.16667e-07] beta[max_abs=1.19209e-07 max_rel=1.57143e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=bf16 out=f32: q[max_abs=0.316747] k[max_abs=0.314737] v[max_abs=1.98232] g[max_abs=1.86265e-09 max_rel=7.51674e-08] beta[max_abs=5.96046e-08 max_rel=1.46772e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=1.19209e-07 max_rel=1.21421e-07] beta[max_abs=5.96046e-08 max_rel=1.66286e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=2.98023e-08 max_rel=9.19213e-08] beta[max_abs=5.96046e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=1.19209e-07 max_rel=1.24757e-07] beta[max_abs=5.96046e-08 max_rel=1.36878e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.98023e-08 max_rel=9.56601e-08] beta[max_abs=5.96046e-08 max_rel=1.40757e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=f32 out=f32: q[max_abs=0.325703] k[max_abs=0.31772] v[max_abs=1.99892] g[max_abs=9.53674e-07 max_rel=1.5881e-07] beta[max_abs=1.19209e-07 max_rel=1.83263e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=bf16 out=f32: q[max_abs=0.326363] k[max_abs=0.321161] v[max_abs=1.9926] g[max_abs=1.90735e-06 max_rel=1.73886e-07] beta[max_abs=5.96046e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=f32 out=f32: q[max_abs=0.321701] k[max_abs=0.318125] v[max_abs=1.99803] g[max_abs=4.76837e-07 max_rel=1.80566e-07] beta[max_abs=1.19209e-07 max_rel=1.86987e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=bf16 out=f32: q[max_abs=0.321991] k[max_abs=0.32081] v[max_abs=1.99898] g[max_abs=4.76837e-07 max_rel=1.88401e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=f32 out=bf16: q[max_abs=0.00195312] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.67722e-07] beta[max_abs=5.96046e-08 max_rel=1.97226e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=bf16 out=bf16: q[max_abs=0.00195312] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=2.08336e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=1.6994e-07] beta[max_abs=5.96046e-08 max_rel=2.15391e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=1.96968e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=f32 out=f32: q[max_abs=1.12556] k[max_abs=0.295092] v[max_abs=1.68677e+37] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.12917e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=bf16 out=f32: q[max_abs=0.286175] k[max_abs=0.292005] v[max_abs=1.89204] g[max_abs=3.72529e-09 max_rel=8.8063e-08] beta[max_abs=9.31323e-10 max_rel=9.89444e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=f32 out=f32: q[max_abs=0.308747] k[max_abs=0.287175] v[max_abs=1.88373] g[max_abs=3.72529e-09 max_rel=6.12191e-08] beta[max_abs=5.96046e-08 max_rel=9.77632e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=bf16 out=f32: q[max_abs=0.288427] k[max_abs=0.302065] v[max_abs=1.94625] g[max_abs=4.76837e-07 max_rel=1.09518e-07] beta[max_abs=5.96046e-08 max_rel=1.1866e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6758: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6759: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6760: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=9.3208e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=1.38778e-17 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.86771e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=9.56878e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6752: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.55787e-07]
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10969:
+TEST CASE:  kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider inside the ratified envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=11 (1): worst bound-ratio vs cpu=0.378085 vs analytic-bf16-ref=0.216692
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=8 K=256 E=1 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.468875 vs analytic-bf16-ref=0.325496
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=11 (1): worst bound-ratio vs cpu=0.371719 vs analytic-bf16-ref=0.441052
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 837.298 <= 23.9505 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=0 tt=679.049 cpu=-158.25 bound=23.9505
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 837.622 <= 23.9505 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=0 tt=679.049 ref=-158.573 bound=23.9505
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1879.16 <= 55.4036 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=1 tt=-1202.13 cpu=677.024 bound=55.4036
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1881.28 <= 55.4036 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=1 tt=-1202.13 ref=679.142 bound=55.4036
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1730.17 <= 61.7922 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=2 tt=-913.041 cpu=817.132 bound=61.7922
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1714.31 <= 61.7922 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=2 tt=-913.041 ref=801.273 bound=61.7922
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1158.54 <= 60.8596 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=3 tt=-34.9414 cpu=-1193.48 bound=60.8596
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1157.76 <= 60.8596 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=3 tt=-34.9414 ref=-1192.7 bound=60.8596
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2240.54 <= 13.3993 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=4 tt=-2156.13 cpu=84.4177 bound=13.3993
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2239.1 <= 13.3993 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=4 tt=-2156.13 ref=82.97 bound=13.3993
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1483.56 <= 68.6174 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=5 tt=-2380.31 cpu=-896.754 bound=68.6174
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1472.9 <= 68.6174 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=5 tt=-2380.31 ref=-907.416 bound=68.6174
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 425.622 <= 22.8447 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=6 tt=-945.056 cpu=-519.433 bound=22.8447
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 422.804 <= 22.8447 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=6 tt=-945.056 ref=-522.251 bound=22.8447
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 245.734 <= 8.76811 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=7 tt=-279.498 cpu=-33.7643 bound=8.76811
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 245.43 <= 8.76811 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=7 tt=-279.498 ref=-34.0687 bound=8.76811
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 29.4315 <= 9.59685 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=8 tt=0 cpu=-29.4315 bound=9.59685
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 31.1027 <= 9.59685 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=8 tt=0 ref=-31.1027 bound=9.59685
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2120.1 <= 75.946 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=9 tt=0 cpu=-2120.1 bound=75.946
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2133.28 <= 75.946 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=9 tt=0 ref=-2133.28 bound=75.946
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2177.69 <= 75.9995 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=10 tt=0 cpu=-2177.69 bound=75.9995
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2173.14 <= 75.9995 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=10 tt=0 ref=-2173.14 bound=75.9995
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2339.79 <= 117.631 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=11 tt=0 cpu=-2339.79 bound=117.631
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2341.2 <= 117.631 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=11 tt=0 ref=-2341.2 bound=117.631
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 293.737 <= 26.754 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=12 tt=0 cpu=293.737 bound=26.754
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 291.067 <= 26.754 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=12 tt=0 ref=291.067 bound=26.754
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 946.398 <= 42.6656 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=13 tt=0 cpu=-946.398 bound=42.6656
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 948.789 <= 42.6656 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=13 tt=0 ref=-948.789 bound=42.6656
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 275.763 <= 23.3863 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=15 tt=0 cpu=-275.763 bound=23.3863
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 277.266 <= 23.3863 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=15 tt=0 ref=-277.266 bound=23.3863
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=2 Pa=1 enc=11 (1): worst bound-ratio vs cpu=167.214 vs analytic-bf16-ref=167.106
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.720239 vs analytic-bf16-ref=0.496762
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=64 E=2 Pa=3 enc=8 (1): worst bound-ratio vs cpu=0.48784 vs analytic-bf16-ref=0.348505
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=32 E=4 Pa=4 enc=8 (1): worst bound-ratio vs cpu=0.582883 vs analytic-bf16-ref=0.509898
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=11 (1): worst bound-ratio vs cpu=0.390167 vs analytic-bf16-ref=0.363453
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=12 (1): worst bound-ratio vs cpu=0.487656 vs analytic-bf16-ref=0.200594
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=12 (1): worst bound-ratio vs cpu=0.340899 vs analytic-bf16-ref=0.24508
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=12 (1): worst bound-ratio vs cpu=0.507286 vs analytic-bf16-ref=0.514231
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=12 (1): worst bound-ratio vs cpu=0.491194 vs analytic-bf16-ref=0.454211
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=13 (1): worst bound-ratio vs cpu=0.278552 vs analytic-bf16-ref=0.210163
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=13 (1): worst bound-ratio vs cpu=0.411507 vs analytic-bf16-ref=0.33872
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=13 (1): worst bound-ratio vs cpu=0.466227 vs analytic-bf16-ref=0.3899
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=13 (1): worst bound-ratio vs cpu=0.376211 vs analytic-bf16-ref=0.413665
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=18 (1): worst bound-ratio vs cpu=0.366124 vs analytic-bf16-ref=0.298126
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=18 (1): worst bound-ratio vs cpu=0.220778 vs analytic-bf16-ref=0.0624384
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=18 (1): worst bound-ratio vs cpu=0.404289 vs analytic-bf16-ref=0.380198
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=19 (1): worst bound-ratio vs cpu=0.278541 vs analytic-bf16-ref=0.263093
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=19 (1): worst bound-ratio vs cpu=0.313773 vs analytic-bf16-ref=0.268542
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=19 (1): worst bound-ratio vs cpu=0.1676 vs analytic-bf16-ref=0
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=19 (1): worst bound-ratio vs cpu=0.35011 vs analytic-bf16-ref=0.357699
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=15 (1): worst bound-ratio vs cpu=0.421036 vs analytic-bf16-ref=0.256308
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=15 (1): worst bound-ratio vs cpu=0.361633 vs analytic-bf16-ref=0.376853
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=15 (1): worst bound-ratio vs cpu=0.158191 vs analytic-bf16-ref=0.0714467
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=15 (1): worst bound-ratio vs cpu=0.412356 vs analytic-bf16-ref=0.419813
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=23 (1): worst bound-ratio vs cpu=0.274371 vs analytic-bf16-ref=0.22296
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=23 (1): worst bound-ratio vs cpu=0.435844 vs analytic-bf16-ref=0.268004
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=23 (1): worst bound-ratio vs cpu=0.215893 vs analytic-bf16-ref=0.0710144
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=23 (1): worst bound-ratio vs cpu=0.541814 vs analytic-bf16-ref=0.548788
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:11410:
+TEST CASE:  kTENSTORRENT kMatmulBTQuantGrouped decode (P=1) matches the CPU f32 quantized dot within the elementwise envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:11516: MESSAGE: grouped decode P=1 Q4_K N=1024 K=5120: worst_rel=0.000172379 worst_abs=0.09375 bad=0/1024 (rel_tol=0.002 abs_floor=1e-05)
+
+===============================================================================
+[doctest] test cases:    13 |     2 passed |  11 failed | 128 skipped
+[doctest] assertions: 46442 | 46319 passed | 123 failed |
+[doctest] Status: FAILURE!
+2026-12-20 13:11:33.748 | info     |    BuildKernels | JIT cache stats: 712/713 hits (99.9%) [712 cached, 3472 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-20 13:11:33.748 | info     |    BuildKernels | JIT telemetry: 40 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-20 13:11:33.782 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-20 13:11:33.782 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-20 13:11:33.873 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-20 13:11:33.873 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-20 13:11:33.873 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+rc=1
