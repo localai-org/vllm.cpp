@@ -1,0 +1,307 @@
+Found 1 chips to reset
+Resetting chips
+Waiting for reset to complete
+New chip! We now have 1 chips
+Chip initialization complete (found )
+Chip initializing complete...
+ ARC
+
+ [8/8] DRAM
+
+ [14/14] ETH
+
+ [4/4] CPU
+
+Chip detection complete (found )
+2026-12-20 13:49:34.504 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-20 13:49:34.504 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-20 13:49:34.505 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-20 13:49:34.505 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-20 13:49:39.507 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:49:44.507 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:49:49.507 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:49:54.507 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 13:49:59.274 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-20 13:49:59.274 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-20 13:49:59.275 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-20 13:49:59.275 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-20 13:49:59.275 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-20 13:49:59.275 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-20 13:49:59.277 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-20 13:49:59.314 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-20 13:49:59.389 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-20 13:49:59.478 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-20 13:49:59.478 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-20 13:49:59.478 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-20 13:49:59.478 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-20 13:50:00.229 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/6097035305556857572/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/6097035305556857572/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/6097035305556857572/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccHPVrff.s: Assembler messages:
+/tmp/ccHPVrff.s:2737: Warning: ignoring changed section attributes for .text
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10969:
+TEST CASE:  kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider inside the ratified envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=11 (1): worst bound-ratio vs cpu=0.378085 vs analytic-bf16-ref=0.216692
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=8 K=256 E=1 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.468875 vs analytic-bf16-ref=0.325496
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/8164358002071393465/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/8164358002071393465/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/8164358002071393465/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccTez6rH.s: Assembler messages:
+/tmp/ccTez6rH.s:2751: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=11 (1): worst bound-ratio vs cpu=0.371719 vs analytic-bf16-ref=0.441052
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 837.298 <= 23.9505 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=0 tt=679.049 cpu=-158.25 bound=23.9505
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 837.622 <= 23.9505 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=0 tt=679.049 ref=-158.573 bound=23.9505
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1879.16 <= 55.4036 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=1 tt=-1202.13 cpu=677.024 bound=55.4036
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1881.28 <= 55.4036 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=1 tt=-1202.13 ref=679.142 bound=55.4036
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1730.17 <= 61.7922 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=2 tt=-913.041 cpu=817.132 bound=61.7922
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1714.31 <= 61.7922 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=2 tt=-913.041 ref=801.273 bound=61.7922
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1158.54 <= 60.8596 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=3 tt=-34.9414 cpu=-1193.48 bound=60.8596
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1157.76 <= 60.8596 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=3 tt=-34.9414 ref=-1192.7 bound=60.8596
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2240.54 <= 13.3993 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=4 tt=-2156.13 cpu=84.4177 bound=13.3993
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2239.1 <= 13.3993 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=4 tt=-2156.13 ref=82.97 bound=13.3993
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1483.56 <= 68.6174 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=5 tt=-2380.31 cpu=-896.754 bound=68.6174
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1472.9 <= 68.6174 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=5 tt=-2380.31 ref=-907.416 bound=68.6174
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 425.622 <= 22.8447 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=6 tt=-945.056 cpu=-519.433 bound=22.8447
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 422.804 <= 22.8447 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=6 tt=-945.056 ref=-522.251 bound=22.8447
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 245.734 <= 8.76811 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=7 tt=-279.498 cpu=-33.7643 bound=8.76811
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 245.43 <= 8.76811 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=7 tt=-279.498 ref=-34.0687 bound=8.76811
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 29.4315 <= 9.59685 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=8 tt=0 cpu=-29.4315 bound=9.59685
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 31.1027 <= 9.59685 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=8 tt=0 ref=-31.1027 bound=9.59685
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2120.1 <= 75.946 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=9 tt=0 cpu=-2120.1 bound=75.946
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2133.28 <= 75.946 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=9 tt=0 ref=-2133.28 bound=75.946
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2177.69 <= 75.9995 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=10 tt=0 cpu=-2177.69 bound=75.9995
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2173.14 <= 75.9995 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=10 tt=0 ref=-2173.14 bound=75.9995
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2339.79 <= 117.631 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=11 tt=0 cpu=-2339.79 bound=117.631
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2341.2 <= 117.631 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=11 tt=0 ref=-2341.2 bound=117.631
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 293.737 <= 26.754 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=12 tt=0 cpu=293.737 bound=26.754
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 291.067 <= 26.754 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=12 tt=0 ref=291.067 bound=26.754
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 946.398 <= 42.6656 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=13 tt=0 cpu=-946.398 bound=42.6656
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 948.789 <= 42.6656 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=13 tt=0 ref=-948.789 bound=42.6656
+
+./tests/vt/test_tenstorrent_backend.cpp:11217: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 275.763 <= 23.3863 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=15 tt=0 cpu=-275.763 bound=23.3863
+
+./tests/vt/test_tenstorrent_backend.cpp:11222: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 277.266 <= 23.3863 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=15 tt=0 ref=-277.266 bound=23.3863
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=2 Pa=1 enc=11 (1): worst bound-ratio vs cpu=167.214 vs analytic-bf16-ref=167.106
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.720239 vs analytic-bf16-ref=0.496762
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=64 E=2 Pa=3 enc=8 (1): worst bound-ratio vs cpu=0.48784 vs analytic-bf16-ref=0.348505
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=32 E=4 Pa=4 enc=8 (1): worst bound-ratio vs cpu=0.582883 vs analytic-bf16-ref=0.509898
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/10311934466764509970/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/10311934466764509970/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/10311934466764509970/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccw9vvwY.s: Assembler messages:
+/tmp/ccw9vvwY.s:2750: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=11 (1): worst bound-ratio vs cpu=0.390167 vs analytic-bf16-ref=0.363453
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=12 (1): worst bound-ratio vs cpu=0.487656 vs analytic-bf16-ref=0.200594
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=12 (1): worst bound-ratio vs cpu=0.340899 vs analytic-bf16-ref=0.24508
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=12 (1): worst bound-ratio vs cpu=0.507286 vs analytic-bf16-ref=0.514231
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=12 (1): worst bound-ratio vs cpu=0.491194 vs analytic-bf16-ref=0.454211
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/3740032392451426133/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/3740032392451426133/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/3740032392451426133/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccYT8sQE.s: Assembler messages:
+/tmp/ccYT8sQE.s:2599: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=13 (1): worst bound-ratio vs cpu=0.278552 vs analytic-bf16-ref=0.210163
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/2411593817978700233/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/2411593817978700233/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/2411593817978700233/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccEVKOun.s: Assembler messages:
+/tmp/ccEVKOun.s:2597: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=13 (1): worst bound-ratio vs cpu=0.411507 vs analytic-bf16-ref=0.33872
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=13 (1): worst bound-ratio vs cpu=0.466227 vs analytic-bf16-ref=0.3899
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/5827601221007667683/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/5827601221007667683/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/5827601221007667683/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccTcAjg0.s: Assembler messages:
+/tmp/ccTcAjg0.s:2599: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=13 (1): worst bound-ratio vs cpu=0.376211 vs analytic-bf16-ref=0.413665
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/556409766857439618/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/556409766857439618/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/556409766857439618/brisc/brisc.12150647602064798709_109670.elf
+/tmp/cctyamyJ.s: Assembler messages:
+/tmp/cctyamyJ.s:2636: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=18 (1): worst bound-ratio vs cpu=0.366124 vs analytic-bf16-ref=0.298126
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=18 (1): worst bound-ratio vs cpu=0.220778 vs analytic-bf16-ref=0.0624384
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/3905612132452361397/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/3905612132452361397/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/3905612132452361397/brisc/brisc.12150647602064798709_109670.elf
+/tmp/cchMGQS5.s: Assembler messages:
+/tmp/cchMGQS5.s:2636: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=18 (1): worst bound-ratio vs cpu=0.404289 vs analytic-bf16-ref=0.380198
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/14590418453841319772/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/14590418453841319772/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/14590418453841319772/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccOJuCZE.s: Assembler messages:
+/tmp/ccOJuCZE.s:2685: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=19 (1): worst bound-ratio vs cpu=0.278541 vs analytic-bf16-ref=0.263093
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/170150949781366359/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/170150949781366359/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/170150949781366359/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccuLqGnS.s: Assembler messages:
+/tmp/ccuLqGnS.s:2684: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=19 (1): worst bound-ratio vs cpu=0.313773 vs analytic-bf16-ref=0.268542
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=19 (1): worst bound-ratio vs cpu=0.1676 vs analytic-bf16-ref=0
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17802044864855396472/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17802044864855396472/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17802044864855396472/brisc/brisc.12150647602064798709_109670.elf
+/tmp/cc1Y7VR5.s: Assembler messages:
+/tmp/cc1Y7VR5.s:2685: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=19 (1): worst bound-ratio vs cpu=0.35011 vs analytic-bf16-ref=0.357699
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/14686242827430497582/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/14686242827430497582/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/14686242827430497582/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccJWNx2A.s: Assembler messages:
+/tmp/ccJWNx2A.s:2675: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=15 (1): worst bound-ratio vs cpu=0.421036 vs analytic-bf16-ref=0.256308
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/5796166746425386568/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/5796166746425386568/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/5796166746425386568/brisc/brisc.12150647602064798709_109670.elf
+/tmp/cctXZU2U.s: Assembler messages:
+/tmp/cctXZU2U.s:2675: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=15 (1): worst bound-ratio vs cpu=0.361633 vs analytic-bf16-ref=0.376853
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=15 (1): worst bound-ratio vs cpu=0.158191 vs analytic-bf16-ref=0.0714467
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/277301446842890440/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/277301446842890440/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/277301446842890440/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccHneFmr.s: Assembler messages:
+/tmp/ccHneFmr.s:2675: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=15 (1): worst bound-ratio vs cpu=0.412356 vs analytic-bf16-ref=0.419813
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17379192855914217923/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17379192855914217923/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17379192855914217923/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccm6LsCz.s: Assembler messages:
+/tmp/ccm6LsCz.s:2730: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=23 (1): worst bound-ratio vs cpu=0.274371 vs analytic-bf16-ref=0.22296
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/15868255347844416681/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/15868255347844416681/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/15868255347844416681/brisc/brisc.12150647602064798709_109670.elf
+/tmp/cc2kmKaV.s: Assembler messages:
+/tmp/cc2kmKaV.s:2732: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=23 (1): worst bound-ratio vs cpu=0.435844 vs analytic-bf16-ref=0.268004
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=23 (1): worst bound-ratio vs cpu=0.215893 vs analytic-bf16-ref=0.0710144
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/15006001552889778436/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/15006001552889778436/brisc/brisck.12150647602064798709_109670.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/15006001552889778436/brisc/brisc.12150647602064798709_109670.elf
+/tmp/ccLoxCkk.s: Assembler messages:
+/tmp/ccLoxCkk.s:2730: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=23 (1): worst bound-ratio vs cpu=0.541814 vs analytic-bf16-ref=0.548788
+
+===============================================================================
+[doctest] test cases:     1 |     0 passed |  1 failed | 140 skipped
+[doctest] assertions: 46153 | 46123 passed | 30 failed |
+[doctest] Status: FAILURE!
+2026-12-20 13:50:33.626 | info     |    BuildKernels | JIT cache stats: 514/531 hits (96.8%) [514 cached, 3204 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-20 13:50:33.626 | info     |    BuildKernels | JIT telemetry: 40 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-20 13:50:33.695 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-20 13:50:33.695 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-20 13:50:33.804 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-20 13:50:33.804 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-20 13:50:33.804 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

@@ -1,0 +1,4 @@
+[1/4] Building CXX object CMakeFiles/vllm_tenstorrent_ops.dir/src/vt/tenstorrent/tenstorrent_gdn.cpp.o
+[2/4] Linking CXX static library libvllm.a
+[3/4] Building CXX object tests/CMakeFiles/test_qwen4_exp_tt_w3.dir/vllm/models/test_qwen4_exp_tt_w3.cpp.o
+[4/4] Linking CXX executable tests/test_qwen4_exp_tt_w3

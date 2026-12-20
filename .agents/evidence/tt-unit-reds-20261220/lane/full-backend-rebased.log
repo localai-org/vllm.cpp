@@ -1,0 +1,1940 @@
+2026-12-20 16:45:18.497 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-20 16:45:18.497 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-20 16:45:18.497 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-20 16:45:18.497 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-20 16:45:23.500 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 16:45:28.500 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 16:45:33.500 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 16:45:38.500 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 16:45:43.215 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-20 16:45:43.215 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-20 16:45:43.216 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-20 16:45:43.216 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-20 16:45:43.216 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-20 16:45:43.218 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-20 16:45:43.221 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-20 16:45:43.263 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-20 16:45:43.330 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-20 16:45:43.339 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-20 16:45:43.339 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-20 16:45:43.341 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-20 16:45:43.341 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-20 16:45:44.126 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:435:
+TEST CASE:  kTENSTORRENT kEmbeddingQuant decodes gathered rows to the bf16 twin's exact bits (TT-EMBED-DUAL-RESIDENCY)
+
+./tests/vt/test_tenstorrent_backend.cpp:513: MESSAGE: leg0 ids=4,0,2
+
+./tests/vt/test_tenstorrent_backend.cpp:533: MESSAGE: leg0 diff=0 max=0 ho0=400 ho1=400 dec0=200.127 id0=4
+
+./tests/vt/test_tenstorrent_backend.cpp:513: MESSAGE: leg1 ids=1,3,4
+
+./tests/vt/test_tenstorrent_backend.cpp:533: MESSAGE: leg1 diff=0 max=0 ho0=100 ho1=101 dec0=400.555 id0=1
+
+./tests/vt/test_tenstorrent_backend.cpp:537: MESSAGE: worst_abs=0
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:1831:
+TEST CASE:  kTENSTORRENT kPagedAttention host microbench (opt-in)
+
+./tests/vt/test_tenstorrent_backend.cpp:1833: MESSAGE: SKIPPED: set TT_PA_BENCH=1 to run host PA microbench
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:2287:
+TEST CASE:  kTENSTORRENT kPagedAttention pure-prefill matches host within BF16 envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:2406: MESSAGE: pure-prefill max_abs vs host oracle: 0.0008789
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:2412:
+TEST CASE:  kTENSTORRENT SupportsGraphCapture and matmul capture/replay
+
+./tests/vt/test_tenstorrent_backend.cpp:2456: MESSAGE: trace replay max_abs vs warm: 0
+
+2026-12-20 16:45:44.445 | warning  |           Metal | Allocating device buffers is potentially unsafe due to the existence of an active trace. These buffers may be corrupted once a trace is executed if they are not released before then. Use the trace allocation tracker to verify. (allocator.cpp:141)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:2480:
+TEST CASE:  kTENSTORRENT EnsureDevice2D rank-3 reshape is capture-safe (one chain both passes)
+
+./tests/vt/test_tenstorrent_backend.cpp:2511: MESSAGE: shadow exact after capture: true
+
+./tests/vt/test_tenstorrent_backend.cpp:2520: MESSAGE: replay max_abs vs staged: 0.000476837
+
+./tests/vt/test_tenstorrent_backend.cpp:2528: MESSAGE: post-eager max_abs vs staged: 0.000476837
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:2547:
+TEST CASE:  kTENSTORRENT fresh-slot Memset installs the same shadow in both passes
+
+./tests/vt/test_tenstorrent_backend.cpp:2583: MESSAGE: capture flag at entry: false
+
+2026-12-20 16:45:44.452 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-20 16:45:44.458 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+./tests/vt/test_tenstorrent_backend.cpp:2613: MESSAGE: post-replay nonzero bf16 elems: 0
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:2633:
+TEST CASE:  kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)
+
+./tests/vt/test_tenstorrent_backend.cpp:2748: MESSAGE: EAGER K bad u=1 h=1 e=2 got=inf want=0.00811768
+
+./tests/vt/test_tenstorrent_backend.cpp:2748: MESSAGE: EAGER K bad u=1 h=1 e=6 got=inf want=0.00836182
+
+./tests/vt/test_tenstorrent_backend.cpp:2753: MESSAGE: post-EAGER bad K elems: 2
+
+./tests/vt/test_tenstorrent_backend.cpp:2804: MESSAGE: post-CAPTURE (pre-replay) bad K elems: 2
+
+./tests/vt/test_tenstorrent_backend.cpp:2822: MESSAGE: post-REPLAY bad K elems: 2
+
+./tests/vt/test_tenstorrent_backend.cpp:2844: MESSAGE: K bad u=1 h=1 e=2 got=inf want=0.00811768
+
+./tests/vt/test_tenstorrent_backend.cpp:2844: MESSAGE: K bad u=1 h=1 e=6 got=inf want=0.00836182
+
+./tests/vt/test_tenstorrent_backend.cpp:2854: MESSAGE: token-exact K elems: 126/128 V: 128/128
+
+./tests/vt/test_tenstorrent_backend.cpp:2855: ERROR: CHECK( k_ok == total ) is NOT correct!
+  values: CHECK( 126 == 128 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:2876:
+TEST CASE:  kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=2)
+
+./tests/vt/test_tenstorrent_backend.cpp:3104: MESSAGE: replay-vs-eagerB mismatched elems: 0/2048
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3125:
+TEST CASE:  kTENSTORRENT kRmsNorm residual: device vs CPU f32 oracle across the rows=32 boundary
+
+./tests/vt/test_tenstorrent_backend.cpp:3202: MESSAGE: rows=1 (device_path=false): max_abs=0.00951719 max_rel=1
+
+./tests/vt/test_tenstorrent_backend.cpp:3202: MESSAGE: rows=31 (device_path=false): max_abs=0.0108418 max_rel=1.97245
+
+./tests/vt/test_tenstorrent_backend.cpp:3202: MESSAGE: rows=32 (device_path=true): max_abs=0.0108418 max_rel=1.97245
+
+./tests/vt/test_tenstorrent_backend.cpp:3202: MESSAGE: rows=33 (device_path=true): max_abs=0.0108418 max_rel=1.97245
+
+./tests/vt/test_tenstorrent_backend.cpp:3202: MESSAGE: rows=64 (device_path=true): max_abs=0.0108418 max_rel=1.97245
+
+./tests/vt/test_tenstorrent_backend.cpp:3202: MESSAGE: rows=128 (device_path=true): max_abs=0.0108418 max_rel=2.59057
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3318:
+TEST CASE:  kTENSTORRENT kL2Norm matches the CPU f32 oracle (GDN q/k row shape)
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=3 H=2 rows=6: max_abs=0.00111537 max_rel=0.00864324 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=3 H=8 rows=24: max_abs=0.00142743 max_rel=0.0098185 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=64 H=2 rows=128: max_abs=0.00134051 max_rel=0.0107813 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=64 H=8 rows=512: max_abs=0.00129624 max_rel=0.0104269 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=65 H=2 rows=130: max_abs=0.00129549 max_rel=0.0096123 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=65 H=8 rows=520: max_abs=0.00139199 max_rel=0.0105728 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=200 H=2 rows=400: max_abs=0.0013977 max_rel=0.0108041 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3355: MESSAGE: kL2Norm T=200 H=8 rows=1600: max_abs=0.00137512 max_rel=0.0110297 tol=0.02
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3363:
+TEST CASE:  kTENSTORRENT kRmsNormGated matches the CPU f32 oracle (silu + sigmoid, padded gate stride)
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=false rows=6: max_abs=0.00988388 max_rel=0.0113929 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=true rows=6: max_abs=0.0101742 max_rel=0.0106682 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=false rows=24: max_abs=0.0115733 max_rel=0.0164938 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=true rows=24: max_abs=0.0141454 max_rel=0.0123012 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=false rows=128: max_abs=0.0123236 max_rel=0.0152691 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=true rows=128: max_abs=0.0119022 max_rel=0.0131418 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=false rows=512: max_abs=0.0140126 max_rel=0.0178456 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=true rows=512: max_abs=0.0137368 max_rel=0.0156513 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=false rows=130: max_abs=0.0158298 max_rel=0.0156577 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=true rows=130: max_abs=0.0132979 max_rel=0.0143808 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=false rows=520: max_abs=0.015853 max_rel=0.0162436 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=true rows=520: max_abs=0.014959 max_rel=0.0157904 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=false rows=400: max_abs=0.0127126 max_rel=0.016681 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=true rows=400: max_abs=0.016535 max_rel=0.0143888 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=false rows=1600: max_abs=0.0162145 max_rel=0.0171471 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3433: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=true rows=1600: max_abs=0.016049 max_rel=0.0157445 tol=0.035
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3450:
+TEST CASE:  kTENSTORRENT kRmsNormGated serves a [256,6144] committed gate shadow at the batched-prefill [12288,128] geometry
+
+./tests/vt/test_tenstorrent_backend.cpp:3550: MESSAGE: kRmsNormGated committed-shadow [256,6144] -> [12288,128]: max_abs=0.016647 max_rel=0.013824 tol=0.035
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3567:
+TEST CASE:  kTENSTORRENT kCausalConv1dFwd matches the CPU f32 oracle (rolling conv state, varlen)
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=3 N=1 silu=true: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=3 N=1 silu=true: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=3 N=1 silu=false: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=3 N=1 silu=false: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=64 N=1 silu=true: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=64 N=1 silu=true: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=64 N=1 silu=false: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=64 N=1 silu=false: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=65 N=1 silu=true: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=65 N=1 silu=true: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=65 N=1 silu=false: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=65 N=1 silu=false: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=200 N=1 silu=true: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=200 N=1 silu=true: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=200 N=1 silu=false: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=200 N=1 silu=false: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3648: MESSAGE: kCausalConv1dFwd T=68 N=3 silu=true: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3652: MESSAGE: kCausalConv1dFwd T=68 N=3 silu=true: conv_state max_abs=0 max_rel=0
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3658:
+TEST CASE:  kTENSTORRENT kGdnPrefill matches the CPU f32 oracle (out AND final state, GQA + varlen)
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=3 N=1 Hk=2 Hv=8: out max_abs=5.0073e-05 max_rel=0.0249173 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=3 N=1 Hk=2 Hv=8: final_state max_abs=0.00086011 max_rel=0.354535 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=3 N=1 Hk=2 Hv=2: out max_abs=3.91258e-05 max_rel=0.02314 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=3 N=1 Hk=2 Hv=2: final_state max_abs=0.000693336 max_rel=0.317251 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=64 N=1 Hk=2 Hv=8: out max_abs=0.000294358 max_rel=0.109969 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=64 N=1 Hk=2 Hv=8: final_state max_abs=0.0039444 max_rel=1.28971 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=64 N=1 Hk=2 Hv=2: out max_abs=0.000282165 max_rel=0.182971 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=64 N=1 Hk=2 Hv=2: final_state max_abs=0.00330687 max_rel=0.914696 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=65 N=1 Hk=2 Hv=8: out max_abs=0.000413112 max_rel=0.150064 tol=0.08
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=65 N=1 Hk=2 Hv=8: final_state max_abs=0.00463426 max_rel=1.59299 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=65 N=1 Hk=2 Hv=2: out max_abs=0.000386391 max_rel=0.116325 tol=0.08
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=65 N=1 Hk=2 Hv=2: final_state max_abs=0.00531781 max_rel=1.34379 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=200 N=1 Hk=2 Hv=8: out max_abs=0.00126304 max_rel=0.489138 tol=0.08
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=200 N=1 Hk=2 Hv=8: final_state max_abs=0.0101029 max_rel=2.98961 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=200 N=1 Hk=2 Hv=2: out max_abs=0.000619277 max_rel=0.21948 tol=0.08
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=200 N=1 Hk=2 Hv=2: final_state max_abs=0.00724834 max_rel=1.36524 tol=0.05
+
+./tests/vt/test_tenstorrent_backend.cpp:3764: MESSAGE: kGdnPrefill T=68 N=3 Hk=2 Hv=8: out max_abs=0.000204235 max_rel=0.103493 tol=0.08
+
+./tests/vt/test_tenstorrent_backend.cpp:3769: MESSAGE: kGdnPrefill T=68 N=3 Hk=2 Hv=8: final_state max_abs=0.00298053 max_rel=0.90858 tol=0.05
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3787:
+TEST CASE:  kTENSTORRENT kCausalConv1dUpdate matches the CPU f32 oracle (read-old-then-roll, indexed + NULL + widened)
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=1 silu=0 bias=0: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=1 silu=0 bias=0: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=1 silu=0 bias=1: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=1 silu=0 bias=1: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=1 silu=1 bias=0: out max_abs=7.45058e-09 max_rel=1.31775e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=1 silu=1 bias=0: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=1 silu=1 bias=1: out max_abs=7.45058e-09 max_rel=1.08363e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=1 silu=1 bias=1: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=3 silu=0 bias=0: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=3 silu=0 bias=0: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=3 silu=0 bias=1: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=3 silu=0 bias=1: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=3 silu=1 bias=0: out max_abs=7.45058e-09 max_rel=1.33335e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=3 silu=1 bias=0: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3884: MESSAGE: kCausalConv1dUpdate B=3 silu=1 bias=1: out max_abs=1.49012e-08 max_rel=1.70693e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:3889: MESSAGE: kCausalConv1dUpdate B=3 silu=1 bias=1: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3953: MESSAGE: kCausalConv1dUpdate continuation: fwd state max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3961: MESSAGE: kCausalConv1dUpdate continuation: out max_abs=1.49012e-08 state max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:3990: MESSAGE: kCausalConv1dUpdate indexed: out max_abs=1.49012e-08 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4009: MESSAGE: kCausalConv1dUpdate indexed NULL: out max_abs=1.49012e-08 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4038: MESSAGE: kCausalConv1dUpdate widened: out max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4090: MESSAGE: kCausalConv1dUpdate traffic: steps=3 h2d=1536 d2h=0 (cache bytes=1536)
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=1 step=0: out max_abs=1.49012e-08 max_rel=1.78706e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=1 step=1: out max_abs=2.23517e-08 max_rel=2.00378e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=1 step=2: out max_abs=1.49012e-08 max_rel=2.26681e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=1 step=3: out max_abs=1.49012e-08 max_rel=1.34187e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4218: MESSAGE: kCausalConv1dUpdate bf16-state x_full=1: cache bit mismatches=0/768
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=0 step=0: out max_abs=7.45058e-09 max_rel=1.55897e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=0 step=1: out max_abs=7.45058e-09 max_rel=1.82678e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=0 step=2: out max_abs=1.11759e-08 max_rel=1.83098e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4205: MESSAGE: kCausalConv1dUpdate bf16-state x_full=0 step=3: out max_abs=1.11759e-08 max_rel=1.87821e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4218: MESSAGE: kCausalConv1dUpdate bf16-state x_full=0: cache bit mismatches=0/768
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:4243:
+TEST CASE:  kTENSTORRENT kCausalConv1dSpecUpdate matches the CPU f32 oracle (widened window, accepted-prefix offset, NULL + mixed seqlens + bf16 state)
+
+./tests/vt/test_tenstorrent_backend.cpp:4382: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=0 bias=0: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4388: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=0 bias=0: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4382: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=0 bias=1: out max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4388: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=0 bias=1: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4382: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=1 bias=0: out max_abs=1.49012e-08 max_rel=1.74432e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4388: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=1 bias=0: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4382: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=1 bias=1: out max_abs=2.23517e-08 max_rel=2.66217e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4388: MESSAGE: kCausalConv1dSpecUpdate captured-shape silu=1 bias=1: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4421: MESSAGE: kCausalConv1dSpecUpdate continuation step=0 nat=1: out max_abs=2.98023e-08 max_rel=2.07245e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4426: MESSAGE: kCausalConv1dSpecUpdate continuation step=0 nat=1: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4421: MESSAGE: kCausalConv1dSpecUpdate continuation step=1 nat=2: out max_abs=1.49012e-08 max_rel=2.08538e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4426: MESSAGE: kCausalConv1dSpecUpdate continuation step=1 nat=2: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4421: MESSAGE: kCausalConv1dSpecUpdate continuation step=2 nat=3: out max_abs=2.98023e-08 max_rel=1.90062e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4426: MESSAGE: kCausalConv1dSpecUpdate continuation step=2 nat=3: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4459: MESSAGE: kCausalConv1dSpecUpdate mixed-seqlen: out max_abs=2.98023e-08 max_rel=1.82683e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4464: MESSAGE: kCausalConv1dSpecUpdate mixed-seqlen: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4497: MESSAGE: kCausalConv1dSpecUpdate NULL-slot: out byte mismatches=0/576
+
+./tests/vt/test_tenstorrent_backend.cpp:4501: MESSAGE: kCausalConv1dSpecUpdate NULL-slot: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4541: MESSAGE: kCausalConv1dSpecUpdate bf16-state: out max_abs=1.49012e-08 max_rel=1.48972e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:4546: MESSAGE: kCausalConv1dSpecUpdate bf16-state: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4598: MESSAGE: kCausalConv1dSpecUpdate engine-geometry: out max_abs=2.98023e-08 max_rel=2.57848e-07 nonfinite=0 first=[-1,-1]
+
+./tests/vt/test_tenstorrent_backend.cpp:4604: MESSAGE: kConvSpecUpdate engine-geometry: conv_state max_abs=0 max_rel=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4656: MESSAGE: kCausalConv1dSpecUpdate shifted-address call2: out max_abs=2.98023e-08 max_rel=2.40543e-07 nonfinite=0
+
+./tests/vt/test_tenstorrent_backend.cpp:4661: MESSAGE: kCausalConv1dSpecUpdate shifted-address call2: conv_state max_abs=0 max_rel=0
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:4719:
+TEST CASE:  kTENSTORRENT kGdnDecode matches the CPU f32 oracle (rank-1 step, both state_idx forms, NULL slot)
+
+./tests/vt/test_tenstorrent_backend.cpp:4830: MESSAGE: kGdnDecode B=1 Hk=2 Hv=8: out max_abs=2.79397e-09 max_rel=1.01006e-06 state max_abs=1.49012e-08 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:4830: MESSAGE: kGdnDecode B=1 Hk=2 Hv=2: out max_abs=2.79397e-09 max_rel=8.16721e-07 state max_abs=7.45058e-09 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:4830: MESSAGE: kGdnDecode B=3 Hk=2 Hv=8: out max_abs=2.79397e-09 max_rel=1.61334e-06 state max_abs=1.49012e-08 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:4830: MESSAGE: kGdnDecode B=3 Hk=2 Hv=2: out max_abs=2.09548e-09 max_rel=8.52204e-07 state max_abs=1.49012e-08 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:4919: MESSAGE: kGdnDecode wide-range state: state rel_rms=3.21932e-08 out rel_rms=2.13846e-07 max_rel(|ref|<0.1)=0.0280891 state tol=0.002 abs_floor=1e-05 state max_abs=1.52588e-05 max_rel=0.000905375
+
+./tests/vt/test_tenstorrent_backend.cpp:4947: MESSAGE: kGdnDecode indexed: out max_abs=4.55789e-06 cache max_abs=3.67537e-05 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:4962: MESSAGE: kGdnDecode indexed NULL: out max_abs=4.16115e-06 cache max_abs=3.81283e-05
+
+./tests/vt/test_tenstorrent_backend.cpp:4998: MESSAGE: kGdnDecode wide-state (row 262144) + NULL: out max_abs=3.51202e-06 cache max_abs=3.65041e-05 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:5070: MESSAGE: kGdnDecode traffic: steps=3 h2d=1048576 d2h=0 (state bytes=1048576)
+
+./tests/vt/test_tenstorrent_backend.cpp:5173: MESSAGE: kGdnDecode bf16-state step=0: out max_abs=0 (0 = storage semantics honored)
+
+./tests/vt/test_tenstorrent_backend.cpp:5173: MESSAGE: kGdnDecode bf16-state step=1: out max_abs=0 (0 = storage semantics honored)
+
+./tests/vt/test_tenstorrent_backend.cpp:5173: MESSAGE: kGdnDecode bf16-state step=2: out max_abs=0 (0 = storage semantics honored)
+
+./tests/vt/test_tenstorrent_backend.cpp:5184: MESSAGE: kGdnDecode bf16-state: cache bit mismatches=0/98304
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:5198:
+TEST CASE:  kTENSTORRENT kGdnSpecDecode matches the CPU f32 oracle (accepted-prefix init slot, per-timestep snapshots, NULL + mixed seqlens + bf16 state)
+
+./tests/vt/test_tenstorrent_backend.cpp:5348: MESSAGE: kGdnSpecDecode captured-shape Hk=16 Hv=32: out max_abs=6.51926e-09 state max_abs=2.98023e-08 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:5348: MESSAGE: kGdnSpecDecode captured-shape Hk=16 Hv=48: out max_abs=5.58794e-09 state max_abs=2.98023e-08 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:5388: MESSAGE: kGdnSpecDecode continuation step=0 nat=1: out max_abs=6.51926e-09 state max_abs=1.49012e-08
+
+./tests/vt/test_tenstorrent_backend.cpp:5388: MESSAGE: kGdnSpecDecode continuation step=1 nat=2: out max_abs=8.3819e-09 state max_abs=2.98023e-08
+
+./tests/vt/test_tenstorrent_backend.cpp:5388: MESSAGE: kGdnSpecDecode continuation step=2 nat=3: out max_abs=7.45058e-09 state max_abs=3.35276e-08
+
+./tests/vt/test_tenstorrent_backend.cpp:5425: MESSAGE: kGdnSpecDecode mixed-seqlen: out max_abs=7.45058e-09 state max_abs=2.23517e-08 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:5463: MESSAGE: kGdnSpecDecode NULL-init: out max_abs=5.58794e-09 state max_abs=1.49012e-08 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:5512: MESSAGE: kGdnSpecDecode bf16-state step=0 nat=1: out max_abs=9.31323e-09 state max_abs=1.19209e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:5512: MESSAGE: kGdnSpecDecode bf16-state step=1 nat=2: out max_abs=7.45058e-09 state max_abs=6.10352e-05
+
+./tests/vt/test_tenstorrent_backend.cpp:5622: MESSAGE: kGdnSpecDecode rollback identity: out bit mismatches=0/9216 state bit mismatches=0/1179648
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:5637:
+TEST CASE:  kTENSTORRENT kGreedyRejectionSample is BIT-EXACT vs the CPU oracle (accept, reject, bonus)
+
+./tests/vt/test_tenstorrent_backend.cpp:5718: MESSAGE: kGreedyRejectionSample full-accept: bit-exact=true num_sampled=9
+
+./tests/vt/test_tenstorrent_backend.cpp:5738: MESSAGE: kGreedyRejectionSample reject-at-2: bit-exact=true num_sampled=3 sampled[2]=14
+
+./tests/vt/test_tenstorrent_backend.cpp:5761: MESSAGE: kGreedyRejectionSample two-requests: bit-exact=true num_sampled=3/4
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:5769:
+TEST CASE:  kTENSTORRENT kGdnPrefill<->kGdnDecode round-trip (final states agree, both arms, traffic)
+
+./tests/vt/test_tenstorrent_backend.cpp:5903: MESSAGE: round-trip CPU T=3 Hk=2 Hv=8: prefill==decode max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5916: MESSAGE: round-trip TT T=3: traffic steps=3 h2d=524288 d2h=0 (state bytes=524288)
+
+./tests/vt/test_tenstorrent_backend.cpp:5924: MESSAGE: round-trip TT T=3: prefill state vs CPU max_abs=0.000947535
+
+./tests/vt/test_tenstorrent_backend.cpp:5928: MESSAGE: round-trip TT T=3: decode state vs CPU max_abs=2.23517e-08
+
+./tests/vt/test_tenstorrent_backend.cpp:5933: MESSAGE: round-trip TT T=3: decode vs prefill (cross-kernel) max_abs=0.000947535
+
+./tests/vt/test_tenstorrent_backend.cpp:5903: MESSAGE: round-trip CPU T=64 Hk=2 Hv=8: prefill==decode max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5916: MESSAGE: round-trip TT T=64: traffic steps=64 h2d=524288 d2h=0 (state bytes=524288)
+
+./tests/vt/test_tenstorrent_backend.cpp:5924: MESSAGE: round-trip TT T=64: prefill state vs CPU max_abs=0.00685191
+
+./tests/vt/test_tenstorrent_backend.cpp:5928: MESSAGE: round-trip TT T=64: decode state vs CPU max_abs=7.15256e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:5933: MESSAGE: round-trip TT T=64: decode vs prefill (cross-kernel) max_abs=0.00685179
+
+./tests/vt/test_tenstorrent_backend.cpp:5903: MESSAGE: round-trip CPU T=65 Hk=2 Hv=8: prefill==decode max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5916: MESSAGE: round-trip TT T=65: traffic steps=65 h2d=524288 d2h=0 (state bytes=524288)
+
+./tests/vt/test_tenstorrent_backend.cpp:5924: MESSAGE: round-trip TT T=65: prefill state vs CPU max_abs=0.00380099
+
+./tests/vt/test_tenstorrent_backend.cpp:5928: MESSAGE: round-trip TT T=65: decode state vs CPU max_abs=3.57628e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:5933: MESSAGE: round-trip TT T=65: decode vs prefill (cross-kernel) max_abs=0.00380099
+
+./tests/vt/test_tenstorrent_backend.cpp:5903: MESSAGE: round-trip CPU T=200 Hk=2 Hv=8: prefill==decode max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5916: MESSAGE: round-trip TT T=200: traffic steps=200 h2d=524288 d2h=0 (state bytes=524288)
+
+./tests/vt/test_tenstorrent_backend.cpp:5924: MESSAGE: round-trip TT T=200: prefill state vs CPU max_abs=0.0112838
+
+./tests/vt/test_tenstorrent_backend.cpp:5928: MESSAGE: round-trip TT T=200: decode state vs CPU max_abs=1.3113e-06
+
+./tests/vt/test_tenstorrent_backend.cpp:5933: MESSAGE: round-trip TT T=200: decode vs prefill (cross-kernel) max_abs=0.0112841
+
+./tests/vt/test_tenstorrent_backend.cpp:5903: MESSAGE: round-trip CPU T=65 Hk=2 Hv=2: prefill==decode max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5916: MESSAGE: round-trip TT T=65: traffic steps=65 h2d=131072 d2h=0 (state bytes=131072)
+
+./tests/vt/test_tenstorrent_backend.cpp:5924: MESSAGE: round-trip TT T=65: prefill state vs CPU max_abs=0.0025242
+
+./tests/vt/test_tenstorrent_backend.cpp:5928: MESSAGE: round-trip TT T=65: decode state vs CPU max_abs=2.08616e-07
+
+./tests/vt/test_tenstorrent_backend.cpp:5933: MESSAGE: round-trip TT T=65: decode vs prefill (cross-kernel) max_abs=0.00252414
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:5946:
+TEST CASE:  kTENSTORRENT kGdnDecode step microbench (opt-in)
+
+./tests/vt/test_tenstorrent_backend.cpp:5948: MESSAGE: SKIPPED: set TT_GDN_BENCH=1 to run the GDN decode microbench
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6042:
+TEST CASE:  kTENSTORRENT kGdnStateGather/Scatter match the CPU f32 oracle (indexed cache I/O, inverse on live slots)
+
+./tests/vt/test_tenstorrent_backend.cpp:6117: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6117: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6117: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6117: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6117: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6117: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6117: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6042: ERROR: test case THREW exception: vt: tenstorrent ScatterRowsExact: refusing the multi-replacement strictly-ascending id form with a gap — the W21-measured ttnn::indexed_fill miswrite class (the k-th replacement row lands at id[k]+k; measured at ids [0,9,...,72] on the P150, w21-specdump cs0_filled). Use an exact elementwise form (the conv-spec fill's broadcast-mask multiply) or a form the scatter is measured faithful on (unsorted, duplicate-slot, consecutive [0..F)) at ./src/vt/tenstorrent/tenstorrent_gdn.cpp:1940
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6205:
+TEST CASE:  kTENSTORRENT ScatterRowsExact refuses the measured strided multi-replacement form (W21 residual-risk guard)
+
+./tests/vt/test_tenstorrent_backend.cpp:6289: MESSAGE: refusal: vt: tenstorrent ScatterRowsExact: refusing the multi-replacement strictly-ascending id form with a gap — the W21-measured ttnn::indexed_fill miswrite class (the k-th replacement row lands at id[k]+k; measured at ids [0,9,...,72] on the P150, w21-specdump cs0_filled). Use an exact elementwise form (the conv-spec fill's broadcast-mask multiply) or a form the scatter is measured faithful on (unsorted, duplicate-slot, consecutive [0..F)) at ./src/vt/tenstorrent/tenstorrent_gdn.cpp:1940
+
+./tests/vt/test_tenstorrent_backend.cpp:6314: MESSAGE: legal form max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6314: MESSAGE: legal form max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6314: MESSAGE: legal form max_abs=0
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6321:
+TEST CASE:  kTENSTORRENT GDN edge shapes (all-empty prefill early return, empty decode batch, empty gather)
+
+./tests/vt/test_tenstorrent_backend.cpp:6394: MESSAGE: edge all-empty prefill: state max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:6434: MESSAGE: edge empty decode: state untouched=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6489: MESSAGE: edge empty conv/gather: no-ops held
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6498:
+TEST CASE:  kTENSTORRENT kSigmoidGateBf16 matches the CPU f32 oracle (attn dtype arms)
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=1 K=128 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=1 K=128 attn=bf16: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=1 K=384 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=1 K=384 attn=bf16: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=3 K=128 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=3 K=128 attn=bf16: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=3 K=384 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=3 K=384 attn=bf16: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=64 K=128 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=64 K=128 attn=bf16: max_abs=0.00012207 max_rel=0.00483092 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=64 K=384 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=64 K=384 attn=bf16: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=65 K=128 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=65 K=128 attn=bf16: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=65 K=384 attn=f32: max_abs=0 max_rel=0 within=true
+
+./tests/vt/test_tenstorrent_backend.cpp:6565: MESSAGE: kSigmoidGateBf16 T=65 K=384 attn=bf16: max_abs=0 max_rel=0 within=true
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6574:
+TEST CASE:  kTENSTORRENT kGdnPostConv matches the CPU f32 oracle (fused split + l2norm + g/beta)
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=f32 out=f32: q[max_abs=0.000667483] k[max_abs=0.00109668] v[max_abs=0.0034076] g[max_abs=0 max_rel=0] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=bf16 out=f32: q[max_abs=0.000899628] k[max_abs=0.00118788] v[max_abs=0.00386059] g[max_abs=0 max_rel=0] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=f32 out=f32: q[max_abs=0.000699565] k[max_abs=0.000595689] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=6.01017e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=bf16 out=f32: q[max_abs=0.000821412] k[max_abs=0.000850916] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=5.96303e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.71051e-20 max_rel=0] beta[max_abs=1.86265e-09 max_rel=7.8321e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=6.22235e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=3.72529e-09 max_rel=7.26637e-08] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=7.85072e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=f32 out=f32: q[max_abs=0.00141184] k[max_abs=0.00120747] v[max_abs=0.00379992] g[max_abs=5.96046e-08 max_rel=9.98477e-08] beta[max_abs=5.96046e-08 max_rel=1.0638e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=bf16 out=f32: q[max_abs=0.00129376] k[max_abs=0.00148888] v[max_abs=0.00387692] g[max_abs=4.76837e-07 max_rel=1.00406e-07] beta[max_abs=5.96046e-08 max_rel=8.77599e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=f32 out=f32: q[max_abs=0.00112413] k[max_abs=0.00100477] v[max_abs=0] g[max_abs=2.38419e-07 max_rel=1.02948e-07] beta[max_abs=5.96046e-08 max_rel=1.0252e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=bf16 out=f32: q[max_abs=0.000919282] k[max_abs=0.00113644] v[max_abs=0] g[max_abs=1.49012e-08 max_rel=8.5113e-08] beta[max_abs=5.96046e-08 max_rel=1.07312e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=f32 out=bf16: q[max_abs=0.00195312] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.38419e-07 max_rel=9.95948e-08] beta[max_abs=5.96046e-08 max_rel=1.08831e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.82364e-07] beta[max_abs=5.96046e-08 max_rel=1.16936e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.09608e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.31323e-10 max_rel=1.31818e-07] beta[max_abs=5.96046e-08 max_rel=9.40607e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=f32 out=f32: q[max_abs=0.0015049] k[max_abs=0.00149529] v[max_abs=0.00390613] g[max_abs=4.76837e-07 max_rel=1.14298e-07] beta[max_abs=5.96046e-08 max_rel=1.5505e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=bf16 out=f32: q[max_abs=0.00144821] k[max_abs=0.00141947] v[max_abs=0.00390399] g[max_abs=2.32831e-10 max_rel=7.68471e-08] beta[max_abs=5.96046e-08 max_rel=1.46772e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=f32 out=f32: q[max_abs=0.00105995] k[max_abs=0.00114179] v[max_abs=0] g[max_abs=5.96046e-08 max_rel=1.16667e-07] beta[max_abs=1.19209e-07 max_rel=1.57143e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=bf16 out=f32: q[max_abs=0.00110461] k[max_abs=0.00112623] v[max_abs=0] g[max_abs=1.86265e-09 max_rel=7.51674e-08] beta[max_abs=5.96046e-08 max_rel=1.46772e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=1.19209e-07 max_rel=1.21421e-07] beta[max_abs=5.96046e-08 max_rel=1.66286e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=2.98023e-08 max_rel=9.19213e-08] beta[max_abs=5.96046e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=1.19209e-07 max_rel=1.24757e-07] beta[max_abs=5.96046e-08 max_rel=1.36878e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.98023e-08 max_rel=9.56601e-08] beta[max_abs=5.96046e-08 max_rel=1.40757e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=f32 out=f32: q[max_abs=0.00167359] k[max_abs=0.00166951] v[max_abs=0.00390601] g[max_abs=9.53674e-07 max_rel=1.5881e-07] beta[max_abs=1.19209e-07 max_rel=1.83263e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=bf16 out=f32: q[max_abs=0.00173344] k[max_abs=0.00163159] v[max_abs=0.00390601] g[max_abs=1.90735e-06 max_rel=1.73886e-07] beta[max_abs=5.96046e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=f32 out=f32: q[max_abs=0.00119354] k[max_abs=0.00117335] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.80566e-07] beta[max_abs=1.19209e-07 max_rel=1.86987e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=bf16 out=f32: q[max_abs=0.00116944] k[max_abs=0.00115749] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.88401e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=f32 out=bf16: q[max_abs=0.00195312] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.67722e-07] beta[max_abs=5.96046e-08 max_rel=1.97226e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=bf16 out=bf16: q[max_abs=0.00195312] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=2.08336e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=1.6994e-07] beta[max_abs=5.96046e-08 max_rel=2.15391e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=1.96968e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=f32 out=f32: q[max_abs=0.00136642] k[max_abs=0.00139299] v[max_abs=0.00384188] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.12917e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=bf16 out=f32: q[max_abs=0.00139765] k[max_abs=0.00104028] v[max_abs=0.00351179] g[max_abs=3.72529e-09 max_rel=8.8063e-08] beta[max_abs=9.31323e-10 max_rel=9.89444e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=f32 out=f32: q[max_abs=0.000796959] k[max_abs=0.00109471] v[max_abs=0] g[max_abs=3.72529e-09 max_rel=6.12191e-08] beta[max_abs=5.96046e-08 max_rel=9.77632e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=bf16 out=f32: q[max_abs=0.00102943] k[max_abs=0.000680074] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.09518e-07] beta[max_abs=5.96046e-08 max_rel=1.1866e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=9.3208e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=1.38778e-17 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.86771e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=9.56878e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6747: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.55787e-07]
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6764:
+TEST CASE:  kTENSTORRENT kAttnQkNormRopeGate matches the CPU f32 oracle (fused preamble, GQA + partial rope)
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=1 Hq=4 Hkv=2 rot=64 gemma=true in=f32 out=f32: q[max_abs=3.57628e-07] k[max_abs=2.38419e-07] gate[max_abs=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=3 Hq=4 Hkv=2 rot=64 gemma=true in=bf16 out=f32: q[max_abs=4.76837e-07] k[max_abs=2.38419e-07] gate[max_abs=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=3 Hq=4 Hkv=2 rot=128 gemma=true in=f32 out=f32: q[max_abs=5.96046e-07] k[max_abs=4.76837e-07] gate[max_abs=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=65 Hq=4 Hkv=2 rot=64 gemma=true in=bf16 out=f32: q[max_abs=7.15256e-07] k[max_abs=4.76837e-07] gate[max_abs=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=3 Hq=32 Hkv=8 rot=64 gemma=true in=bf16 out=f32: q[max_abs=4.76837e-07] k[max_abs=4.76837e-07] gate[max_abs=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=3 Hq=4 Hkv=2 rot=64 gemma=false in=f32 out=f32: q[max_abs=4.47035e-08] k[max_abs=1.49012e-08] gate[max_abs=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=1 Hq=4 Hkv=2 rot=64 gemma=true in=bf16 out=bf16: q[max_abs=0] k[max_abs=0] gate[max_abs=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6901: MESSAGE: kAttnQkNormRopeGate T=3 Hq=32 Hkv=8 rot=64 gemma=true in=f32 out=bf16: q[max_abs=0.00012207] k[max_abs=0.000244141] gate[max_abs=0]
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:8035:
+TEST CASE:  kTENSTORRENT GDN d2h counter sees the EnsureGdnCacheDevice slow-path refresh (#2201)
+
+./tests/vt/test_tenstorrent_backend.cpp:8070: MESSAGE: slow-path refresh d2h=512 (want 512)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:8079:
+TEST CASE:  kTENSTORRENT GDN d2h counter sees the CommitConvTransposed untracked fallback (#2201)
+
+./tests/vt/test_tenstorrent_backend.cpp:8112: MESSAGE: untracked conv commit d2h=2048 (want 2048)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:8412:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant Q4_K via vt::MatmulBT matches the decode-based bf16 oracle
+
+./tests/vt/test_tenstorrent_backend.cpp:8504: MESSAGE: kMatmulBTQuant M=1 K=256: worst_abs=10.3032 worst bound-ratio=0.169182
+
+./tests/vt/test_tenstorrent_backend.cpp:8504: MESSAGE: kMatmulBTQuant M=1 K=512: worst_abs=16.7331 worst bound-ratio=0.144593
+
+./tests/vt/test_tenstorrent_backend.cpp:8504: MESSAGE: kMatmulBTQuant M=5 K=256: worst_abs=18.4243 worst bound-ratio=0.210158
+
+./tests/vt/test_tenstorrent_backend.cpp:8504: MESSAGE: kMatmulBTQuant M=5 K=512: worst_abs=22.0024 worst bound-ratio=0.191606
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:8535:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant matches the CPU integer vec_dot bit-exactly across the registered set (int8-dot sweep)
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=11: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=12: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=13: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=8: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=16: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=15: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=17: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=10: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=25: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=24: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=23: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=9: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=18: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+./tests/vt/test_tenstorrent_backend.cpp:8906: MESSAGE: int8-dot sweep enc=19: the 18-shape bf16-act sweep + the f32-act leg bit-exact vs the CPU vec_dot
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:8921:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant IQ3_XXS serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:9038: MESSAGE: default-path IQ3_XXS decode: the 8-shape leg bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:9049:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant IQ2_XXS and IQ2_S serve the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:9175: MESSAGE: default-path 1 decode: the 8-shape leg bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+./tests/vt/test_tenstorrent_backend.cpp:9175: MESSAGE: default-path 1 decode: the 8-shape leg bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:9188:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant Q3_K serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:9305: MESSAGE: default-path Q3_K decode: the 8-shape leg bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:9316:
+TEST CASE:  kTENSTORRENT int8-dot 27B prefill shapes M=256 (ISSUE-LOCAL-01M2NSDATJQ1YNW1PA9ZBMAAM5)
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=1 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 1310720
+  logged: 1 1 N=5120 nb=68 K=17408 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9514: MESSAGE: enc=1 1: bad=0 zero=0 infs=0 / 4456448
+  logged: 1 1 N=17408 nb=20 K=5120 M=256
+
+./tests/vt/test_tenstorrent_backend.cpp:9521: MESSAGE: 27B prefill shapes M=256: Q3_K, IQ3_XXS, IQ3_S, IQ4_XS, IQ2_XS, Q2_K, IQ1_S and IQ1_M bit-exact vs the CPU vec_dot
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:9531:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant IQ3_S serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:9660: MESSAGE: IQ3_S 1: bad=0 zero=0 infs=0 / 17
+  logged: default path IQ3_S 1 N=17 nb=16 K=4096 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9660: MESSAGE: IQ3_S 1: bad=0 zero=0 infs=0 / 51
+  logged: default path IQ3_S 1 N=17 nb=16 K=4096 M=3
+
+./tests/vt/test_tenstorrent_backend.cpp:9660: MESSAGE: IQ3_S 1: bad=0 zero=0 infs=0 / 5120
+  logged: default path IQ3_S 1 N=5120 nb=68 K=17408 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9660: MESSAGE: IQ3_S 1: bad=0 zero=0 infs=0 / 17408
+  logged: default path IQ3_S 1 N=17408 nb=20 K=5120 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9666: MESSAGE: default-path IQ3_S decode: bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:9677:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant IQ4_XS serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:9806: MESSAGE: IQ4_XS 1: bad=0 zero=0 infs=0 / 17
+  logged: default path IQ4_XS 1 N=17 nb=16 K=4096 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9806: MESSAGE: IQ4_XS 1: bad=0 zero=0 infs=0 / 51
+  logged: default path IQ4_XS 1 N=17 nb=16 K=4096 M=3
+
+./tests/vt/test_tenstorrent_backend.cpp:9806: MESSAGE: IQ4_XS 1: bad=0 zero=0 infs=0 / 5120
+  logged: default path IQ4_XS 1 N=5120 nb=68 K=17408 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9806: MESSAGE: IQ4_XS 1: bad=0 zero=0 infs=0 / 17408
+  logged: default path IQ4_XS 1 N=17408 nb=20 K=5120 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9812: MESSAGE: default-path IQ4_XS decode: bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:9823:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant IQ2_XS serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:9949: MESSAGE: IQ2_XS 1: bad=0 zero=0 infs=0 / 17
+  logged: default path IQ2_XS 1 N=17 nb=16 K=4096 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9949: MESSAGE: IQ2_XS 1: bad=0 zero=0 infs=0 / 51
+  logged: default path IQ2_XS 1 N=17 nb=16 K=4096 M=3
+
+./tests/vt/test_tenstorrent_backend.cpp:9949: MESSAGE: IQ2_XS 1: bad=0 zero=0 infs=0 / 5120
+  logged: default path IQ2_XS 1 N=5120 nb=68 K=17408 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9949: MESSAGE: IQ2_XS 1: bad=0 zero=0 infs=0 / 17408
+  logged: default path IQ2_XS 1 N=17408 nb=20 K=5120 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:9955: MESSAGE: default-path IQ2_XS decode: bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:9966:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant Q2_K serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:10098: MESSAGE: Q2_K 1: bad=0 zero=0 infs=0 / 17
+  logged: default path Q2_K 1 N=17 nb=16 K=4096 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10098: MESSAGE: Q2_K 1: bad=0 zero=0 infs=0 / 51
+  logged: default path Q2_K 1 N=17 nb=16 K=4096 M=3
+
+./tests/vt/test_tenstorrent_backend.cpp:10098: MESSAGE: Q2_K 1: bad=0 zero=0 infs=0 / 5120
+  logged: default path Q2_K 1 N=5120 nb=68 K=17408 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10098: MESSAGE: Q2_K 1: bad=0 zero=0 infs=0 / 17408
+  logged: default path Q2_K 1 N=17408 nb=20 K=5120 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10104: MESSAGE: default-path Q2_K decode: bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10115:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant IQ1_S serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:10245: MESSAGE: IQ1_S 1: bad=0 zero=0 infs=0 / 17
+  logged: default path IQ1_S 1 N=17 nb=16 K=4096 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10245: MESSAGE: IQ1_S 1: bad=0 zero=0 infs=0 / 51
+  logged: default path IQ1_S 1 N=17 nb=16 K=4096 M=3
+
+./tests/vt/test_tenstorrent_backend.cpp:10245: MESSAGE: IQ1_S 1: bad=0 zero=0 infs=0 / 5120
+  logged: default path IQ1_S 1 N=5120 nb=68 K=17408 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10245: MESSAGE: IQ1_S 1: bad=0 zero=0 infs=0 / 17408
+  logged: default path IQ1_S 1 N=17408 nb=20 K=5120 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10251: MESSAGE: default-path IQ1_S decode: bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10261:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant IQ1_M serves the int8-dot arm on the DEFAULT path (VT_TT_KEEPQUANT_INT8DOT unset)
+
+./tests/vt/test_tenstorrent_backend.cpp:10388: MESSAGE: IQ1_M 1: bad=0 zero=0 infs=0 / 17
+  logged: default path IQ1_M 1 N=17 nb=16 K=4096 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10388: MESSAGE: IQ1_M 1: bad=0 zero=0 infs=0 / 51
+  logged: default path IQ1_M 1 N=17 nb=16 K=4096 M=3
+
+./tests/vt/test_tenstorrent_backend.cpp:10388: MESSAGE: IQ1_M 1: bad=0 zero=0 infs=0 / 5120
+  logged: default path IQ1_M 1 N=5120 nb=68 K=17408 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10388: MESSAGE: IQ1_M 1: bad=0 zero=0 infs=0 / 17408
+  logged: default path IQ1_M 1 N=17408 nb=20 K=5120 M=1
+
+./tests/vt/test_tenstorrent_backend.cpp:10394: MESSAGE: default-path IQ1_M decode: bit-exact vs the CPU vec_dot with VT_TT_KEEPQUANT_INT8DOT unset
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10548:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant admits the registered keep-quant set via vt::MatmulBT
+
+./tests/vt/test_tenstorrent_backend.cpp:10655: MESSAGE: kMatmulBTQuant enc=11: worst_abs=23.0618 worst bound-ratio=0.187145
+
+./tests/vt/test_tenstorrent_backend.cpp:10655: MESSAGE: kMatmulBTQuant enc=12: worst_abs=60.1553 worst bound-ratio=0.161463
+
+./tests/vt/test_tenstorrent_backend.cpp:10655: MESSAGE: kMatmulBTQuant enc=13: worst_abs=82.8905 worst bound-ratio=0.18908
+
+./tests/vt/test_tenstorrent_backend.cpp:10655: MESSAGE: kMatmulBTQuant enc=8: worst_abs=1.0928 worst bound-ratio=0.285583
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10964:
+TEST CASE:  kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider inside the ratified envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=11 (1): worst bound-ratio vs cpu=0.378085 vs analytic-bf16-ref=0.216692
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=8 K=256 E=1 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.468875 vs analytic-bf16-ref=0.325496
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=11 (1): worst bound-ratio vs cpu=0.371719 vs analytic-bf16-ref=0.441052
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=1 N=16 K=256 E=2 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.449989 vs analytic-bf16-ref=0.275854
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.720239 vs analytic-bf16-ref=0.496762
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=64 E=2 Pa=3 enc=8 (1): worst bound-ratio vs cpu=0.48784 vs analytic-bf16-ref=0.348505
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=33 K=32 E=4 Pa=4 enc=8 (1): worst bound-ratio vs cpu=0.582883 vs analytic-bf16-ref=0.509898
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=11 (1): worst bound-ratio vs cpu=0.390167 vs analytic-bf16-ref=0.363453
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=12 (1): worst bound-ratio vs cpu=0.487656 vs analytic-bf16-ref=0.200594
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=12 (1): worst bound-ratio vs cpu=0.340899 vs analytic-bf16-ref=0.24508
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=12 (1): worst bound-ratio vs cpu=0.507286 vs analytic-bf16-ref=0.514231
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=12 (1): worst bound-ratio vs cpu=0.491194 vs analytic-bf16-ref=0.454211
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=13 (1): worst bound-ratio vs cpu=0.278552 vs analytic-bf16-ref=0.210163
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=13 (1): worst bound-ratio vs cpu=0.411507 vs analytic-bf16-ref=0.33872
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=13 (1): worst bound-ratio vs cpu=0.466227 vs analytic-bf16-ref=0.3899
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=13 (1): worst bound-ratio vs cpu=0.376211 vs analytic-bf16-ref=0.413665
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=18 (1): worst bound-ratio vs cpu=0.366124 vs analytic-bf16-ref=0.298126
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=18 (1): worst bound-ratio vs cpu=0.220778 vs analytic-bf16-ref=0.0624384
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=18 (1): worst bound-ratio vs cpu=0.404289 vs analytic-bf16-ref=0.380198
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=19 (1): worst bound-ratio vs cpu=0.278541 vs analytic-bf16-ref=0.263093
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=19 (1): worst bound-ratio vs cpu=0.313773 vs analytic-bf16-ref=0.268542
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=19 (1): worst bound-ratio vs cpu=0.1676 vs analytic-bf16-ref=0
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=19 (1): worst bound-ratio vs cpu=0.35011 vs analytic-bf16-ref=0.357699
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=15 (1): worst bound-ratio vs cpu=0.421036 vs analytic-bf16-ref=0.256308
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=15 (1): worst bound-ratio vs cpu=0.361633 vs analytic-bf16-ref=0.376853
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=15 (1): worst bound-ratio vs cpu=0.158191 vs analytic-bf16-ref=0.0714467
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=15 (1): worst bound-ratio vs cpu=0.412356 vs analytic-bf16-ref=0.419813
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=23 (1): worst bound-ratio vs cpu=0.274371 vs analytic-bf16-ref=0.22296
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=23 (1): worst bound-ratio vs cpu=0.435844 vs analytic-bf16-ref=0.268004
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=23 (1): worst bound-ratio vs cpu=0.215893 vs analytic-bf16-ref=0.0710144
+
+./tests/vt/test_tenstorrent_backend.cpp:11223: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=23 (1): worst bound-ratio vs cpu=0.541814 vs analytic-bf16-ref=0.548788
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:11405:
+TEST CASE:  kTENSTORRENT kMatmulBTQuantGrouped decode (P=1) matches the CPU f32 quantized dot within the elementwise envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:11511: MESSAGE: grouped decode P=1 Q4_K N=1024 K=5120: worst_rel=0.000172379 worst_abs=0.09375 bad=0/1024 (rel_tol=0.002 abs_floor=1e-05)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:11657:
+TEST CASE:  kTENSTORRENT E=1 grouped keep-quant capture survives the 50 MiB trace region
+
+./tests/vt/test_tenstorrent_backend.cpp:11676: MESSAGE: chunk rows override: 0
+
+./tests/vt/test_tenstorrent_backend.cpp:11782: MESSAGE: head-shape [248320,1024] Q6_K E=1: worst bound-ratio vs cpu=0.228754
+
+./tests/vt/test_tenstorrent_backend.cpp:11812: MESSAGE: capture pass 0: device trace demand 1818624 B (region 52428800 B), staging writes during capture=0
+
+./tests/vt/test_tenstorrent_backend.cpp:11812: MESSAGE: capture pass 1: device trace demand 1818624 B (region 52428800 B), staging writes during capture=0
+
+./tests/vt/test_tenstorrent_backend.cpp:11829: MESSAGE: capture x2 byte-identity: PASS; trace demand pass0=1818624 B pass1=1818624 B (region 52428800 B)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:11854:
+TEST CASE:  kTENSTORRENT E=1 int8-dot keep-quant capture survives the 50 MiB trace region (F32-out dispatch)
+
+./tests/vt/test_tenstorrent_backend.cpp:11945: MESSAGE: capture pass 0: device trace demand 557056 B (region 52428800 B), staging writes during capture=0
+
+./tests/vt/test_tenstorrent_backend.cpp:11945: MESSAGE: capture pass 1: device trace demand 557056 B (region 52428800 B), staging writes during capture=0
+
+./tests/vt/test_tenstorrent_backend.cpp:11965: MESSAGE: capture x2 byte-identity: PASS; trace demand pass0=557056 B pass1=557056 B (region 52428800 B)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:12027:
+TEST CASE:  kTENSTORRENT E=1 int8-dot keep-quant capture survives the 50 MiB trace region (BF16-out dispatch)
+
+./tests/vt/test_tenstorrent_backend.cpp:12166: MESSAGE: bf16-out capture x2 byte-identity + device-consumer probe: PASS
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:12184:
+TEST CASE:  kTENSTORRENT keep-quant dense matmul packed-vs-int8dot microbench (opt-in)
+
+./tests/vt/test_tenstorrent_backend.cpp:12186: MESSAGE: SKIPPED: set TT_GDN_BENCH=1 to run the opt-in microbenches (shared with the kGdnDecode step microbench)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:12479:
+TEST CASE:  kTENSTORRENT E=1 grouped keep-quant chunked slice-decode is bit-exact vs BlockToFloat
+
+./tests/vt/test_tenstorrent_backend.cpp:12581: MESSAGE: chunked bit leg 1 chunk=2 chunks=4: bits match BlockToFloat
+
+./tests/vt/test_tenstorrent_backend.cpp:12581: MESSAGE: chunked bit leg 1 chunk=3 chunks=3: bits match BlockToFloat
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:12598:
+TEST CASE:  kTENSTORRENT dense keep-quant matmul stages PACKED words and builds NO twin (all four encodings)
+
+./tests/vt/test_tenstorrent_backend.cpp:12736: MESSAGE: dense keep-quant residency switch 1: twin absent, words staged, envelope ok
+
+./tests/vt/test_tenstorrent_backend.cpp:12736: MESSAGE: dense keep-quant residency switch 1: twin absent, words staged, envelope ok
+
+./tests/vt/test_tenstorrent_backend.cpp:12736: MESSAGE: dense keep-quant residency switch 1: twin absent, words staged, envelope ok
+
+./tests/vt/test_tenstorrent_backend.cpp:12736: MESSAGE: dense keep-quant residency switch 1: twin absent, words staged, envelope ok
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:12752:
+TEST CASE:  kTENSTORRENT dense keep-quant matmul serves ROW-PACKED rows (Q8_0/Q6_K, multi-block)
+
+./tests/vt/test_tenstorrent_backend.cpp:12862: MESSAGE: row-packed staging leg 1 nb=4 row_bytes=192: envelope ok
+
+./tests/vt/test_tenstorrent_backend.cpp:12862: MESSAGE: row-packed staging leg 1 nb=4 row_bytes=896: envelope ok
+
+=[TT-ALLOC] #1 label=matmulbtq/N=8/K=512 banks=8 free_per_bank=4240276288 largest_free=4236837248 alloc_per_bank=32065088 total_free=33922210304 delta=0
+[TT-ALLOC] #2 label=EnsureKeepQuantWords/pre banks=8 free_per_bank=4240276288 largest_free=4236837248 alloc_per_bank=32065088 total_free=33922210304 delta=0
+[TT-ALLOC] #3 label=EnsureKeepQuantWords/post banks=8 free_per_bank=4240275904 largest_free=4236837248 alloc_per_bank=32065472 total_free=33922207232 delta=-3072
+==============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:12885:
+TEST CASE:  kTENSTORRENT dense keep-quant ROW-PACKED pad rule: ceil64 divergence rows stage exact geometry, zero pads, kernel page stride (Q8_0/Q6_K + legacy Q4_K/Q5_K pad-zero)
+
+./tests/vt/test_tenstorrent_backend.cpp:13067: MESSAGE: pad-rule leg 1 nb=40 row_words=352: geometry exact, pads zero, envelope ok
+
+./tests/vt/test_tenstorrent_backend.cpp:13067: MESSAGE: pad-rule leg 1 nb=4 row_words=224: geometry exact, pads zero, envelope ok
+
+./tests/vt/test_tenstorrent_backend.cpp:13161: MESSAGE: legacy pad-zero leg 1 wpb=48: geometry exact, pads zero
+
+./tests/vt/test_tenstorrent_backend.cpp:13161: MESSAGE: legacy pad-zero leg 1 wpb=48: geometry exact, pads zero
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:13171:
+TEST CASE:  kTENSTORRENT embedding gather twin survives the wave-3b-1 switch (gather class)
+
+./tests/vt/test_tenstorrent_backend.cpp:13218: MESSAGE: embedding gather twin survivor leg: embed twin present, matmul twin map clean
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:13233:
+TEST CASE:  kTENSTORRENT dense keep-quant matmul converts a ROW_MAJOR chained activation to TILE (decode shape)
+
+./tests/vt/test_tenstorrent_backend.cpp:13339: MESSAGE: ROW_MAJOR chained activation leg: TILE conversion engaged, envelope ok
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:14055:
+TEST CASE:  kTENSTORRENT BFP8 vs bf16 resident-weight matmul timing (VT_TT_BFP8_BENCH=1)
+
+./tests/vt/test_tenstorrent_backend.cpp:14057: MESSAGE: SKIPPED: set VT_TT_BFP8_BENCH=1
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:14111:
+TEST CASE:  kTENSTORRENT region replay: state handoff across a region boundary, replay byte-identical to eager
+
+./tests/vt/test_tenstorrent_backend.cpp:14201: MESSAGE: region 0: -458752 B; region 1: 3072 B (budget 52428800 B)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:14249:
+TEST CASE:  kTENSTORRENT capture-scope upload refuses and the warmed capture records the 2 KB floor
+
+./tests/vt/test_tenstorrent_backend.cpp:14303: MESSAGE: warmed capture region bytes: 1024 B (header floor 2048 B, inline payload would be 3090432 B)
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:14319:
+TEST CASE:  kTENSTORRENT matmul region record class split (VT_TT_MMCLASS=1)
+
+./tests/vt/test_tenstorrent_backend.cpp:14321: MESSAGE: SKIPPED: set VT_TT_MMCLASS=1
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15169:
+TEST CASE:  kTENSTORRENT Q8_K keep-quant staging: 80 padded words, byte-exact
+
+./tests/vt/test_tenstorrent_backend.cpp:15236: MESSAGE: Q8_K staging: 80 words/block, byte-exact incl. f32 d and zero pad
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15327:
+TEST CASE:  kTENSTORRENT Q8_K keep-quant composite matmul matches the CPU dequant oracle
+
+./tests/vt/test_tenstorrent_backend.cpp:15410: MESSAGE: Q8_K composite matmul: matches the CPU dequant oracle
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15714:
+TEST CASE:  kTENSTORRENT kMatmulBT bf16 weight staged BFP8 at the spec geometry
+
+./tests/vt/test_tenstorrent_backend.cpp:15798: MESSAGE: M=9 bfp8-staged: nonfinite=0 max_rel=0.00752602
+
+./tests/vt/test_tenstorrent_backend.cpp:15798: MESSAGE: M=32 bfp8-staged: nonfinite=0 max_rel=0.00765254
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15811:
+TEST CASE:  kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=1: max_abs=0.001210051
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=2: max_abs=2.0736e+381 bf16-reread max_abs=1.7612e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=3: max_abs=1.14978e+381 bf16-reread max_abs=9.8363e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=4: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=5: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=6: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=7: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=8: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=9: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=10: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=11: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=12: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=13: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=14: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=15: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=16: max_abs=3.11039e+381 bf16-reread max_abs=3.1104e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=17: max_abs=inf1 bf16-reread max_abs=1.635e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=18: max_abs=inf1 bf16-reread max_abs=1.635e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=19: max_abs=inf1 bf16-reread max_abs=1.635e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=20: max_abs=inf1 bf16-reread max_abs=1.635e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=21: max_abs=inf1 bf16-reread max_abs=1.728e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=22: max_abs=inf1 bf16-reread max_abs=1.635e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=23: max_abs=inf1 bf16-reread max_abs=1.635e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=24: max_abs=inf1 bf16-reread max_abs=1.1564e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=25: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=26: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=27: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=28: max_abs=inf1 bf16-reread max_abs=5.3501e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=29: max_abs=inf1 bf16-reread max_abs=3.2034e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=30: max_abs=inf1 bf16-reread max_abs=3.2034e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=31: max_abs=inf1 bf16-reread max_abs=3.2034e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=32: max_abs=inf1 bf16-reread max_abs=1.6017e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=33: max_abs=inf1 bf16-reread max_abs=1.6017e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=34: max_abs=inf1 bf16-reread max_abs=1.7147e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=35: max_abs=inf1 bf16-reread max_abs=1.7147e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=36: max_abs=inf1 bf16-reread max_abs=1.728e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=37: max_abs=inf1 bf16-reread max_abs=1.1564e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=38: max_abs=inf1 bf16-reread max_abs=1.1564e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=39: max_abs=inf1 bf16-reread max_abs=1.1564e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=40: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=41: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=42: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=43: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=44: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=45: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=46: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=47: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=48: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=49: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=50: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=51: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=52: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=53: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=54: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=55: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=56: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=57: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=58: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=59: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=60: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=61: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=62: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=63: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=64: max_abs=inf1 bf16-reread max_abs=8.64e+37
+
+./tests/vt/test_tenstorrent_backend.cpp:15692: MESSAGE: 1: garbage seqs = [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 ] / 64 swept
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 2.0736e+38 <  0.5 )
+  logged: rac-sweep seq=2 max_abs=2.0736e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1.14978e+38 <  0.5 )
+  logged: rac-sweep seq=3 max_abs=1.14978e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=4 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=5 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=6 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=7 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=8 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=9 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=10 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=11 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=12 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=13 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=14 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=15 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.11039e+38 <  0.5 )
+  logged: rac-sweep seq=16 max_abs=3.11039e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=17 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=18 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=19 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=20 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=21 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=22 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=23 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=24 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=25 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=26 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=27 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=28 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=29 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=30 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=31 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=32 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=33 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=34 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=35 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=36 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=37 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=38 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=39 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=40 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=41 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=42 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=43 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=44 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=45 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=46 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=47 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=48 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=49 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=50 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=51 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=52 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=53 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=54 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=55 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=56 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=57 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=58 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=59 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=60 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=61 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=62 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=63 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15830: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=64 max_abs=inf
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15834:
+TEST CASE:  kTENSTORRENT TT-PA-SMALL-WINDOW W1: Copy-seeded PA decode seq sweep 1..64 (coherence discriminator)
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=1: max_abs=0.001210051
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=2: max_abs=0.001914531
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=3: max_abs=0.002238351
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=4: max_abs=0.001539891
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=5: max_abs=0.001356221
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=6: max_abs=0.00113821
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=7: max_abs=0.00106791
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=8: max_abs=0.0008703561
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=9: max_abs=0.0009023571
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=10: max_abs=0.00076861
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=11: max_abs=0.0007268391
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=12: max_abs=0.0007446541
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=13: max_abs=0.0006500691
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=14: max_abs=0.000579171
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=15: max_abs=0.0005430271
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=16: max_abs=0.0005811421
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=17: max_abs=0.0005805691
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=18: max_abs=0.0005095241
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=19: max_abs=0.0005032371
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=20: max_abs=0.0004156291
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=21: max_abs=0.0004363221
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=22: max_abs=0.0003849651
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=23: max_abs=0.0003946421
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=24: max_abs=0.000345521
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=25: max_abs=0.0003712021
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=26: max_abs=0.0003506591
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=27: max_abs=0.0003522941
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=28: max_abs=0.0003047051
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=29: max_abs=0.0002854961
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=30: max_abs=0.0002769891
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=31: max_abs=0.0002643971
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=32: max_abs=0.0002855981
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=33: max_abs=0.0002934431
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=34: max_abs=0.0002683481
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=35: max_abs=0.0002651261
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=36: max_abs=0.0002401921
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=37: max_abs=0.0002374091
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=38: max_abs=0.0002316871
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=39: max_abs=0.0002432151
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=40: max_abs=0.0002449631
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=41: max_abs=0.0002013811
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=42: max_abs=0.0002220731
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=43: max_abs=0.0002208921
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=44: max_abs=0.000223891
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=45: max_abs=0.0001895141
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=46: max_abs=0.0002026041
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=47: max_abs=0.0001790991
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=48: max_abs=0.0001979591
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=49: max_abs=0.0001928321
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=50: max_abs=0.0001793751
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=51: max_abs=0.0001748331
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=52: max_abs=0.0001669321
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=53: max_abs=0.0001682251
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=54: max_abs=0.0001655041
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=55: max_abs=0.0001650931
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=56: max_abs=0.0001717641
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=57: max_abs=0.0001498131
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=58: max_abs=0.0001602871
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=59: max_abs=0.0001417321
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=60: max_abs=0.0001554261
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=61: max_abs=0.0001401451
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=62: max_abs=0.0001475661
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=63: max_abs=0.0001365031
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=64: max_abs=0.0001570551
+
+./tests/vt/test_tenstorrent_backend.cpp:15692: MESSAGE: 1: garbage seqs = [] / 64 swept
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15857:
+TEST CASE:  kTENSTORRENT TT-PA-SMALL-WINDOW W1: payload tracking at the garbage seqs (stale-read vs live-read)
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=1: max_abs=0.1162181
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=2: max_abs=0.06604021
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=3: max_abs=0.04488891
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=4: max_abs=0.03399961
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=5: max_abs=0.0273621
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=6: max_abs=0.02289271
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=7: max_abs=0.01967851
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=8: max_abs=0.01725571
+
+./tests/vt/test_tenstorrent_backend.cpp:15692: MESSAGE: 1: garbage seqs = [] / 8 swept
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=1: max_abs=0.001750561
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=2: max_abs=0.002779561
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=3: max_abs=0.00237941
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=4: max_abs=0.002208231
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=5: max_abs=0.001649091
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=6: max_abs=0.001526131
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=7: max_abs=0.001203051
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=8: max_abs=0.001106661
+
+./tests/vt/test_tenstorrent_backend.cpp:15692: MESSAGE: 1: garbage seqs = [] / 8 swept
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15966:
+TEST CASE:  kTENSTORRENT TT-PA-SMALL-WINDOW W1: fresh cache per seq (intrinsic-to-cur_pos vs process state)
+
+./tests/vt/test_tenstorrent_backend.cpp:16033: MESSAGE: warm repeated M=9 bfp8: bad_reps=0/200
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:16046:
+TEST CASE:  kTENSTORRENT kMatmulBT M=9 bfp8 with unsynced staging temporary
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=1: max_abs=0.001213241
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=2: max_abs=1080.061 bf16-reread max_abs=1080.1
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=3: max_abs=540.0411 bf16-reread max_abs=540.03
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=4: max_abs=540.0311 bf16-reread max_abs=540.01
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=5: max_abs=1072.021 bf16-reread max_abs=712.01
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=6: max_abs=1072.021 bf16-reread max_abs=712.01
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=7: max_abs=362.0181 bf16-reread max_abs=362.02
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=8: max_abs=270.0161 bf16-reread max_abs=270.01
+
+./tests/vt/test_tenstorrent_backend.cpp:15692: MESSAGE: 1: garbage seqs = [2 3 4 5 6 7 8 ] / 8 swept
+
+./tests/vt/test_tenstorrent_backend.cpp:16123: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1080.06 <  0.5 )
+  logged: fresh-per-seq seq=2 max_abs=1080.06
+
+./tests/vt/test_tenstorrent_backend.cpp:16123: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 540.041 <  0.5 )
+  logged: fresh-per-seq seq=3 max_abs=540.041
+
+./tests/vt/test_tenstorrent_backend.cpp:16123: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 540.031 <  0.5 )
+  logged: fresh-per-seq seq=4 max_abs=540.031
+
+./tests/vt/test_tenstorrent_backend.cpp:16123: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.02 <  0.5 )
+  logged: fresh-per-seq seq=5 max_abs=1072.02
+
+./tests/vt/test_tenstorrent_backend.cpp:16123: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.02 <  0.5 )
+  logged: fresh-per-seq seq=6 max_abs=1072.02
+
+./tests/vt/test_tenstorrent_backend.cpp:16123: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 362.018 <  0.5 )
+  logged: fresh-per-seq seq=7 max_abs=362.018
+
+./tests/vt/test_tenstorrent_backend.cpp:16123: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 270.016 <  0.5 )
+  logged: fresh-per-seq seq=8 max_abs=270.016
+
+2026-12-20 16:52:23.466 | info     |           Metal | Disabling and clearing program cache on MeshDevice 1 (mesh_device.cpp:1389)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:16127:
+TEST CASE:  kTENSTORRENT TT-PA-SMALL-WINDOW W1: RAC-seeded sweep with the program cache disabled (cache-hit run-args class)
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=1: max_abs=520.0691 bf16-reread max_abs=520.06
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=2: max_abs=1072.061 bf16-reread max_abs=1072
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=3: max_abs=1072.041 bf16-reread max_abs=1072
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=4: max_abs=1072.031 bf16-reread max_abs=1072
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=5: max_abs=1072.031 bf16-reread max_abs=1072
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=6: max_abs=1072.021 bf16-reread max_abs=1072
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=7: max_abs=1072.021 bf16-reread max_abs=1072
+
+./tests/vt/test_tenstorrent_backend.cpp:15688: MESSAGE: 1 seq=8: max_abs=1072.021 bf16-reread max_abs=1072
+
+./tests/vt/test_tenstorrent_backend.cpp:15692: MESSAGE: 1: garbage seqs = [1 2 3 4 5 6 7 8 ] / 8 swept
+
+2026-12-20 16:52:23.951 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 520.069 <  0.5 )
+  logged: nocache-sweep seq=1 max_abs=520.069
+
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.06 <  0.5 )
+  logged: nocache-sweep seq=2 max_abs=1072.06
+
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.04 <  0.5 )
+  logged: nocache-sweep seq=3 max_abs=1072.04
+
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.03 <  0.5 )
+  logged: nocache-sweep seq=4 max_abs=1072.03
+
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.03 <  0.5 )
+  logged: nocache-sweep seq=5 max_abs=1072.03
+
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.02 <  0.5 )
+  logged: nocache-sweep seq=6 max_abs=1072.02
+
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.02 <  0.5 )
+  logged: nocache-sweep seq=7 max_abs=1072.02
+
+./tests/vt/test_tenstorrent_backend.cpp:16148: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 1072.02 <  0.5 )
+  logged: nocache-sweep seq=8 max_abs=1072.02
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:16154:
+TEST CASE:  kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls
+
+./tests/vt/test_tenstorrent_backend.cpp:16235: MESSAGE: unsynced-staging M=9 bfp8: bad_reps=0/50
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:16251:
+TEST CASE:  kTENSTORRENT W21 interleaved op mix: matmul + multi-replacement indexed_fill + gather through one shared program cache
+
+./tests/vt/test_tenstorrent_backend.cpp:16385: MESSAGE: interleaved mix: fill_bad=0 matmul_bad=0 gather_bad=0/40
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:16424:
+TEST CASE:  kTENSTORRENT W22 harness: the engine's poison-site op mix — the GEMM trio on one h (bfp8 weights), embed, RAC+PA, the DBuf hold
+
+./tests/vt/test_tenstorrent_backend.cpp:16928: MESSAGE: w22 mix: rac_bad=0 embed_bad=0 pa_bad=0 mixed_bad=0 z_bad=0 outproj_bad=0 fill_bad=0 gather_bad=0 hold_bad=0/40
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:16955:
+TEST CASE:  kTENSTORRENT W22 discriminator: raw RAC write then PA decode at seq=1, no mix
+
+./tests/vt/test_tenstorrent_backend.cpp:17042: MESSAGE: raw RAC->PA seq=1: max_abs=0.00121005
+
+./tests/vt/test_tenstorrent_backend.cpp:17074: MESSAGE: arm a (Copy-seeded, no RAC) seq=1: max_abs=0.00121005
+
+./tests/vt/test_tenstorrent_backend.cpp:17131: MESSAGE: arm b (RAC-seeded) seq=64: max_abs=0.00221491
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=1: max_abs=0.123535
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=2: max_abs=0.060501
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=3: max_abs=0.0400103
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=4: max_abs=0.0290104
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=5: max_abs=0.0233603
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=6: max_abs=0.019899
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=7: max_abs=0.0168151
+
+./tests/vt/test_tenstorrent_backend.cpp:17182: MESSAGE: arm c (RAC slot0, fresh meta) seq=8: max_abs=0.0146259
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17206:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant int8-dot dot microbench (HC K=256 and K=2048)
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=2048 N=4096 round=0 ms/call=1.79184 GMAC/s=4.68157
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=2048 N=4096 round=1 ms/call=1.81651 GMAC/s=4.61798
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=2048 N=4096 round=2 ms/call=1.8191 GMAC/s=4.6114
+
+./tests/vt/test_tenstorrent_backend.cpp:17288: MESSAGE: KQ-DOT checksum K=2048 N=4096 = 18232310463427528159
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=2048 N=2048 round=0 ms/call=1.09262 GMAC/s=3.83875
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=2048 N=2048 round=1 ms/call=1.1129 GMAC/s=3.76882
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=2048 N=2048 round=2 ms/call=1.11319 GMAC/s=3.76782
+
+./tests/vt/test_tenstorrent_backend.cpp:17288: MESSAGE: KQ-DOT checksum K=2048 N=2048 = 14393400252402523721
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=256 N=4096 round=0 ms/call=0.267846 GMAC/s=3.91485
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=256 N=4096 round=1 ms/call=0.267468 GMAC/s=3.92038
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=256 N=4096 round=2 ms/call=0.268138 GMAC/s=3.91058
+
+./tests/vt/test_tenstorrent_backend.cpp:17288: MESSAGE: KQ-DOT checksum K=256 N=4096 = 1323775576535217027
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=256 N=256 round=0 ms/call=0.104693 GMAC/s=0.625985
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=256 N=256 round=1 ms/call=0.105149 GMAC/s=0.623266
+
+./tests/vt/test_tenstorrent_backend.cpp:17279: MESSAGE: KQ-DOT bench enc=13 M=1 K=256 N=256 round=2 ms/call=0.105487 GMAC/s=0.621269
+
+./tests/vt/test_tenstorrent_backend.cpp:17288: MESSAGE: KQ-DOT checksum K=256 N=256 = 17483341606387527231
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17300:
+TEST CASE:  kTENSTORRENT kMatmulBTQuant int8-dot weight-prefetch microbench (HC K=256 and K=2048)
+
+./tests/vt/test_tenstorrent_backend.cpp:17378: MESSAGE: KQ-PREFETCH bench enc=13 M=1 K=2048 N=4096 ms/call=1.8169 GMAC/s=4.61699 checksum=16496401173017902073
+
+./tests/vt/test_tenstorrent_backend.cpp:17378: MESSAGE: KQ-PREFETCH bench enc=13 M=1 K=2048 N=2048 ms/call=1.11324 GMAC/s=3.76767 checksum=2731807405290379035
+
+./tests/vt/test_tenstorrent_backend.cpp:17378: MESSAGE: KQ-PREFETCH bench enc=13 M=1 K=256 N=4096 ms/call=0.268252 GMAC/s=3.90892 checksum=11706942693172435292
+
+./tests/vt/test_tenstorrent_backend.cpp:17378: MESSAGE: KQ-PREFETCH bench enc=13 M=1 K=256 N=256 ms/call=0.104986 GMAC/s=0.624235 checksum=10963700379295444806
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17396:
+TEST CASE:  kTENSTORRENT kGdnDecode state commit: in-place identity arm is bit-identical and moves fewer bytes
+
+./tests/vt/test_tenstorrent_backend.cpp:17490: MESSAGE: kGdnDecode state commit Hv=48 slots=1 B=1: baseline 1.4238 ms/step commit_bytes=125829120; in-place 1.27271 ms/step commit_bytes=62914560
+
+./tests/vt/test_tenstorrent_backend.cpp:17519: MESSAGE: kGdnDecode gather mechanism (g=0, beta=0): cache max_abs=3.05157e-05 changed=785826/786432
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17535:
+TEST CASE:  kTENSTORRENT MXFP4 host-dequant weight through kMatmulBT matches the CPU dot
+
+./tests/vt/test_tenstorrent_backend.cpp:17592: MESSAGE: MXFP4 dense-bf16 kMatmulBT worst abs err 0.0273438
+
+===============================================================================
+[doctest] test cases:    141 |    136 passed |  5 failed | 0 skipped
+[doctest] assertions: 821640 | 821561 passed | 79 failed |
+[doctest] Status: FAILURE!
+2026-12-20 16:54:19.284 | info     |    BuildKernels | JIT cache stats: 2202/2202 hits (100.0%) [2202 cached, 7650 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-20 16:54:19.284 | info     |    BuildKernels | JIT telemetry: 38 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-20 16:54:19.318 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-20 16:54:19.318 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-20 16:54:19.348 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-20 16:54:19.348 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-20 16:54:19.348 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+rc=1

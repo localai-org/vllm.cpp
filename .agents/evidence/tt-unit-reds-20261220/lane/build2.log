@@ -1,0 +1,5 @@
+[1/5] Building CXX object CMakeFiles/vllm_tenstorrent_ops.dir/src/vt/tenstorrent/tenstorrent_keepquant.cpp.o
+[2/5] Building CXX object CMakeFiles/vllm_tenstorrent_ops.dir/src/vt/tenstorrent/tenstorrent_gdn.cpp.o
+[3/5] Building CXX object CMakeFiles/vllm_tenstorrent_ops.dir/src/vt/tenstorrent/tenstorrent_ops.cpp.o
+[4/5] Linking CXX static library libvllm.a
+[5/5] Linking CXX executable tests/test_tenstorrent_backend

@@ -1,0 +1,119 @@
+Found 1 chips to reset
+Resetting chips
+Waiting for reset to complete
+New chip! We now have 1 chips
+Chip initialization complete (found )
+Chip initializing complete...
+ ARC
+
+ [8/8] DRAM
+
+ [14/14] ETH
+
+ [4/4] CPU
+
+Chip detection complete (found )
+2026-12-20 14:02:07.740 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-20 14:02:07.740 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-20 14:02:07.740 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-20 14:02:07.740 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-20 14:02:12.743 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:02:17.743 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:02:22.743 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:02:27.743 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-20 14:02:32.502 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-20 14:02:32.503 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-20 14:02:32.504 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-20 14:02:32.504 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-20 14:02:32.504 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-20 14:02:32.504 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-20 14:02:32.505 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-20 14:02:32.543 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-20 14:02:32.618 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-20 14:02:32.728 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-20 14:02:32.728 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-20 14:02:32.728 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-20 14:02:32.728 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-20 14:02:33.504 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10969:
+TEST CASE:  kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider inside the ratified envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=11 (1): worst bound-ratio vs cpu=0.378085 vs analytic-bf16-ref=0.216692
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=8 K=256 E=1 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.468875 vs analytic-bf16-ref=0.325496
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=11 (1): worst bound-ratio vs cpu=0.371719 vs analytic-bf16-ref=0.441052
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=2 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.449989 vs analytic-bf16-ref=0.275854
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.720239 vs analytic-bf16-ref=0.496762
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=64 E=2 Pa=3 enc=8 (1): worst bound-ratio vs cpu=0.48784 vs analytic-bf16-ref=0.348505
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=32 E=4 Pa=4 enc=8 (1): worst bound-ratio vs cpu=0.582883 vs analytic-bf16-ref=0.509898
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=11 (1): worst bound-ratio vs cpu=0.390167 vs analytic-bf16-ref=0.363453
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=12 (1): worst bound-ratio vs cpu=0.487656 vs analytic-bf16-ref=0.200594
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=12 (1): worst bound-ratio vs cpu=0.340899 vs analytic-bf16-ref=0.24508
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=12 (1): worst bound-ratio vs cpu=0.507286 vs analytic-bf16-ref=0.514231
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=12 (1): worst bound-ratio vs cpu=0.491194 vs analytic-bf16-ref=0.454211
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=13 (1): worst bound-ratio vs cpu=0.278552 vs analytic-bf16-ref=0.210163
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=13 (1): worst bound-ratio vs cpu=0.411507 vs analytic-bf16-ref=0.33872
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=13 (1): worst bound-ratio vs cpu=0.466227 vs analytic-bf16-ref=0.3899
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=13 (1): worst bound-ratio vs cpu=0.376211 vs analytic-bf16-ref=0.413665
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=18 (1): worst bound-ratio vs cpu=0.366124 vs analytic-bf16-ref=0.298126
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=18 (1): worst bound-ratio vs cpu=0.220778 vs analytic-bf16-ref=0.0624384
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=18 (1): worst bound-ratio vs cpu=0.404289 vs analytic-bf16-ref=0.380198
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=19 (1): worst bound-ratio vs cpu=0.278541 vs analytic-bf16-ref=0.263093
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=19 (1): worst bound-ratio vs cpu=0.313773 vs analytic-bf16-ref=0.268542
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=19 (1): worst bound-ratio vs cpu=0.1676 vs analytic-bf16-ref=0
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=19 (1): worst bound-ratio vs cpu=0.35011 vs analytic-bf16-ref=0.357699
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=15 (1): worst bound-ratio vs cpu=0.421036 vs analytic-bf16-ref=0.256308
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=15 (1): worst bound-ratio vs cpu=0.361633 vs analytic-bf16-ref=0.376853
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=15 (1): worst bound-ratio vs cpu=0.158191 vs analytic-bf16-ref=0.0714467
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=15 (1): worst bound-ratio vs cpu=0.412356 vs analytic-bf16-ref=0.419813
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=23 (1): worst bound-ratio vs cpu=0.274371 vs analytic-bf16-ref=0.22296
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=23 (1): worst bound-ratio vs cpu=0.435844 vs analytic-bf16-ref=0.268004
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=23 (1): worst bound-ratio vs cpu=0.215893 vs analytic-bf16-ref=0.0710144
+
+./tests/vt/test_tenstorrent_backend.cpp:11228: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=23 (1): worst bound-ratio vs cpu=0.541814 vs analytic-bf16-ref=0.548788
+
+===============================================================================
+[doctest] test cases:     1 |     1 passed | 0 failed | 140 skipped
+[doctest] assertions: 46153 | 46153 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-20 14:02:39.810 | info     |    BuildKernels | JIT cache stats: 531/531 hits (100.0%) [531 cached, 3207 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-20 14:02:39.810 | info     |    BuildKernels | JIT telemetry: 38 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-20 14:02:39.882 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-20 14:02:39.882 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-20 14:02:39.930 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-20 14:02:39.930 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-20 14:02:39.930 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

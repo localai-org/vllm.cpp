@@ -82,7 +82,17 @@ record; a sanitized change to those files must not cite this lane as green.
   campaign's dated resolutions live in the canonical issues
   (01MA9P6ZVJCFFXBD4EKHPPJCA4, 01MA9P6C57NY9R0HJGX83P891S, 01M9GJ9HTN0WWRN8X7S07DAGJ2);
   the lane's parallel-filed duplicates were retired and one remainder issue
-  was closed as falsified after the rebase.
+  was closed as falsified after the rebase. The lane's per-site red/green
+  captures, the post-rebase gate logs and the implementer's journal are
+  committed beside this file under `lane/`, byte-identical to the runs; the
+  resolutions' `/tmp/tt-g1-logs/...` citations are their production paths.
+  A fresh reviewer mutated the campaign's guarantees in a scratch copy:
+  removing the SiluAndMul widening turned its case red (1.59842e+09 vs tol
+  0.05), removing the GdnPostConv widening reproduced the exact recorded 60
+  assertion failures, reverting only the inherited kRelu widening turned
+  kQkvSplit red at :1569 (proving the inheritance claim behind the falsified
+  remainder), and the case-13 rewrite pins the refusal by its message; every
+  mutation was restored byte-for-byte and re-ran green.
 - 2026-12-20 (correction to the table above): kQkvSplit's disappearance from
   the failing set is INHERITED, not fixed in place -- QkvSplitKernel still
   commits without widening and passes only because the kRelu widening gives

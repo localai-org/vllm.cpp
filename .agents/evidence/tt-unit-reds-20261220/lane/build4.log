@@ -1,0 +1,2 @@
+[1/2] Building CXX object tests/CMakeFiles/test_tenstorrent_backend.dir/vt/test_tenstorrent_backend.cpp.o
+[2/2] Linking CXX executable tests/test_tenstorrent_backend

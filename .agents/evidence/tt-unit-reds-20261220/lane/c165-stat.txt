@@ -1,0 +1,10 @@
+commit c165375363828ec003e5f7f29fb942f50687a34c
+Author: Luca Barbato <lu_zero@gentoo.org>
+Date:   Wed Nov 25 13:08:13 2026 +0100
+
+    BACKEND: tenstorrent: rmsnorm: compose the fused rmsnorm kernel
+
+ .../ISSUE-LOCAL-01M82AGA1RXW8A4GRQHYYT67HE.md                     | 8 ++++----
+ .../ISSUE-LOCAL-01M82GS62HY2S9FT8R69JYR8CQ.md                     | 8 ++++----
+ .../ISSUE-LOCAL-01M82MQAJYM6ZAAZC7APD8063T.md                     | 8 ++++----
+ 3 files changed, 12 insertions(+), 12 deletions(-)
