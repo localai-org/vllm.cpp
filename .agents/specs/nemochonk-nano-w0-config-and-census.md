@@ -561,7 +561,8 @@ Implementation starts only when every item is true.
 - [ ] The device smoke recipe is verified at that pin on the attached P150
       (host thalia), with the build command and the log path recorded here.
 - [ ] The gate suites are named: `test_tenstorrent_backend`
-      (`tests/CMakeLists.txt:3421`), `test_ops_paged_attn`, and the new
+      (`tests/CMakeLists.txt`, the `vllm_cpp_add_test(test_tenstorrent_backend …)`
+      registration), `test_ops_paged_attn`, and the new
       `test_nemochonk_tt`.
 - [ ] The checkpoint is staged. The 95B download is IN FLIGHT, coordinated with
       the burn-vllm peer session; the exact staging path is pinned in the record
