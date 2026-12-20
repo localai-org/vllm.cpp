@@ -1900,6 +1900,12 @@ void MatmulBTQuantGroupedKernel(Queue&, Tensor& out, const Tensor& act,
       assembled =
           ttnn::typecast(std::move(assembled), ttnn::DataType::BFLOAT16);
   }
+  // An f32 destination needs an f32 shadow: EnsureHostBytes writes the
+  // shadow's dtype, so the P == 1 arm committing the bf16 tile matmul output
+  // would half-write the n*4 host buffer (the P > 1 arm already lands
+  // out.dtype through the ROW_MAJOR f32 assembly).
+  if (P == 1 && out.dtype == DType::kF32)
+    assembled = ttnn::typecast(std::move(assembled), ttnn::DataType::FLOAT32);
   CommitDeviceLogical2D(out, std::move(assembled), static_cast<uint32_t>(P),
                         static_cast<uint32_t>(N));
 }

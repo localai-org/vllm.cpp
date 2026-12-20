@@ -562,6 +562,10 @@ void AddKernel(Queue&, Tensor& out, const Tensor& a, const Tensor& b) {
     dev_b = EnsureDevice2D(b, device);
   }
   ttnn::Tensor dev_c = ttnn::add(dev_a, dev_b);
+  // The host readback writes the SHADOW's dtype (EnsureHostBytes), so an f32
+  // destination needs an f32 shadow (ClampSquareReluKernel does the same
+  // widening); a bf16 shadow would half-write the n*4 host buffer.
+  if (out.dtype == DType::kF32) dev_c = ttnn::typecast(dev_c, ttnn::DataType::FLOAT32);
   CommitDevice2D(out, std::move(dev_c));
 }
 
@@ -738,6 +742,12 @@ void EmbeddingKernel(Queue&, Tensor& out, const Tensor& table, const Tensor& ids
       s->host_current = false;
     }
   }
+  // An f32 destination needs an f32 shadow: EnsureHostBytes writes the
+  // shadow's dtype, so committing the bf16 embedding tile would half-write
+  // the n*4 host buffer (the in-place decode path above is a caller-managed
+  // shadow refresh, not this kernel's destination contract).
+  if (!in_place && out.dtype == DType::kF32)
+    dev_out = ttnn::typecast(std::move(dev_out), ttnn::DataType::FLOAT32);
   if (!in_place) CommitDevice2D(out, std::move(dev_out));
 }
 
@@ -820,6 +830,10 @@ void LayerNormKernel(Queue&, Tensor& out, const Tensor& x, const Tensor* weight,
   if (weight != nullptr) dev_w = EnsureAffine1D(*weight, d, device);
   if (bias != nullptr) dev_b = EnsureAffine1D(*bias, d, device);
   ttnn::Tensor dev_y = ttnn::layer_norm(dev_x, args.eps, dev_w, dev_b);
+  // The host readback writes the SHADOW's dtype (EnsureHostBytes), so an f32
+  // destination needs an f32 shadow (ClampSquareReluKernel does the same
+  // widening); a bf16 shadow would half-write the n*4 host buffer.
+  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
   CommitDevice2D(out, std::move(dev_y));
 }
 
@@ -1287,6 +1301,10 @@ void SiluAndMulKernel(Queue&, Tensor& out, const Tensor& x) {
                                 ttsl::SmallVector<uint32_t>{1, 1});
   ttnn::Tensor silu_gate = ttnn::silu(gate);
   ttnn::Tensor dev_y = ttnn::multiply(silu_gate, up);
+  // The host readback writes the SHADOW's dtype (EnsureHostBytes), so an f32
+  // destination needs an f32 shadow (ClampSquareReluKernel does the same
+  // widening); a bf16 shadow would half-write the n*4 host buffer.
+  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
   CommitDevice2D(out, std::move(dev_y));
 }
 
@@ -1316,6 +1334,10 @@ void MoeSiluMulKernel(Queue&, Tensor& out, const Tensor& gate, const Tensor& up)
   ttnn::Tensor dev_g = EnsureDevice2D(gate, device);
   ttnn::Tensor dev_u = EnsureDevice2D(up, device);
   ttnn::Tensor dev_y = ttnn::multiply(ttnn::silu(dev_g), dev_u);
+  // The host readback writes the SHADOW's dtype (EnsureHostBytes), so an f32
+  // destination needs an f32 shadow (ClampSquareReluKernel does the same
+  // widening); a bf16 shadow would half-write the n*4 host buffer.
+  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
   CommitDevice2D(out, std::move(dev_y));
 }
 
