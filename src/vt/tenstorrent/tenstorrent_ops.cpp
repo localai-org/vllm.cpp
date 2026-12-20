@@ -2520,6 +2520,13 @@ void MulScalarKernel(Queue&, Tensor& out, const Tensor& x, double scalar) {
       // widening, never a second rounding.
       if (out.dtype == DType::kF32)
         dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
+      // The mirror image for a bf16 destination: an input whose shadow is
+      // already f32 (a committed f32 result) makes the product f32, and
+      // committed as f32 it is read back at f32 width into the bf16
+      // destination. The narrowing is the store the host arm's StoreElemF32
+      // does, so the shadow carries the destination's dtype either way.
+      else if (dev_y.dtype() == ttnn::DataType::FLOAT32)
+        dev_y = ttnn::typecast(dev_y, ttnn::DataType::BFLOAT16);
       CommitDevice2D(out, std::move(dev_y));
       return;
     }
