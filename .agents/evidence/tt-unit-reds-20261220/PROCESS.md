@@ -107,3 +107,16 @@ record; a sanitized change to those files must not cite this lane as green.
   (1.59691e+38, 1.68173e+38, 2.26034 in `dev-full-suite-nosn.log`), and the
   kL2Norm 0.30 vs tol 0.02 and the 16/60/30-assertion sub-case failures are
   in `dev-full-suite-nosn.log`.
+- 2026-12-20 (diagnosis correction): the dispositioned pair's recorded
+  mechanism is falsified. The program cache is exonerated for both: the
+  scatter case's refusal is a host-side VT_CHECK thrown 40/40 in every cache
+  config (it never reaches the device), and the warm-call case reproduces with
+  the cache disabled in-suite while staying clean in fresh processes under all
+  four per-op cache modes. The stale op is kReshapeAndCache and the stale field
+  is device buffer content (RAC-write family), not a run-arg and not an
+  address. The production unsorted-id scatter is bit-exact 40/40 x 6 configs;
+  the production-reaching concern is cleared and the scatter issue's repair is
+  test-side. Two anchors in the original triage are stale in today's tree:
+  residency.cpp:1069/:4021 are reservation/staging code, not guard bypasses;
+  the only ScatterRowsExact caller is tenstorrent_gdn.cpp:1297. Evidence:
+  /tmp/tt-g1-logs/diag-A1.log, diag-B1.log, diag-C3.log, diag-full1.log.
