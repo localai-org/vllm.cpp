@@ -1,0 +1,685 @@
+tt-smi -r 0 rc=0
+Running main() from gmock_main.cc
+Note: Google Test filter = NormalizationSmoke.*
+[==========] Running 42 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 42 tests from NormalizationSmoke
+2026-12-18 06:14:45.404 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-18 06:14:45.404 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-18 06:14:45.405 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:14:45.405 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:14:45.408 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:14:45.408 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-18 06:14:45.409 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-18 06:14:45.409 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-18 06:14:45.409 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-18 06:14:45.409 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-18 06:14:45.410 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-18 06:14:45.459 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-18 06:14:45.556 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+2026-12-18 06:14:45.557 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-18 06:14:45.557 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-18 06:14:45.557 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+[ RUN      ] NormalizationSmoke.SoftmaxInterleavedUniform
+2026-12-18 06:14:46.320 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:14:46.321 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:14:46.322 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:14:46.322 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxInterleavedUniform (4356 ms)
+[ RUN      ] NormalizationSmoke.SoftmaxNumericStableShift
+2026-12-18 06:14:50.677 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:14:50.677 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:14:50.679 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:14:50.679 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxNumericStableShift (5150 ms)
+[ RUN      ] NormalizationSmoke.SoftmaxShardedInPlace
+2026-12-18 06:14:55.828 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:14:55.828 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:14:55.829 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:14:55.829 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxShardedInPlace (3653 ms)
+[ RUN      ] NormalizationSmoke.ScaleMaskSoftmax
+2026-12-18 06:14:59.482 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:14:59.482 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:14:59.483 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:14:59.483 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.ScaleMaskSoftmax (4645 ms)
+[ RUN      ] NormalizationSmoke.ScaleMaskSoftmaxCausalInPlace
+2026-12-18 06:15:04.128 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:04.128 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:04.129 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:04.129 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.ScaleMaskSoftmaxCausalInPlace (4558 ms)
+[ RUN      ] NormalizationSmoke.SoftmaxGeneralW
+2026-12-18 06:15:08.687 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:08.687 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:08.688 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:08.688 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxGeneralW (4926 ms)
+[ RUN      ] NormalizationSmoke.SoftmaxGeneralH
+2026-12-18 06:15:13.613 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:13.613 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:13.614 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:13.614 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxGeneralH (5385 ms)
+[ RUN      ] NormalizationSmoke.SoftmaxGeneralWLarge
+2026-12-18 06:15:18.998 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:18.999 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:19.000 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:19.000 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxGeneralWLarge (6131 ms)
+[ DISABLED ] NormalizationSmoke.DISABLED_SoftmaxGeneralHLarge
+[ RUN      ] NormalizationSmoke.SoftmaxGeneralC
+2026-12-18 06:15:25.130 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:25.130 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:25.131 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:25.131 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxGeneralC (4984 ms)
+[ RUN      ] NormalizationSmoke.SoftmaxWideRowSum
+2026-12-18 06:15:30.114 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:30.114 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:30.115 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:30.115 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.SoftmaxWideRowSum (4007 ms)
+[ RUN      ] NormalizationSmoke.LayerNormInterleaved
+2026-12-18 06:15:34.122 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:34.122 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:34.123 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:34.124 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormInterleaved (5220 ms)
+[ RUN      ] NormalizationSmoke.LayerNormInterleavedGammaBeta
+2026-12-18 06:15:39.342 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:39.342 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:39.344 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:39.344 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormInterleavedGammaBeta (5873 ms)
+[ RUN      ] NormalizationSmoke.LayerNormResidualFused
+2026-12-18 06:15:45.216 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:45.216 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:45.217 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:45.217 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormResidualFused (5556 ms)
+[ RUN      ] NormalizationSmoke.LayerNormWelfordInterleaved
+2026-12-18 06:15:50.773 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:50.773 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:50.774 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:50.774 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormWelfordInterleaved (4713 ms)
+[ RUN      ] NormalizationSmoke.LayerNormSharded1x1
+2026-12-18 06:15:55.487 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:15:55.487 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:15:55.488 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:15:55.488 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormSharded1x1 (4541 ms)
+[ RUN      ] NormalizationSmoke.LayerNormShardedWelford1x1
+2026-12-18 06:16:00.028 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:00.028 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:00.030 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:00.030 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormShardedWelford1x1 (3 ms)
+[ RUN      ] NormalizationSmoke.LayerNormRowMajorGammaBeta
+2026-12-18 06:16:00.031 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:00.031 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:00.032 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:00.032 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormRowMajorGammaBeta (2547 ms)
+[ RUN      ] NormalizationSmoke.RmsNormInterleaved
+2026-12-18 06:16:02.579 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:02.579 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:02.580 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:02.580 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.RmsNormInterleaved (4704 ms)
+[ RUN      ] NormalizationSmoke.RmsNormInterleavedWeight
+2026-12-18 06:16:07.283 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:07.283 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:07.284 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:07.285 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.RmsNormInterleavedWeight (5242 ms)
+[ RUN      ] NormalizationSmoke.RmsNormSharded1x1
+2026-12-18 06:16:12.526 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:12.526 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:12.527 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:12.528 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.RmsNormSharded1x1 (4028 ms)
+[ RUN      ] NormalizationSmoke.LayerNormFp32
+2026-12-18 06:16:16.554 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:16.554 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:16.555 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:16.556 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.LayerNormFp32 (5329 ms)
+[ RUN      ] NormalizationSmoke.DistributedLayerNormStats
+2026-12-18 06:16:21.884 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:21.884 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:21.885 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:21.885 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+Building trisc0, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=2 -DUCK_CHLKC_UNPACK -DCOMPILE_FOR_TRISC=0 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="layernorm_pre_allgather/7761355839210460654/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/layernorm_pre_allgather/7761355839210460654/trisc0/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/layernorm_pre_allgather/7761355839210460654/trisc0/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_unpack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:26,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute/layernorm_pre_allgather.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute/layernorm_pre_allgather.cpp:55:20: warning: variable 'in0_input' set but not used [-Wunused-but-set-variable=]
+   55 |     constexpr auto in0_input =
+      |                    ^~~~~~~~~
+Building trisc2, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=4 -DUCK_CHLKC_PACK -DCOMPILE_FOR_TRISC=2 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="layernorm_pre_allgather/7761355839210460654/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/layernorm_pre_allgather/7761355839210460654/trisc2/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/layernorm_pre_allgather/7761355839210460654/trisc2/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_pack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:21,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute/layernorm_pre_allgather.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute/layernorm_pre_allgather.cpp:55:20: warning: variable 'in0_input' set but not used [-Wunused-but-set-variable=]
+   55 |     constexpr auto in0_input =
+      |                    ^~~~~~~~~
+Building trisc1, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=3 -DUCK_CHLKC_MATH -DCOMPILE_FOR_TRISC=1 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="layernorm_pre_allgather/7761355839210460654/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/layernorm_pre_allgather/7761355839210460654/trisc1/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/layernorm_pre_allgather/7761355839210460654/trisc1/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_math.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:16,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute/layernorm_pre_allgather.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/layernorm_distributed/device/kernels/compute/layernorm_pre_allgather.cpp:55:20: warning: variable 'in0_input' set but not used [-Wunused-but-set-variable=]
+   55 |     constexpr auto in0_input =
+      |                    ^~~~~~~~~
+[       OK ] NormalizationSmoke.DistributedLayerNormStats (3225 ms)
+[ RUN      ] NormalizationSmoke.DistributedLayerNormEndToEnd
+2026-12-18 06:16:25.109 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:25.109 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:25.111 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:25.111 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedLayerNormEndToEnd (4472 ms)
+[ RUN      ] NormalizationSmoke.DistributedRmsNormStats
+2026-12-18 06:16:29.582 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:29.582 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:29.583 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:29.583 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedRmsNormStats (2982 ms)
+[ RUN      ] NormalizationSmoke.DistributedRmsNormEndToEnd
+2026-12-18 06:16:32.565 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:32.565 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:32.566 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:32.566 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedRmsNormEndToEnd (3619 ms)
+[ RUN      ] NormalizationSmoke.DistributedRmsNorm2DGridStats
+2026-12-18 06:16:36.185 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:36.185 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:36.186 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:36.186 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedRmsNorm2DGridStats (3169 ms)
+[ RUN      ] NormalizationSmoke.DistributedRmsNorm2DGrid
+2026-12-18 06:16:39.354 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:39.354 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:39.355 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:39.355 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedRmsNorm2DGrid (3518 ms)
+[ RUN      ] NormalizationSmoke.DistributedPreResidualFused
+2026-12-18 06:16:42.872 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:42.872 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:42.873 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:42.874 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedPreResidualFused (3399 ms)
+[ RUN      ] NormalizationSmoke.DistributedPostGammaBeta
+2026-12-18 06:16:46.271 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:46.271 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:46.273 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:46.273 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedPostGammaBeta (5072 ms)
+[ RUN      ] NormalizationSmoke.DistributedLayerNormPostWelford
+2026-12-18 06:16:51.344 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:16:51.344 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:16:51.345 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:16:51.345 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.DistributedLayerNormPostWelford (8904 ms)
+[ RUN      ] NormalizationSmoke.DistributedLayerNormPostWelford2DGridRejected
+2026-12-18 06:17:00.249 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:00.249 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:00.251 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:00.251 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-18 06:17:00.252 | critical |          Always | TT_FATAL: Welford layernorm variation does not support 2D core grid. (assert.hpp:104)
+[       OK ] NormalizationSmoke.DistributedLayerNormPostWelford2DGridRejected (6 ms)
+[ RUN      ] NormalizationSmoke.GroupNormNoMcastInterleaved
+2026-12-18 06:17:00.255 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:00.255 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:00.256 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:00.256 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+Building trisc0, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=2 -DUCK_CHLKC_UNPACK -DCOMPILE_FOR_TRISC=0 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/17368510999761880688/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/17368510999761880688/trisc0/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/17368510999761880688/trisc0/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_unpack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:26,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+Building trisc2, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=4 -DUCK_CHLKC_PACK -DCOMPILE_FOR_TRISC=2 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/17368510999761880688/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/17368510999761880688/trisc2/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/17368510999761880688/trisc2/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_pack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:21,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+Building trisc1, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=3 -DUCK_CHLKC_MATH -DCOMPILE_FOR_TRISC=1 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/17368510999761880688/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/17368510999761880688/trisc1/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/17368510999761880688/trisc1/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_math.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:16,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+[       OK ] NormalizationSmoke.GroupNormNoMcastInterleaved (5945 ms)
+[ RUN      ] NormalizationSmoke.GroupNormMcastInterleaved
+2026-12-18 06:17:06.200 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:06.200 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:06.202 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:06.202 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+Building trisc0, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=2 -DUCK_CHLKC_UNPACK -DCOMPILE_FOR_TRISC=0 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/12409643726731421099/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/12409643726731421099/trisc0/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/12409643726731421099/trisc0/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_unpack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:26,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+Building trisc0, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=2 -DUCK_CHLKC_UNPACK -DCOMPILE_FOR_TRISC=0 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/16908162060547660900/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/16908162060547660900/trisc0/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/16908162060547660900/trisc0/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_unpack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:26,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+Building trisc2, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=4 -DUCK_CHLKC_PACK -DCOMPILE_FOR_TRISC=2 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/12409643726731421099/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/12409643726731421099/trisc2/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/12409643726731421099/trisc2/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_pack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:21,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+Building trisc2, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=4 -DUCK_CHLKC_PACK -DCOMPILE_FOR_TRISC=2 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/16908162060547660900/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/16908162060547660900/trisc2/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/16908162060547660900/trisc2/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_pack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:21,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+Building trisc1, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=3 -DUCK_CHLKC_MATH -DCOMPILE_FOR_TRISC=1 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/12409643726731421099/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/12409643726731421099/trisc1/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/12409643726731421099/trisc1/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_math.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:16,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+Building trisc1, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=3 -DUCK_CHLKC_MATH -DCOMPILE_FOR_TRISC=1 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm/16908162060547660900/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/16908162060547660900/trisc1/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm/16908162060547660900/trisc1/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_math.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:16,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:285:10: warning: variable 'apply_gamma_beta' set but not used [-Wunused-but-set-variable=]
+  285 |     bool apply_gamma_beta[block_w];
+      |          ^~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:364:20: warning: variable 'input_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  364 |     constexpr auto input_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:385:20: warning: variable 'reread_write_out_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  385 |     constexpr auto reread_write_out_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:392:20: warning: variable 'inbeta_strided_col_input' set but not used [-Wunused-but-set-variable=]
+  392 |     constexpr auto inbeta_strided_col_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:423:20: warning: variable 'outgamma_strided_output' set but not used [-Wunused-but-set-variable=]
+  423 |     constexpr auto outgamma_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm.cpp:429:20: warning: variable 'outbeta_strided_output' set but not used [-Wunused-but-set-variable=]
+  429 |     constexpr auto outbeta_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+[       OK ] NormalizationSmoke.GroupNormMcastInterleaved (5837 ms)
+[ DISABLED ] NormalizationSmoke.DISABLED_GroupNormMultiRowTileWideC
+[ RUN      ] NormalizationSmoke.GroupNormShardedBlock1x1
+2026-12-18 06:17:12.038 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:12.038 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:12.039 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:12.039 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+Building brisc, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow -include /home/lu_zero/.cache/tt-metal-cache/pch/23e0a26385954366/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=0 -DCOMPILE_FOR_BRISC -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DCOMPUTE_OWNS_EX_PARTIAL=1 -DTILIZE_IN=1 -DUNTILIZE_OUT=1 -DNOC_INDEX=0 -DNOC_MODE=0 -DFULL_KERNEL_NAME="reader_mcast_sender_unary_sharded_gn_v2/18012099536470343353/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/reader_mcast_sender_unary_sharded_gn_v2/18012099536470343353/brisc/brisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/brisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/reader_mcast_sender_unary_sharded_gn_v2/18012099536470343353/brisc/brisck.3918277206677167032_43653.d
+In file included from ../kernel_includes.hpp:4,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/brisck.cc:23:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:50:14: warning: variable 'mcast_first_group_dest_noc_start_x' set but not used [-Wunused-but-set-variable=]
+   50 |     uint32_t mcast_first_group_dest_noc_start_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:51:14: warning: variable 'mcast_first_group_dest_noc_start_y' set but not used [-Wunused-but-set-variable=]
+   51 |     uint32_t mcast_first_group_dest_noc_start_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:52:14: warning: variable 'mcast_first_group_dest_noc_end_x' set but not used [-Wunused-but-set-variable=]
+   52 |     uint32_t mcast_first_group_dest_noc_end_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:53:14: warning: variable 'mcast_first_group_dest_noc_end_y' set but not used [-Wunused-but-set-variable=]
+   53 |     uint32_t mcast_first_group_dest_noc_end_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:55:14: warning: variable 'mcast_last_group_dest_noc_start_x' set but not used [-Wunused-but-set-variable=]
+   55 |     uint32_t mcast_last_group_dest_noc_start_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:56:14: warning: variable 'mcast_last_group_dest_noc_start_y' set but not used [-Wunused-but-set-variable=]
+   56 |     uint32_t mcast_last_group_dest_noc_start_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:57:14: warning: variable 'mcast_last_group_dest_noc_end_x' set but not used [-Wunused-but-set-variable=]
+   57 |     uint32_t mcast_last_group_dest_noc_end_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:58:14: warning: variable 'mcast_last_group_dest_noc_end_y' set but not used [-Wunused-but-set-variable=]
+   58 |     uint32_t mcast_last_group_dest_noc_end_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:60:16: warning: variable 'noc_coord_x' set but not used [-Wunused-but-set-variable=]
+   60 |     const auto noc_coord_x = get_arg(args::noc_coord_x);
+      |                ^~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:61:16: warning: variable 'noc_coord_y' set but not used [-Wunused-but-set-variable=]
+   61 |     const auto noc_coord_y = get_arg(args::noc_coord_y);
+      |                ^~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:65:14: warning: variable 'num_mcast_cores_last_group' set but not used [-Wunused-but-set-variable=]
+   65 |     uint32_t num_mcast_cores_last_group = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~
+Building trisc0, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=2 -DUCK_CHLKC_UNPACK -DCOMPILE_FOR_TRISC=0 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm_sharded_v2/10405883048231734511/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/10405883048231734511/trisc0/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/10405883048231734511/trisc0/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_unpack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:26,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:233:20: warning: variable 'in_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  233 |     constexpr auto in_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:248:20: warning: variable 'in_strided_output' set but not used [-Wunused-but-set-variable=]
+  248 |     constexpr auto in_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~
+Building trisc2, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=4 -DUCK_CHLKC_PACK -DCOMPILE_FOR_TRISC=2 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm_sharded_v2/10405883048231734511/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/10405883048231734511/trisc2/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/10405883048231734511/trisc2/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_pack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:21,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:233:20: warning: variable 'in_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  233 |     constexpr auto in_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:248:20: warning: variable 'in_strided_output' set but not used [-Wunused-but-set-variable=]
+  248 |     constexpr auto in_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~
+Building trisc1, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=3 -DUCK_CHLKC_MATH -DCOMPILE_FOR_TRISC=1 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm_sharded_v2/10405883048231734511/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/10405883048231734511/trisc1/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/10405883048231734511/trisc1/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_math.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:16,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:233:20: warning: variable 'in_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  233 |     constexpr auto in_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:248:20: warning: variable 'in_strided_output' set but not used [-Wunused-but-set-variable=]
+  248 |     constexpr auto in_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~
+[       OK ] NormalizationSmoke.GroupNormShardedBlock1x1 (5690 ms)
+[ RUN      ] NormalizationSmoke.GroupNormShardedBlock1x1GammaBeta
+2026-12-18 06:17:17.728 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:17.728 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:17.730 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:17.730 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+Building brisc, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow -include /home/lu_zero/.cache/tt-metal-cache/pch/23e0a26385954366/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=0 -DCOMPILE_FOR_BRISC -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DCOMPUTE_OWNS_EX_PARTIAL=1 -DFUSE_BETA=1 -DFUSE_GAMMA=1 -DTILIZE_IN=1 -DUNTILIZE_OUT=1 -DNOC_INDEX=0 -DNOC_MODE=0 -DFULL_KERNEL_NAME="reader_mcast_sender_unary_sharded_gn_v2/16233817985459222994/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/reader_mcast_sender_unary_sharded_gn_v2/16233817985459222994/brisc/brisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/brisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/reader_mcast_sender_unary_sharded_gn_v2/16233817985459222994/brisc/brisck.3918277206677167032_43653.d
+In file included from ../kernel_includes.hpp:4,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/brisck.cc:23:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:50:14: warning: variable 'mcast_first_group_dest_noc_start_x' set but not used [-Wunused-but-set-variable=]
+   50 |     uint32_t mcast_first_group_dest_noc_start_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:51:14: warning: variable 'mcast_first_group_dest_noc_start_y' set but not used [-Wunused-but-set-variable=]
+   51 |     uint32_t mcast_first_group_dest_noc_start_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:52:14: warning: variable 'mcast_first_group_dest_noc_end_x' set but not used [-Wunused-but-set-variable=]
+   52 |     uint32_t mcast_first_group_dest_noc_end_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:53:14: warning: variable 'mcast_first_group_dest_noc_end_y' set but not used [-Wunused-but-set-variable=]
+   53 |     uint32_t mcast_first_group_dest_noc_end_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:55:14: warning: variable 'mcast_last_group_dest_noc_start_x' set but not used [-Wunused-but-set-variable=]
+   55 |     uint32_t mcast_last_group_dest_noc_start_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:56:14: warning: variable 'mcast_last_group_dest_noc_start_y' set but not used [-Wunused-but-set-variable=]
+   56 |     uint32_t mcast_last_group_dest_noc_start_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:57:14: warning: variable 'mcast_last_group_dest_noc_end_x' set but not used [-Wunused-but-set-variable=]
+   57 |     uint32_t mcast_last_group_dest_noc_end_x = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:58:14: warning: variable 'mcast_last_group_dest_noc_end_y' set but not used [-Wunused-but-set-variable=]
+   58 |     uint32_t mcast_last_group_dest_noc_end_y = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:60:16: warning: variable 'noc_coord_x' set but not used [-Wunused-but-set-variable=]
+   60 |     const auto noc_coord_x = get_arg(args::noc_coord_x);
+      |                ^~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:61:16: warning: variable 'noc_coord_y' set but not used [-Wunused-but-set-variable=]
+   61 |     const auto noc_coord_y = get_arg(args::noc_coord_y);
+      |                ^~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/dataflow/reader_mcast_sender_unary_sharded_gn_v2.cpp:65:14: warning: variable 'num_mcast_cores_last_group' set but not used [-Wunused-but-set-variable=]
+   65 |     uint32_t num_mcast_cores_last_group = 0;
+      |              ^~~~~~~~~~~~~~~~~~~~~~~~~~
+Building trisc0, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=2 -DUCK_CHLKC_UNPACK -DCOMPILE_FOR_TRISC=0 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm_sharded_v2/15021886493896612470/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/15021886493896612470/trisc0/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/15021886493896612470/trisc0/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_unpack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:26,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:233:20: warning: variable 'in_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  233 |     constexpr auto in_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:248:20: warning: variable 'in_strided_output' set but not used [-Wunused-but-set-variable=]
+  248 |     constexpr auto in_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~
+Building trisc2, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=4 -DUCK_CHLKC_PACK -DCOMPILE_FOR_TRISC=2 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm_sharded_v2/15021886493896612470/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/15021886493896612470/trisc2/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/15021886493896612470/trisc2/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_pack.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:21,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:233:20: warning: variable 'in_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  233 |     constexpr auto in_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:248:20: warning: variable 'in_strided_output' set but not used [-Wunused-but-set-variable=]
+  248 |     constexpr auto in_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~
+Building trisc1, compile step:
+/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O3 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh-tensix -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/src/ -I/tmp/ttmetal-freshen-20261218/src/ttnn -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/src/runtime/sfpi/include -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/src/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/llk_api/llk_sfpu -I/tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute -include /home/lu_zero/.cache/tt-metal-cache/pch/d02fc4ce6ce7eb50/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=3 -DUCK_CHLKC_MATH -DCOMPILE_FOR_TRISC=1 -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DFULL_KERNEL_NAME="groupnorm_sharded_v2/15021886493896612470/" -include named_ct_arg_map_generated.h -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/15021886493896612470/trisc1/trisck.3918277206677167032_43653.o /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/groupnorm_sharded_v2/15021886493896612470/trisc1/trisck.3918277206677167032_43653.d
+In file included from ../chlkc_math.cpp:6,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/ckernels/blackhole/metal/common/chlkc_list.h:16,
+                 from /tmp/ttmetal-freshen-20261218/src/tt_metal/hw/firmware/src/tt-1xx/trisck.cc:16:
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:233:20: warning: variable 'in_strided_block_input' set but not used [-Wunused-but-set-variable=]
+  233 |     constexpr auto in_strided_block_input = ckl::input(
+      |                    ^~~~~~~~~~~~~~~~~~~~~~
+/tmp/ttmetal-freshen-20261218/src/ttnn/cpp/ttnn/operations/normalization/groupnorm/device/kernels/compute/groupnorm_sharded_v2.cpp:248:20: warning: variable 'in_strided_output' set but not used [-Wunused-but-set-variable=]
+  248 |     constexpr auto in_strided_output = ckl::output(
+      |                    ^~~~~~~~~~~~~~~~~
+[       OK ] NormalizationSmoke.GroupNormShardedBlock1x1GammaBeta (6289 ms)
+[ RUN      ] NormalizationSmoke.GroupNormWelfordInterleaved
+2026-12-18 06:17:24.018 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:24.018 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:24.019 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:24.019 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.GroupNormWelfordInterleaved (5152 ms)
+[ RUN      ] NormalizationSmoke.GroupNormWelfordAutoNumOutBlocksPlan
+2026-12-18 06:17:29.171 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:29.171 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:29.172 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:29.172 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.GroupNormWelfordAutoNumOutBlocksPlan (2 ms)
+[ DISABLED ] NormalizationSmoke.DISABLED_GroupNormInputMask
+[ RUN      ] NormalizationSmoke.BatchNormInferenceFpu
+2026-12-18 06:17:29.173 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:29.173 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:29.174 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:29.174 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.BatchNormInferenceFpu (4827 ms)
+[ RUN      ] NormalizationSmoke.BatchNormInferenceSfpu
+2026-12-18 06:17:34.001 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:34.001 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:34.002 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:34.002 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.BatchNormInferenceSfpu (8435 ms)
+[ RUN      ] NormalizationSmoke.BatchNormRunningStatsUpdate
+2026-12-18 06:17:42.436 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:42.436 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:42.437 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:42.437 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.BatchNormRunningStatsUpdate (5171 ms)
+[ RUN      ] NormalizationSmoke.BatchNormMultiChannel
+2026-12-18 06:17:47.608 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:47.608 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:47.610 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:47.610 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.BatchNormMultiChannel (7410 ms)
+[ RUN      ] NormalizationSmoke.BatchNormPreallocatedOutput
+2026-12-18 06:17:55.019 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:17:55.019 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:17:55.020 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:17:55.020 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+[       OK ] NormalizationSmoke.BatchNormPreallocatedOutput (6090 ms)
+[----------] 42 tests from NormalizationSmoke (194789 ms total)
+
+[----------] Global test environment tear-down
+[==========] 42 tests from 1 test suite ran. (195727 ms total)
+[  PASSED  ] 42 tests.
+
+  YOU HAVE 3 DISABLED TESTS
+
+2026-12-18 06:18:01.133 | info     |    BuildKernels | JIT cache stats: 9/203 hits (4.4%) [9 cached, 12 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-18 06:18:01.133 | info     |    BuildKernels | JIT telemetry: 47 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-18 06:18:01.148 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-18 06:18:01.148 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-18 06:18:01.203 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-18 06:18:01.203 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-18 06:18:01.203 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+command rc=0

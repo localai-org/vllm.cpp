@@ -1,0 +1,75 @@
+tt-smi -r 0 rc=0
+Running main() from gmock_main.cc
+Note: Google Test filter = TTNNFixtureWithDevice.TestGenericOpMatmul:QueryOpConstraints/MatmulOpIfTest.Matmul/*
+[==========] Running 4 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from TTNNFixtureWithDevice
+[ RUN      ] TTNNFixtureWithDevice.TestGenericOpMatmul
+2026-12-18 06:19:39.666 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-18 06:19:39.666 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-18 06:19:39.666 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:19:39.666 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:19:39.669 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:19:39.669 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-18 06:19:39.670 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-18 06:19:39.670 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-18 06:19:39.670 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-18 06:19:39.670 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-18 06:19:39.671 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-18 06:19:39.708 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-18 06:19:39.783 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+2026-12-18 06:19:39.784 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:19:39.784 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:19:39.785 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:19:39.785 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-18 06:19:39.785 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-18 06:19:39.785 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-18 06:19:39.785 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+/tmp/ttmetal-freshen-20261218/src/tests/ttnn/unit_tests/gtests/test_generic_op.cpp:479: Skipped
+
+[  SKIPPED ] TTNNFixtureWithDevice.TestGenericOpMatmul (887 ms)
+[----------] 1 test from TTNNFixtureWithDevice (887 ms total)
+
+[----------] 3 tests from QueryOpConstraints/MatmulOpIfTest
+[ RUN      ] QueryOpConstraints/MatmulOpIfTest.Matmul/0
+2026-12-18 06:19:40.678 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:19:40.678 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:19:40.680 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:19:40.680 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+/tmp/ttmetal-freshen-20261218/src/tests/ttnn/unit_tests/gtests/test_graph_query_op_constraints.cpp:743: Skipped
+
+[  SKIPPED ] QueryOpConstraints/MatmulOpIfTest.Matmul/0 (2 ms)
+[ RUN      ] QueryOpConstraints/MatmulOpIfTest.Matmul/1
+2026-12-18 06:19:40.681 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:19:40.681 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:19:40.681 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:19:40.682 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+/tmp/ttmetal-freshen-20261218/src/tests/ttnn/unit_tests/gtests/test_graph_query_op_constraints.cpp:743: Skipped
+
+[  SKIPPED ] QueryOpConstraints/MatmulOpIfTest.Matmul/1 (1 ms)
+[ RUN      ] QueryOpConstraints/MatmulOpIfTest.Matmul/2
+2026-12-18 06:19:40.682 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 06:19:40.682 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 06:19:40.684 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 06:19:40.684 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+/tmp/ttmetal-freshen-20261218/src/tests/ttnn/unit_tests/gtests/test_graph_query_op_constraints.cpp:743: Skipped
+
+[  SKIPPED ] QueryOpConstraints/MatmulOpIfTest.Matmul/2 (1 ms)
+[----------] 3 tests from QueryOpConstraints/MatmulOpIfTest (6 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 2 test suites ran. (1037 ms total)
+[  PASSED  ] 0 tests.
+[  SKIPPED ] 4 tests, listed below:
+[  SKIPPED ] TTNNFixtureWithDevice.TestGenericOpMatmul
+[  SKIPPED ] QueryOpConstraints/MatmulOpIfTest.Matmul/0
+[  SKIPPED ] QueryOpConstraints/MatmulOpIfTest.Matmul/1
+[  SKIPPED ] QueryOpConstraints/MatmulOpIfTest.Matmul/2
+2026-12-18 06:19:40.703 | info     |    BuildKernels | JIT cache stats: 8/8 hits (100.0%) [8 cached, 6 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-18 06:19:40.703 | info     |    BuildKernels | JIT telemetry: 37 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-18 06:19:40.716 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-18 06:19:40.716 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-18 06:19:40.791 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-18 06:19:40.791 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-18 06:19:40.791 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+command rc=0

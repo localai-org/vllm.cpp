@@ -150,8 +150,12 @@ canary is not claimed fully green.
 ## Gate matrix (completed 2026-12-18)
 
 The full gate enumeration of the row, one leg per line. `Result` is exactly one
-of PASS, FAIL, SKIP, WAIVED or PENDING; a SKIP is never a PASS. Logs are under
-`/tmp/ttmetal-freshen-20261218/matrix-logs/` unless they predate the matrix.
+of PASS, FAIL, SKIP, WAIVED or PENDING; a SKIP is never a PASS. Every log the
+table names is committed beside this file in this directory, byte-identical to
+the run it records: legs 7-8 and 11-22 were produced under
+`/tmp/ttmetal-freshen-20261218/matrix-logs/`, legs 4-5 and the leg-1 relink log
+directly under `/tmp/ttmetal-freshen-20261218/`. Legs 9-10 cite their prior
+logs by provenance only; leg 3 honestly records that its log was not retained.
 
 | # | Leg | Result | Log |
 |---|---|---|---|
@@ -244,7 +248,7 @@ The vllm.cpp build against the new install
 green. After the rebase onto `62e866150`, `ninja -C build-tt-9cca
 test_tenstorrent_backend -j 32` (configured with `-DVLLM_CPP_TENSTORRENT=ON` and
 `CMAKE_PREFIX_PATH=/tmp/ttmetal-freshen-20261218/install/lib64/cmake;/tmp/ttmetal-freshen-20261218/install/share/cmake`)
-relinked green in 15.8 s, rc=0 (log
+relinked green in 15.8 s, rc=0 (log `build-after-rebase.log`, produced at
 `/tmp/ttmetal-freshen-20261218/build-after-rebase.log`).
 
 ## Owed

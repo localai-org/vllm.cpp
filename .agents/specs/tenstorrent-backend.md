@@ -290,5 +290,5 @@ pin is a descendant, 731 commits forward and 0 in the other direction.
 `src/vt/tenstorrent/tt_tensor_spec_compat.hpp:1`; the 2026-12-18 advance
 updates that comment. The gate matrix, the same-binary A/B waiver and the
 ratified Qwen3.5-0.8B anchor re-record are in
-`.agents/evidence/tt-metal-pin-advance-20261218.md`; the advance issue is
+`.agents/evidence/tt-metal-pin-advance-20261218/PROCESS.md`; the advance issue is
 `ISSUE-LOCAL-01MA3ZEF689C224PRSSBRFE5ZY`.
