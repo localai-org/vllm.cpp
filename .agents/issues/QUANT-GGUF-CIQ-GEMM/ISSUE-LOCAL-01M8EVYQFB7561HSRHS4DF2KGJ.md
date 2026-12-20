@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01M8EVYQFB7561HSRHS4DF2KGJ
 Title: GemmTileQ8_0 uses vmlaq_f32 where ggml accumulates separately; bit-proof vs ggml_gemm_q8_0_4x8_q8_0 fails on 73% of outputs
 Row: QUANT-GGUF-CIQ-GEMM
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-11-27
 Updated: 2026-11-27
-Closed: -
+Closed: 2026-12-20
 
 ## Problem
 
@@ -16,4 +16,14 @@ Bit-proof of vt::cpu::QuantRepackMatmul (cpu_quant_repack_arm.cpp:185, transcrib
 
 ## Resolution
 
--
+- 2026-12-20: the tree falsifies this issue's premise. The fused
+  accumulation this issue demanded landed via the NEW-CANDIDATE-PORTS lane
+  (commit 68032236e, 2026-12-05): spec
+  .agents/specs/quant-gemm-q80-fma-seam-fix.md is on main, and
+  src/vt/cpu/cpu_quant_repack_arm.cpp:118-120 accumulates through vfmaq_f32
+  inside GemmTileQ8_0 (:82), mirroring ggml_gemm_q8_0_4x8_q8_0's
+  separate-accumulate contract, with its test and evidence landing in the
+  same change. The 2026-12-20 recovery audit re-checked the
+  row/QUANT-GGUF-CIQ-GEMM-gemm-q80-fma branch against main and found every
+  commit patch-equivalent to landed content; the branch is deleted. The
+  issue closes as satisfied-by-the-tree, not re-specced.

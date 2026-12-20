@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01M8YQDYH3VXBTFYP7Q2JH6D39
 Title: kolibri11-u3: the oracle's ignore_eos capture bans EOG tokens with -inf logit bias; the engine samples them
 Row: MODEL-TEXT-kolibri-1-1-kolibri1-1-for-causal-lm
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-03
 Updated: 2026-12-03
-Closed: -
+Closed: 2026-12-20
 
 ## Problem
 
@@ -16,4 +16,13 @@ The 24-gate ignore_eos legs diverge at deep j because the pinned llama.cpp golde
 
 ## Resolution
 
--
+- 2026-12-20: the tree falsifies this issue's premise. The EOG parity knob
+  and its outcome landed via the KOLIBRI11-U3-EOG-PARITY-GATE work (feat
+  c06fd5600, outcome records 489b78417 moving kolibri 18/24 to 24/24 greedy);
+  the engine-matrix SPEC-BPE-QUADRATIC-MERGE row is DONE on main
+  (.agents/specs/kolibri-1-1-u3-indexed-attention.md:79-102,
+  engine-matrix.md:289), and the evidence set is committed under
+  .agents/evidence/kolibri11-u3-20261125/ (11 ignore_eos references). The
+  2026-12-20 recovery audit found the row/...-EOG-PARITY-GATE branch had ZERO
+  branch-unique files against main; the branch is deleted. The issue closes
+  as satisfied-by-the-tree.
