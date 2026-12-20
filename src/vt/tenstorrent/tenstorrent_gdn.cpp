@@ -91,6 +91,12 @@ void GdnPostConvKernel(Queue& q, Tensor& q_out, Tensor& k_out, Tensor& v_out,
     return ttnn::multiply(rows, inv);
   };
   ttnn::Tensor q_dev = l2(q2), k_dev = l2(k2), v_dev = ttnn::reshape(v2, ttnn::Shape({t * hv, dv}));
+  // The q/k/v chains run in the bf16 staging dtype; an f32 destination needs
+  // an f32 shadow or EnsureHostBytes half-writes the n*4 host buffer (the
+  // g/beta commits below are f32 end to end and need no widening).
+  if (q_out.dtype == DType::kF32) q_dev = ttnn::typecast(std::move(q_dev), ttnn::DataType::FLOAT32);
+  if (k_out.dtype == DType::kF32) k_dev = ttnn::typecast(std::move(k_dev), ttnn::DataType::FLOAT32);
+  if (v_out.dtype == DType::kF32) v_dev = ttnn::typecast(std::move(v_dev), ttnn::DataType::FLOAT32);
   CommitDeviceLogical2D(q_out, q_dev, t * hk, dk);
   CommitDeviceLogical2D(k_out, k_dev, t * hk, dk);
   CommitDeviceLogical2D(v_out, std::move(v_dev), t * hv, dv);
@@ -1446,6 +1452,10 @@ void L2NormKernel(Queue&, Tensor& out, const Tensor& x, const L2NormArgs& args) 
   ttnn::Tensor denom = ttnn::add(s, args.eps);
   ttnn::Tensor inv = ttnn::rsqrt(denom);
   ttnn::Tensor dev_y = ttnn::multiply(dev_x, inv);
+  // The host readback writes the SHADOW's dtype (EnsureHostBytes), so an f32
+  // destination needs an f32 shadow (ClampSquareReluKernel does the same
+  // widening); a bf16 shadow would half-write the n*4 host buffer.
+  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
   CommitDeviceLogical2D(out, std::move(dev_y), rows, d);
 }
 
@@ -1648,6 +1658,11 @@ void RmsNormGatedKernel(Queue&, Tensor& out, const Tensor& x, const Tensor& gate
       wr(pfx + "_w.f32", dev_w.to_vector<float>());
     }
   }
+  // The norm chain runs in the bf16 staging dtype; an f32 destination needs
+  // an f32 shadow or EnsureHostBytes half-writes the n*4 host buffer. This
+  // sits AFTER the [NORM-PRECOMMIT] probe so the instrument keeps dumping the
+  // un-widened shadow the spec step pairs with its device trace.
+  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
   CommitDeviceLogical2D(out, std::move(dev_y), rows, d);
   if (norm_probe && nm_dc < 2) {
     char tag[64];
