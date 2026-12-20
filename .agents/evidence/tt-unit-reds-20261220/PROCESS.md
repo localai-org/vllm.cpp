@@ -71,6 +71,23 @@ record; a sanitized change to those files must not cite this lane as green.
   failures). The reviewer verified the base binary byte-identical
   (`d90061c1`) and the 13 persistent reds base-identical. The missing
   records this file closes were the review's blocker and should-fix items.
+- 2026-12-20: the class-A campaign fixed the eight remaining G1 sites, the
+  kAdd pair, and rewrote the case-13 refusal test (row
+  `row/BACKEND-TENSTORRENT-classa-g1`, rebased onto the kRelu merge). Post-
+  rebase FULL gate: 141 cases, 136 passed, 5 failed -- kRelu and kQkvSplit are
+  GREEN (inherited from the kRelu widening; see the kQkvSplit note below), and
+  the 5 are exactly this record's dispositioned/intermittent set: scatter
+  refusal, kMatmulBT warm, unsynced staging, RAC capture-safe, SMALL-WINDOW
+  sweep. Wave canaries w1/w2/w3 and nemochonk green on the same tree. The
+  campaign's dated resolutions live in the canonical issues
+  (01MA9P6ZVJCFFXBD4EKHPPJCA4, 01MA9P6C57NY9R0HJGX83P891S, 01M9GJ9HTN0WWRN8X7S07DAGJ2);
+  the lane's parallel-filed duplicates were retired and one remainder issue
+  was closed as falsified after the rebase.
+- 2026-12-20 (correction to the table above): kQkvSplit's disappearance from
+  the failing set is INHERITED, not fixed in place -- QkvSplitKernel still
+  commits without widening and passes only because the kRelu widening gives
+  its packed qkv slot an f32 shadow. A future caller feeding it a bf16 shadow
+  reintroduces the defect; the boundary is recorded in the kAdd issue.
 - 2026-12-20: the intermittent flip is measured, not assumed: the
   pin-advance full log (`01-full-test_tenstorrent_backend-new.log`) contains
   all three intermittent cases passing on 2026-12-18 under identical case
