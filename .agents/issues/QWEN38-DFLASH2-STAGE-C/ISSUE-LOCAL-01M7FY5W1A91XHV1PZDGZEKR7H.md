@@ -7,7 +7,7 @@ GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-11-15
-Updated: 2026-11-20
+Updated: 2026-12-20
 Closed: -
 
 ## Problem
@@ -609,3 +609,44 @@ clobber is exactly one BFP8 tile-0 exponent header per bank — a pack/copy
 writer's tile-0 output). W33 named in the README: device-side runtime-arg
 echo (post-launch readback of worker L1 arg regions, scanned against the
 canary's victim windows). No fix this wave; DNR stays DEFAULT-ON.
+
+## W35 (2026-12-20): the hunt chain recovered onto main at pin 9cca6a3e893 — re-adjudicated, NOT fixed, one stale adjudication corrected
+
+The 12 unmerged hunt commits were recovered onto origin/main `05309ad4c`
+(`row/QWEN38-DFLASH2-STAGE-C-HUNT-W31-LAND`) with the class-A widening kept
+and the W25/W26/W27/W34 repair arms adapted onto it, and the raw-byte
+instruments ported to the new pin's `ttnn::read_buffer`/`write_buffer`
+(the `detail::` buffer APIs are gone at `9cca6a3e893`). Evidence:
+`docs/bench-evidence/qwen38-dflash2-stage-c-w35-recovery-20261220/`.
+
+Findings, all measured solo-process under the device ritual:
+
+1. **The defect this issue names is NOT fixed at the new pin.** The
+   focused unit case `kMatmulBT M=9 bfp8 with unsynced staging temporary`
+   (body byte-identical to main's) fails at the recovered head in all
+   four knob quadrants (garbage seqs `2 5 6 7 8` with the scratch staging
+   on, `2 4 5 6 8` with it off; max_abs `1.59507e+38`), and — the new
+   control — fails on PURE MAIN `05309ad4c` with the byte-identical
+   `[2 4 5 6 8]`. The pin-advance matrix's leg-6 PASS for this case was a
+   RUN-SHAPE artifact (a 49-case single-process subset); the hazard
+   reproduces on both trees solo. The head is not a regression; the
+   BFP8-active spec geometry remains open.
+2. **The W34 staging-scratch fix lands as OLD-pin evidence, correctly
+   scoped.** Its README names its own pin (`74bb2db5471`). At
+   `9cca6a3e893` it compiles and runs (via the adapted instruments), but
+   the solo unit replay does not pass with it on — the surviving
+   mechanism at this pin is NOT the staging-temp recycle the W34 bisect
+   convicted.
+3. **The 27B anchor the pin-advance matrix recorded FAIL is STALE at
+   current main.** Measured now at the same checkpoint
+   (`unsloth/Qwen3.8-27B-GGUF fe1e2a23`, size-verified) and pin: pure
+   main `05309ad4c` PASSES 147/147, the recovered head PASSES 147/147
+   with `VT_TT_BFP8_SCRATCH=1` and with `=0`. The staging layer is
+   inactive in that path (`VT_TT_WEIGHT_RESIDENCY` unset), so the anchor
+   never sees the fix — the class-A lane already repaired the drift
+   matrix leg 19 adjudicated as pre-existing.
+
+State stays OPEN: the drafter-ON degeneration's surviving mechanism at
+`9cca6a3e893` is the next diagnosis (the solo unit replay is the
+deterministic entry point). The recovery's disposition table, the knob
+quadrants and the three anchor legs are in the W35 README.

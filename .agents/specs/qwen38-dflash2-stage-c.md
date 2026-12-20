@@ -136,3 +136,13 @@ One pull request for the whole stage (the stage-A/B pattern); branch
 - Greedy divergence at W4: STOP.
 - W4 acceptance below breakeven: record honestly, close the row DONE
   with the loss, keep the arm behind its knob.
+
+## Owed
+
+- `kIndexSelect` f32 arm on Tenstorrent (from the deleted
+  `row/QWEN38-DFLASH2-STAGE-C-verify-fix` branch): NOT ported by the W35
+  recovery — the drafter-ON legs run the DIRECT arm, which never reaches
+  the selector's f32 sample-row gather
+  (`src/vllm/v1/worker/gpu/spec_decode/dflash2/speculator.cpp:206-215`);
+  the TT refusal stands at `src/vt/tenstorrent/tenstorrent_ops.cpp:1878`.
+  Owed when the selector arm lands on TT.
