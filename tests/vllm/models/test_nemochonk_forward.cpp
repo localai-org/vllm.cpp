@@ -141,7 +141,11 @@ NemoChonkConfig TinyConfig(const std::string& pattern) {
         {"num_attention_heads", 2},
         {"patch_size", 4},
         {"image_size", 8},
-        {"spatial_merge_size", 1}}},
+        {"spatial_merge_size", 1},
+        // Values of the pinned tests/fixtures/nemochonk/params.json:59-61.
+        {"image_token_id", 10},
+        {"image_break_token_id", 12},
+        {"image_end_token_id", 13}}},
       {"quantization",
        {{"qformat_weight", "fp8_e4m3"},
         {"qscheme_weight", "BLOCK"},
