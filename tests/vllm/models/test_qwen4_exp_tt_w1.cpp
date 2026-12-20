@@ -30,6 +30,7 @@
 #include "vt/dtype.h"
 #include "vt/ops.h"
 #include "vt/tensor.h"
+#include "vt/tenstorrent/tenstorrent_device.h"  // DebugSlotStateOf
 
 using vt::Backend;
 using vt::Device;
@@ -75,6 +76,29 @@ std::vector<float> ReadBack(Backend& backend, Queue& q, void* mem, int64_t n,
     backend.Copy(q, out.data(), mem, out.size() * sizeof(float));
   }
   return out;
+}
+
+// The device-arm engagement probe: after a priming device op, read the shadow at
+// its OWN width and check it holds the input. The width is the slot's real
+// device dtype (DebugSlotStateOf), never an assumption: a committed shadow
+// carries its op's destination dtype, and kRelu on an f32 tensor has left an f32
+// shadow since its widening (ISSUE-LOCAL-01MA3VX6HBM5DV0ZATE5S6EAD0). If the op
+// did not install a device shadow, the readback is the untouched host bytes and
+// the case must not pass as if the device arm ran: a missing shadow is read at
+// bf16 width, which those f32 bytes do not reproduce.
+void RequireDeviceShadow(Backend& backend, Queue& q, const Tensor& t, void* mem,
+                         const std::vector<float>& expect) {
+  const vt::tenstorrent::DebugSlotState slot =
+      vt::tenstorrent::DebugSlotStateOf(t);
+  // dev_dtype is int(ttnn::DataType): BFLOAT16 = 0, FLOAT32 = 1.
+  const bool f32_shadow = slot.device_current && slot.dev_dtype == 1;
+  MESSAGE("device-shadow probe: dev_dtype=" << slot.dev_dtype
+          << " device_current=" << (slot.device_current ? "yes" : "no")
+          << ", read at " << (f32_shadow ? "f32" : "bf16"));
+  const std::vector<float> got =
+      ReadBack(backend, q, mem, static_cast<int64_t>(expect.size()),
+               f32_shadow ? DType::kF32 : DType::kBF16);
+  CHECK(MaxAbsDiff(got, expect) == 0.0f);
 }
 
 }  // namespace
@@ -148,7 +172,8 @@ TEST_CASE("kTENSTORRENT kMulScalar matches the CPU reference") {
                                    Device{DeviceType::kTENSTORRENT, 0}, {Rows, D});
     Tensor to = Tensor::Contiguous(mem_o, DType::kBF16,
                                    Device{DeviceType::kTENSTORRENT, 0}, {Rows, D});
-    // kRelu installs a device shadow; positive input => it is the identity.
+    // kRelu installs a device shadow, f32 because its destination is f32;
+    // positive input => it is the identity.
     vt::Relu(q, tx, tx);
     vt::MulScalar(q, to, tx, Scalar);
     out = ReadBack(backend, q, mem_o, Rows * D, DType::kBF16);
@@ -268,10 +293,9 @@ void RunVHeadPermute(bool device_path, bool inverse, int64_t prefix,
                                    Device{DeviceType::kTENSTORRENT, 0}, {T, N});
   if (device_path) {
     vt::Relu(q, tin, tin);  // installs a device shadow
-    // The shadow is bf16, so read it back at that width: EnsureHostBytes
-    // writes the SHADOW's dtype, not the f32 host tensor's.
-    const std::vector<float> primed = ReadBack(backend, q, mem_in, T * N, DType::kBF16);
-    CHECK(MaxAbsDiff(primed, src) == 0.0f);  // the shadow holds the input
+    // (b) width from the slot: kRelu's f32 destination leaves an f32 shadow.
+    // The shadow must hold the input.
+    RequireDeviceShadow(backend, q, tin, mem_in, src);
   }
   vt::VHeadPermute(q, tout, tin,
                    vt::VHeadPermuteArgs{prefix, K, R, W, inverse});

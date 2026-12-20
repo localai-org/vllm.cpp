@@ -29,6 +29,7 @@
 #include "vt/dtype.h"
 #include "vt/ops.h"
 #include "vt/tensor.h"
+#include "vt/tenstorrent/tenstorrent_device.h"  // DebugSlotStateOf
 
 using vt::Backend;
 using vt::Device;
@@ -76,14 +77,26 @@ std::vector<float> ReadBack(Backend& backend, Queue& q, void* mem, int64_t n,
   return out;
 }
 
-// The device-arm engagement probe: after a priming device op, read the shadow
-// at its own width and check it holds the input. If the op did not install a
-// device shadow, the readback is the untouched host bytes and the case must not
-// pass as if the device arm ran.
-void RequireDeviceShadow(Backend& backend, Queue& q, void* mem,
-                         const std::vector<float>& expect, DType shadow_dt) {
+// The device-arm engagement probe: after a priming device op, read the shadow at
+// its OWN width and check it holds the input. The width is the slot's real
+// device dtype (DebugSlotStateOf), never an assumption: a committed shadow
+// carries its op's destination dtype, and kRelu on an f32 tensor has left an f32
+// shadow since its widening (ISSUE-LOCAL-01MA3VX6HBM5DV0ZATE5S6EAD0). If the op
+// did not install a device shadow, the readback is the untouched host bytes and
+// the case must not pass as if the device arm ran: a missing shadow is read at
+// bf16 width, which those f32 bytes do not reproduce.
+void RequireDeviceShadow(Backend& backend, Queue& q, const Tensor& t, void* mem,
+                         const std::vector<float>& expect) {
+  const vt::tenstorrent::DebugSlotState slot =
+      vt::tenstorrent::DebugSlotStateOf(t);
+  // dev_dtype is int(ttnn::DataType): BFLOAT16 = 0, FLOAT32 = 1.
+  const bool f32_shadow = slot.device_current && slot.dev_dtype == 1;
+  MESSAGE("device-shadow probe: dev_dtype=" << slot.dev_dtype
+          << " device_current=" << (slot.device_current ? "yes" : "no")
+          << ", read at " << (f32_shadow ? "f32" : "bf16"));
   const std::vector<float> got =
-      ReadBack(backend, q, mem, static_cast<int64_t>(expect.size()), shadow_dt);
+      ReadBack(backend, q, mem, static_cast<int64_t>(expect.size()),
+               f32_shadow ? DType::kF32 : DType::kBF16);
   CHECK(MaxAbsDiff(got, expect) == 0.0f);
 }
 
@@ -137,7 +150,8 @@ void RunBatchedDot(bool device_path) {
     Tensor tb2 = DeviceTensor(mem_b, DType::kF32, {G, K});
     vt::Relu(q, ta2, ta2);
     vt::Relu(q, tb2, tb2);
-    RequireDeviceShadow(backend, q, mem_a, a, DType::kBF16);
+    // (b) width from the slot: kRelu's f32 destination leaves an f32 shadow.
+    RequireDeviceShadow(backend, q, ta2, mem_a, a);
   }
   vt::BatchedMatmul(q, to, ta, tb);
   const std::vector<float> got =
@@ -258,7 +272,9 @@ void RunPleGate(bool device_path, DType out_dtype) {
     // is bf16, so the probe reads it there; the score values are bf16-grid, so
     // the round trip is identity.
     vt::Add(q, ts, ts, tz);
-    RequireDeviceShadow(backend, q, mem_s, score, DType::kBF16);
+    // (b) width from the slot: kAdd still commits a bf16 shadow here
+    // (ISSUE-LOCAL-01M9GJ9HTN0WWRN8X7S07DAGJ2), so this reads bf16 for now.
+    RequireDeviceShadow(backend, q, ts, mem_s, score);
   }
   vt::Qwen4ExpPleGate(q, to, ts, tv, args);
   std::vector<float> got = ReadBack(backend, q, mem_o, T * W, out_dtype);
@@ -368,7 +384,8 @@ void RunPleConv(bool device_path, const ConvGeo& geo) {
   }
   if (device_path) {
     vt::Relu(q, tx, tx);
-    RequireDeviceShadow(backend, q, mem_x, x, DType::kBF16);
+    // (b) width from the slot: kRelu's f32 destination leaves an f32 shadow.
+    RequireDeviceShadow(backend, q, tx, mem_x, x);
   }
   vt::Qwen4ExpPleConv(q, to, tx, tw, ts, tq, rows.empty() ? nullptr : &ti, args);
   const std::vector<float> out =

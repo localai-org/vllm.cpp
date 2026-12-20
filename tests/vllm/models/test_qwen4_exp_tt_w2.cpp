@@ -81,13 +81,25 @@ std::vector<float> ReadBack(Backend& backend, Queue& q, void* mem, int64_t n,
 }
 
 // The device-arm engagement probe: after a priming device op, read the shadow at
-// its own width and check it holds the input. If the op did not install a device
-// shadow, the readback is the untouched host bytes and the case must not pass as
-// if the device arm ran.
-void RequireDeviceShadow(Backend& backend, Queue& q, void* mem,
-                         const std::vector<float>& expect, DType shadow_dt) {
+// its OWN width and check it holds the input. The width is the slot's real
+// device dtype (DebugSlotStateOf), never an assumption: a committed shadow
+// carries its op's destination dtype, and kRelu on an f32 tensor has left an f32
+// shadow since its widening (ISSUE-LOCAL-01MA3VX6HBM5DV0ZATE5S6EAD0). If the op
+// did not install a device shadow, the readback is the untouched host bytes and
+// the case must not pass as if the device arm ran: a missing shadow is read at
+// bf16 width, which those f32 bytes do not reproduce.
+void RequireDeviceShadow(Backend& backend, Queue& q, const Tensor& t, void* mem,
+                         const std::vector<float>& expect) {
+  const vt::tenstorrent::DebugSlotState slot =
+      vt::tenstorrent::DebugSlotStateOf(t);
+  // dev_dtype is int(ttnn::DataType): BFLOAT16 = 0, FLOAT32 = 1.
+  const bool f32_shadow = slot.device_current && slot.dev_dtype == 1;
+  MESSAGE("device-shadow probe: dev_dtype=" << slot.dev_dtype
+          << " device_current=" << (slot.device_current ? "yes" : "no")
+          << ", read at " << (f32_shadow ? "f32" : "bf16"));
   const std::vector<float> got =
-      ReadBack(backend, q, mem, static_cast<int64_t>(expect.size()), shadow_dt);
+      ReadBack(backend, q, mem, static_cast<int64_t>(expect.size()),
+               f32_shadow ? DType::kF32 : DType::kBF16);
   CHECK(MaxAbsDiff(got, expect) == 0.0f);
 }
 
@@ -136,7 +148,8 @@ void RunRmsNormGroup(bool device_path, bool gemma, DType out_dtype) {
   Tensor to = DeviceTensor(mem_o, out_dtype, {T, D});
   if (device_path) {
     vt::Relu(q, tx, tx);  // installs a device shadow
-    RequireDeviceShadow(backend, q, mem_x, x, DType::kBF16);
+    // (b) width from the slot: kRelu's f32 destination leaves an f32 shadow.
+    RequireDeviceShadow(backend, q, tx, mem_x, x);
   }
   vt::RmsNormGroup(q, to, tx, tw, args);
   out = ReadBack(backend, q, mem_o, T * D, out_dtype);
@@ -256,7 +269,8 @@ void RunGatedResidual(bool device_path, bool with_inject) {
 
   if (device_path) {
     vt::Relu(q, th, th);  // installs a device shadow
-    RequireDeviceShadow(backend, q, mem_h, c.hyper, DType::kBF16);
+    // (b) width from the slot: kRelu's f32 destination leaves an f32 shadow.
+    RequireDeviceShadow(backend, q, th, mem_h, c.hyper);
   }
   if (with_inject)
     vt::Qwen4ExpGatedResidual(q, tm, &ti, th, tg, td, tu, &tj, args);
@@ -351,7 +365,8 @@ void RunWriteBack(bool device_path) {
     vt::Relu(q, th, th);
     vt::Relu(q, tb, tb);
     vt::Relu(q, ti, ti);
-    RequireDeviceShadow(backend, q, mem_h, hyper, DType::kBF16);
+    // (b) width from the slot: kRelu's f32 destination leaves an f32 shadow.
+    RequireDeviceShadow(backend, q, th, mem_h, hyper);
   }
   // IN PLACE: `hyper` is both the read and the written stream, the production
   // shape at qwen4_exp_forward.cpp:681.

@@ -3440,6 +3440,10 @@ if(VLLM_CPP_TENSTORRENT)
   target_include_directories(test_qwen4_exp_tt_w2 PRIVATE ${CMAKE_SOURCE_DIR}/src)
   # Qwen4-EXP W3: kBatchedMatmul / kQwen4ExpPleGate / kQwen4ExpPleConv.
   vllm_cpp_add_test(test_qwen4_exp_tt_w3 vllm/models/test_qwen4_exp_tt_w3.cpp)
+  # The W1 and W3 shadow probes read the slot's device dtype
+  # (tenstorrent_device.h).
+  target_include_directories(test_qwen4_exp_tt_w1 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_include_directories(test_qwen4_exp_tt_w3 PRIVATE ${CMAKE_SOURCE_DIR}/src)
   # Qwen4-EXP W4: kQwen4ExpQsaCompress / kDsaIndexerLogits / kDsaTopkSelect.
   vllm_cpp_add_test(test_qwen4_exp_tt_w4 vllm/models/test_qwen4_exp_tt_w4.cpp)
   # Qwen4-EXP W5: kQwen4ExpQsaGatherAttention (the QSA gather consumer).
