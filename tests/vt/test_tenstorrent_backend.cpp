@@ -4671,11 +4671,14 @@ TEST_CASE("kTENSTORRENT kCausalConv1dSpecUpdate matches the CPU f32 oracle (wide
 // [T, conv_dim + value_dim]; z is its SUFFIX — a row-strided view (outer
 // stride conv_dim+value_dim). The staging path's bf16 bulk upload
 // (UploadRowsBf16) reads the window as DENSE row-packed bytes ignoring that
-// stride, so the device z holds misaligned garbage; the gated norm multiplies
-// the GDN core by act(z-garbage) and the spec step's stream dies (the engine
-// trail: z reads inf then all-zeros across the GDN layers; the verify's
-// logits collapse to argmax-0 = the all-zero accepted stream).
-TEST_CASE("kTENSTORRENT EnsureDevice2D uploads a row-strided bf16 view (the qkvz z slice) byte-exactly") {
+// stride, so a strided upload would stage misaligned garbage; the gated norm
+// would multiply the GDN core by act(z-garbage) and the spec step's stream
+// would die (the engine trail: z reads inf then all-zeros across the GDN
+// layers; the verify's logits collapse to argmax-0 = the all-zero accepted
+// stream). No row-strided upload arm exists, so the seam REFUSES the view
+// outright (tenstorrent_residency.cpp "expects contiguous rank-2") and the
+// engine stages the z gate another way. This case pins the refusal by name.
+TEST_CASE("kTENSTORRENT EnsureDevice2D refuses a row-strided bf16 view (the qkvz z slice)") {
   if (!TenstorrentPresent()) {
     MESSAGE("SKIPPED: no Tenstorrent device on this box");
     return;
@@ -4697,27 +4700,19 @@ TEST_CASE("kTENSTORRENT EnsureDevice2D uploads a row-strided bf16 view (the qkvz
   tz.rank = 2;
   tz.shape[0] = T;
   tz.shape[1] = Z;
-  tz.stride[0] = row;  // THE STRIDE the bulk upload must honor
+  tz.stride[0] = row;  // THE STRIDE the bulk upload must never ignore
   tz.stride[1] = 1;
-  vt::tenstorrent::EnsureDevice2DForTest(tz);
-  std::vector<float> got = vt::tenstorrent::DebugDeviceReadbackF32(q, tz);
-  size_t bad = 0;
-  double max_abs = 0.0;
-  int64_t first_bad = -1;
-  for (int64_t i = 0; i < T * Z; ++i) {
-    const float ref =
-        vt::BF16ToF32(host[static_cast<size_t>((i / Z) * row + Cc + (i % Z))]);
-    const float g = got[static_cast<size_t>(i)];
-    const double a = std::fabs(static_cast<double>(g) - static_cast<double>(ref));
-    if (a > 1e-3) {
-      ++bad;
-      if (first_bad < 0) first_bad = i;
-    }
-    max_abs = std::max(max_abs, a);
+  bool threw = false;
+  std::string what;
+  try {
+    vt::tenstorrent::EnsureDevice2DForTest(tz);
+  } catch (const std::exception& e) {
+    threw = true;
+    what = e.what();
   }
-  MESSAGE("row-strided z upload: bad=", bad, "/", T * Z,
-          " max_abs=", max_abs, " first_bad=", first_bad);
-  CHECK(bad == 0);
+  CHECK_MESSAGE(threw, "the row-strided z view must be refused, got: ", what);
+  CHECK_MESSAGE(what.find("expects contiguous rank-2") != std::string::npos,
+                "refusal must name the contiguity contract, got: ", what);
   tt.Free(mh);
 }
 
