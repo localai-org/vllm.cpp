@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MA9Q8QFYRT21AQ4HS71AKVKB
 Title: SiluAndMulKernel commits the bf16 tile result into an f32 destination slot
 Row: BACKEND-TENSTORRENT
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-20
 Updated: 2026-12-20
-Closed: -
+Closed: 2026-12-20
 
 ## Problem
 
@@ -16,4 +16,4 @@ Pre-existing on origin/main d6a5a409d. SiluAndMulKernel (tenstorrent_ops.cpp:128
 
 ## Resolution
 
--
+2026-12-20: fixed on row/BACKEND-TENSTORRENT-classa-g1 (base d6a5a409d, commit bb14819e6). SiluAndMulKernel (tenstorrent_ops.cpp:1284) now typecasts the bf16 tile result to FLOAT32 beside the commit when out.dtype == kF32. Measured on the P150: focused kSiluAndMul red at base CHECK(0.902845 < 0.05) NOT correct -> green 2|2|0 at head (/tmp/tt-g1-logs/red-04-siluandmul.log, green-04-siluandmul.log). FULL test_tenstorrent_backend at head 141 | 136 passed | 5 failed with this case green; canaries test_qwen4_exp_tt_w1 55|55, w2 188|188, w3 48|48, test_nemochonk 223|223 (/tmp/tt-g1-logs/).

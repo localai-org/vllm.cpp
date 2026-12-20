@@ -16,4 +16,12 @@ Pre-existing on origin/main, byte-identical base-vs-head. The device cases alloc
 
 ## Resolution
 
--
+- 2026-12-20 (PARTIAL, row/BACKEND-TENSTORRENT-classa-g1): the kAdd half is FIXED — AddKernel now typecasts to
+  FLOAT32 beside the commit when the destination is f32 (bb14819e6), and the focused case is green
+  (red 3.46835e+12 / 7.43978e+28 -> green 4|4|0; /tmp/tt-g1-logs/red-01-kadd.log, green-01-kadd.log).
+  The kQkvSplit half is NOT fixed and STAYS OPEN under this issue: the device arm (tenstorrent_ops.cpp:2461-2463)
+  still commits bf16 slices into f32 slots and the focused case reads garbage at this base AND at the campaign
+  head (1.50599e+09 / 2.95935e+09 < 0.05; red-10-qkvsplit.log, head-qkvsplit.log). The remaining defect is
+  re-tracked with its own file at ISSUE-LOCAL-01MA9TJT2Q3Z6EYB1GD7V73R9X; this issue closes only when both
+  halves are green.
+
