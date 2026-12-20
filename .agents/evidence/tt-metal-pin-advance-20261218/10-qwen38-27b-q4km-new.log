@@ -1,0 +1,210 @@
+tt-smi -r 0 rc=0
+2026-12-18 12:34:55.395 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-18 12:34:55.395 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-18 12:34:55.395 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 12:34:55.395 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 12:34:55.398 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 12:34:55.398 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-18 12:34:55.399 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-18 12:34:55.399 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-18 12:34:55.399 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-18 12:34:55.399 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-18 12:34:55.400 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-18 12:34:55.443 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-18 12:34:55.480 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/parity/test_qwen35_paged_engine.cpp:826:
+TEST CASE:  qwen3.8-27B GGUF Q4_K_M paged-engine greedy near-tie gate (Tenstorrent, checkpoint-gated)
+
+./tests/parity/test_qwen35_paged_engine.cpp:252: MESSAGE: 1: loading via FromModelDir(/mnt/models/unsloth-qwen3.8-27B-gguf/Qwen3.8-27B-Q4_K_M.gguf)...
+
+2026-12-18 12:34:55.562 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-18 12:34:55.562 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-18 12:34:55.562 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-18 12:34:55.562 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+engine: device placement: --fit resolved NO placement: the model has no routed-expert layers, so a placement has nothing to move
+engine: qwen3.5 gguf: SKIPPING the MTP drafter head — 15 tensor(s), 289527808 B, none of them read by this trunk-only load: blk.64.attn_k.weight, blk.64.attn_k_norm.weight, blk.64.attn_norm.weight, blk.64.attn_output.weight, blk.64.attn_q.weight, blk.64.attn_q_norm.weight, blk.64.attn_v.weight, blk.64.ffn_down.weight, blk.64.ffn_gate.weight, blk.64.ffn_up.weight, blk.64.nextn.eh_proj.weight, blk.64.nextn.enorm.weight, blk.64.nextn.hnorm.weight, blk.64.nextn.shared_head_norm.weight, blk.64.post_attention_norm.weight. They are the multi-token-prediction head at blk.64 (block_count 65 = 64 trunk + 1 head); they load only when speculative decoding is configured (speculative-config method "mtp"). Denominator parity: the pinned llama.cpp b10451 oracle IGNORES these same tensors too (64 trunk layers, no MTP head; .agents/oracles/llama-cpp.md), so a gate against it is matched work only with this skip loud.
+INFO recurrent-state budget: reduced max_num_seqs from 32 to 10. The KV pool (256 blocks) holds 10 unified pages of 800 tokens (one page = one 3207168-byte GDN state), and each sequence owns 1 of them. Raise --num-blocks / --kv-cache-memory for more concurrent sequences, or lower num_speculative_tokens.
+2026-12-18 12:35:18.585 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.597 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.600 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.600 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.603 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.603 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.606 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.610 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.610 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.612 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.613 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.615 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.615 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.618 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.621 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.621 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.623 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.623 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.626 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.626 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.629 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.632 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.632 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.634 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.634 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.637 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.637 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.640 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.642 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.642 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.645 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.645 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.648 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.648 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.650 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.653 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.653 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.656 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.656 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.659 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.659 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.661 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.664 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.664 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.667 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.667 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.669 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.669 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.672 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.675 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.675 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.678 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.678 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.680 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.680 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.683 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.686 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.686 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.688 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.688 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.691 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.691 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.694 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.696 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.697 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.699 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.699 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.702 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.702 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.704 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.707 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.707 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.710 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.710 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.713 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.713 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.715 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.718 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.718 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.721 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.721 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.723 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.723 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.726 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.729 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.729 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.732 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.732 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.734 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.734 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.737 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.740 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.740 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.742 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.743 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.745 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.745 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.748 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.751 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.751 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.753 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.753 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.756 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.756 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.759 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.762 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.762 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.764 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.764 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.767 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.767 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:18.770 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
+./tests/parity/test_qwen35_paged_engine.cpp:295: MESSAGE: 1: running on device type 6 (5=ROCM, 6=TENSTORRENT) — gated against 1
+
+2026-12-18 12:35:18.781 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:35:20.309 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/9743648113774477842/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/9743648113774477842/brisc/brisck.10439943712048508976_86620.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/9743648113774477842/brisc/brisc.10439943712048508976_86620.elf
+/tmp/ccUVMD3z.s: Assembler messages:
+/tmp/ccUVMD3z.s:17381: Warning: ignoring changed section attributes for .text
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/86520862386949128/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/86520862386949128/brisc/brisck.10439943712048508976_86620.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/86520862386949128/brisc/brisc.10439943712048508976_86620.elf
+/tmp/ccZolJ1Y.s: Assembler messages:
+/tmp/ccZolJ1Y.s:17373: Warning: ignoring changed section attributes for .text
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17480837460497674509/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17480837460497674509/brisc/brisck.10439943712048508976_86620.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/17480837460497674509/brisc/brisc.10439943712048508976_86620.elf
+/tmp/ccQw0sJL.s: Assembler messages:
+/tmp/ccQw0sJL.s:17373: Warning: ignoring changed section attributes for .text
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/4405225200659674725/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/4405225200659674725/brisc/brisck.10439943712048508976_86620.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/4405225200659674725/brisc/brisc.10439943712048508976_86620.elf
+/tmp/ccoPFa1Z.s: Assembler messages:
+/tmp/ccoPFa1Z.s:17384: Warning: ignoring changed section attributes for .text
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/12003170251323526493/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/12003170251323526493/brisc/brisck.10439943712048508976_86620.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/12003170251323526493/brisc/brisc.10439943712048508976_86620.elf
+/tmp/cciJB8Ir.s: Assembler messages:
+/tmp/cciJB8Ir.s:17372: Warning: ignoring changed section attributes for .text
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/1045385723750791012/brisc/ && /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/pre-compiled/5758191688338305858/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/1045385723750791012/brisc/brisck.10439943712048508976_86620.o -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/Kernel_Source_Code/1045385723750791012/brisc/brisc.10439943712048508976_86620.elf
+/tmp/cc2L5vM9.s: Assembler messages:
+/tmp/cc2L5vM9.s:17382: Warning: ignoring changed section attributes for .text
+2026-12-18 12:38:08.442 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:39:27.302 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:40:56.500 | warning  |           Metal | Allocating device buffers is potentially unsafe due to the existence of an active trace. These buffers may be corrupted once a trace is executed if they are not released before then. Use the trace allocation tracker to verify. (allocator.cpp:141)
+2026-12-18 12:40:56.500 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:41:32.296 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:41:39.609 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:43:08.881 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:43:42.658 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:43:49.872 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:45:19.084 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:46:31.698 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:46:38.913 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:48:08.155 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:49:00.077 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:49:07.278 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:50:36.469 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:51:15.743 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:51:22.942 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:52:52.189 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:54:13.080 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+2026-12-18 12:54:20.285 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+./tests/parity/test_qwen35_paged_engine.cpp:433: FATAL ERROR: REQUIRE( anchor_ok ) is NOT correct!
+  values: REQUIRE( false )
+  logged: 1 anchor drift prompt[6] tok=2 engine=13 committed anchor=303 — REGRESSION SUSPECTED: bisect the engine change first; only re-derive goldens (VT_DUMP_IDS=1 + qwen3-neartie-gap.py) after the drift is proven to be a justified numerical change, never to silence the gate
+
+===============================================================================
+[doctest] test cases:  1 |  0 passed | 1 failed | 6 skipped
+[doctest] assertions: 69 | 68 passed | 1 failed |
+[doctest] Status: FAILURE!
+2026-12-18 12:55:49.928 | info     |    BuildKernels | JIT cache stats: 491/833 hits (58.9%) [491 cached, 1030 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-18 12:55:49.928 | info     |    BuildKernels | JIT telemetry: 48 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-18 12:55:49.955 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-18 12:55:49.955 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-18 12:55:50.042 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-18 12:55:50.042 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-18 12:55:50.042 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+LEG_RC=1 DURATION=1255s

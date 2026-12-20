@@ -1,0 +1,36 @@
+tt-smi -r 0 rc=0
+2026-12-18 12:02:01.837 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-18 12:02:01.837 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-18 12:02:01.838 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 12:02:01.838 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 12:02:01.840 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 12:02:01.840 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-18 12:02:01.841 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-18 12:02:01.841 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-18 12:02:01.841 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-18 12:02:01.841 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-18 12:02:01.842 | critical |          Always | TT_FATAL: dram_views in /tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/soc_descriptors/blackhole_140_arch.yaml gives no noc2axi_ports entry for subchannel 2 of channel 0, so the pre-relocation table's noc0 endpoint cannot be checked against MRISC (assert.hpp:104)
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  TT_FATAL @ /tmp/ttmetal-freshen-20261218/src/tt_metal/llrt/metal_soc_descriptor.cpp:511: channel_ports != noc2axi_ports.end() && noc0_subchannel < channel_ports->second.size()
+info:
+dram_views in /tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/soc_descriptors/blackhole_140_arch.yaml gives no noc2axi_ports entry for subchannel 2 of channel 0, so the pre-relocation table's noc0 endpoint cannot be checked against MRISC
+backtrace:
+ --- void tt::assert::detail::tt_throw_impl<fmt::v11::fstring<char const* const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, char const* const&, unsigned long const&>, char const*, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, char const*, unsigned long>(char const*, int, char const*, char const*, fmt::v11::fstring<char const* const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, char const* const&, unsigned long const&> const&, char const* const&, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&, char const* const&, unsigned long const&)
+ --- metal_SocDescriptor::load_dram_metadata_from_device_descriptor(std::optional<unsigned int> const&, std::optional<unsigned long>)
+ --- metal_SocDescriptor::metal_SocDescriptor(tt::umd::SocDescriptor const&, tt::BoardType const&, std::optional<unsigned int>, std::optional<unsigned long>)
+ --- tt::Cluster::get_metal_desc_from_tt_desc()
+ --- tt::Cluster::initialize_device_drivers()
+ --- tt::Cluster::Cluster(tt::llrt::RunTimeOptions&)
+ --- tt::tt_metal::MetalEnvImpl::initialize_base_objects()
+ --- tt::tt_metal::MetalEnvImpl::MetalEnvImpl(tt::tt_metal::MetalEnvDescriptor)
+ --- std::__detail::_MakeUniq<tt::tt_metal::MetalEnvImpl>::__single_object std::make_unique<tt::tt_metal::MetalEnvImpl, tt::tt_metal::MetalEnvDescriptor>(tt::tt_metal::MetalEnvDescriptor&&)
+ --- tt::tt_metal::MetalContext::create_default_instance_implicit_locked()
+ --- tt::tt_metal::MetalContext::instance(ttsl::StrongType<int, tt::tt_metal::ContextIdTag>)
+ --- tt::tt_metal::GetNumAvailableDevices()
+ --- vt::tenstorrent::DeviceAvailable()
+ --- /tmp/vllm-ttmetal-adapt/build-tt-9cca/tests/test_qwen35_paged_engine(+0x210ab0) [0xaaacaa040ab0]
+ --- /usr/lib64/libc.so.6(__libc_start_main+0x114) [0xffffa9612fb4]
+ --- /tmp/vllm-ttmetal-adapt/build-tt-9cca/tests/test_qwen35_paged_engine(_start+0x30) [0xaaacaa049df0]
+
+_: line 20: 91738 Aborted                    taskset -c 32-63 "$@"
+LEG_RC=134 DURATION=0s

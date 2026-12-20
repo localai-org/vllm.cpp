@@ -1,0 +1,40 @@
+tt-smi -r 0 rc=0
+2026-12-18 11:22:41.470 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-18 11:22:41.470 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-18 11:22:41.470 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-18 11:22:41.470 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-18 11:22:41.473 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-18 11:22:41.473 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-18 11:22:41.474 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-18 11:22:41.474 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-18 11:22:41.474 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-18 11:22:41.474 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-18 11:22:41.476 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-18 11:22:41.513 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:113)
+2026-12-18 11:22:41.589 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-18 11:22:48.803 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-18 11:22:48.803 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-18 11:22:48.803 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-18 11:22:48.804 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-18 11:22:49.577 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+[flint-tt-stage2-gate] arm=perm-c-1-D rel_rms=3.271e-02 max_abs=6.709e+00 chain=[ 12834 ] forward_calls=2
+[flint-tt-perm] order=c step=1 arm=D rel_rms=3.271e-02 max_abs=6.709e+00 chain=[ 12834 ]
+[flint-tt-stage2-gate] arm=perm-c-2-D rel_rms=3.271e-02 max_abs=6.709e+00 chain=[ 12834 ] forward_calls=4
+[flint-tt-perm] order=c step=2 arm=D rel_rms=3.271e-02 max_abs=6.709e+00 chain=[ 12834 ]
+===============================================================================
+[doctest] test cases:  1 |  1 passed | 0 failed | 3 skipped
+[doctest] assertions: 14 | 14 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-18 11:31:22.089 | info     |    BuildKernels | JIT cache stats: 191/191 hits (100.0%) [191 cached, 88 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-18 11:31:22.089 | info     |    BuildKernels | JIT telemetry: 38 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-18 11:31:22.111 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-18 11:31:22.111 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-18 11:31:22.193 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-18 11:31:22.193 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-18 11:31:22.193 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+LEG_RC=0 DURATION=521s

@@ -1,0 +1,1198 @@
+tt-smi -r 0 rc=0
+2026-12-18 10:52:12.468 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:233)
+2026-12-18 10:52:12.468 | info     |             UMD | Cluster constructor started. (cluster.cpp:446)
+2026-12-18 10:52:12.468 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:145)
+2026-12-18 10:52:12.468 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:162)
+2026-12-18 10:52:12.470 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:686)
+2026-12-18 10:52:12.470 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:167)
+2026-12-18 10:52:12.471 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:186)
+2026-12-18 10:52:12.472 | info     |             UMD | IOMMU: enabled (cluster.cpp:160)
+2026-12-18 10:52:12.472 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:163)
+2026-12-18 10:52:12.472 | info     |             UMD | Cluster constructor completed. (cluster.cpp:908)
+2026-12-18 10:52:12.473 | info     |             UMD | Starting devices in cluster (cluster.cpp:1557)
+2026-12-18 10:52:12.510 | warning  |             UMD | Sysmem (0x40000000 bytes) using regular pages; pre-allocate hugepages for better DMA performance (e.g. 1 × 1GB or 512 × 2MB; on AArch64 also 2 × 512MB). (silicon_sysmem_manager.cpp:111)
+2026-12-18 10:52:12.586 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1566)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-18 10:52:12.586 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:679)
+2026-12-18 10:52:12.586 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:732)
+2026-12-18 10:52:12.587 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-18 10:52:12.587 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - /tmp/ttmetal-freshen/install/libexec/tt-metalium/tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+Building brisc, compile step:
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/ -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/ttnn -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/ttnn/cpp -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/api/ -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels -include /home/lu_zero/.cache/tt-metal-cache/pch/1583348ba0c9044c/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=0 -DCOMPILE_FOR_BRISC -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DDISPATCH_CORE_NOC_X=14 -DDISPATCH_CORE_NOC_Y=3 -DDISPATCH_RECORDS_ADDR=112960 -DDISPATCH_RECORD_RD_IDX_ADDR=113476 -DREALTIME_PROFILER_MSG_ADDR=112944 -DRING_BUFFER_ADDR=113984 -DNOC_INDEX=0 -DNOC_MODE=0 -DFULL_KERNEL_NAME="cq_realtime_profiler/7998020045913647180/" -c -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/cq_realtime_profiler/7998020045913647180/brisc/brisck.10308763886197360707_9603.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/brisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/cq_realtime_profiler/7998020045913647180/brisc/brisck.10308763886197360707_9603.d
+In file included from ../kernel_includes.hpp:2,
+                 from /tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/brisck.cc:23:
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler.cpp: In function 'void realtime_profiler_sync()':
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler.cpp:159:14: warning: variable 'sync_count' set but not used [-Wunused-but-set-variable=]
+  159 |     uint32_t sync_count = 0;
+      |              ^~~~~~~~~~
+Building ncrisc, compile step:
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/ -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/ttnn -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/ttnn/cpp -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/api/ -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels -include /home/lu_zero/.cache/tt-metal-cache/pch/1583348ba0c9044c/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=1 -DCOMPILE_FOR_NCRISC -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DREALTIME_PROFILER_MSG_ADDR=112944 -DRING_BUFFER_ADDR=113984 -DNOC_INDEX=1 -DNOC_MODE=0 -DFULL_KERNEL_NAME="cq_realtime_profiler_push/15745238388804347902/" -c -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/cq_realtime_profiler_push/15745238388804347902/ncrisc/ncrisck.10308763886197360707_9603.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/ncrisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/cq_realtime_profiler_push/15745238388804347902/ncrisc/ncrisck.10308763886197360707_9603.d
+In file included from ../kernel_includes.hpp:2,
+                 from /tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/ncrisck.cc:23:
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler_push.cpp: In function 'void kernel_main()':
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler_push.cpp:108:14: warning: variable 'wait_iters' set but not used [-Wunused-but-set-variable=]
+  108 |     uint32_t wait_iters = 0;
+      |              ^~~~~~~~~~
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler_push.cpp:144:14: warning: variable 'loop_count' set but not used [-Wunused-but-set-variable=]
+  144 |     uint32_t loop_count = 0;
+      |              ^~~~~~~~~~
+/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler_push.cpp:145:14: warning: variable 'push_count' set but not used [-Wunused-but-set-variable=]
+  145 |     uint32_t push_count = 0;
+      |              ^~~~~~~~~~
+2026-12-18 10:52:28.952 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1374)
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:267:
+TEST CASE:  kTENSTORRENT kAdd matches a host F32 reference (elementwise + bias broadcast)
+  elementwise, same rank
+
+./tests/vt/test_tenstorrent_backend.cpp:305: ERROR: CHECK( max_abs_diff < 0.1f ) is NOT correct!
+  values: CHECK( 4.70165e+35 <  0.1 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:267:
+TEST CASE:  kTENSTORRENT kAdd matches a host F32 reference (elementwise + bias broadcast)
+  rank-1 bias broadcast over the last dim
+
+./tests/vt/test_tenstorrent_backend.cpp:337: ERROR: CHECK( max_abs_diff < 0.1f ) is NOT correct!
+  values: CHECK( 4.71158e+35 <  0.1 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:341:
+TEST CASE:  kTENSTORRENT kRelu matches a host F32 reference
+
+./tests/vt/test_tenstorrent_backend.cpp:374: ERROR: CHECK( max_abs_diff < 0.1f ) is NOT correct!
+  values: CHECK( 4.71158e+35 <  0.1 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:486:
+TEST CASE:  kTENSTORRENT kEmbedding matches a host F32 reference (row gather)
+
+./tests/vt/test_tenstorrent_backend.cpp:539: ERROR: CHECK( max_abs_diff < 0.1f ) is NOT correct!
+  values: CHECK( 1.20018 <  0.1 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:542:
+TEST CASE:  kTENSTORRENT kLayerNorm matches a host F32 reference (affine + plain)
+  elementwise_affine=True (weight + bias)
+
+./tests/vt/test_tenstorrent_backend.cpp:621: ERROR: CHECK( max_abs_diff < 0.5f ) is NOT correct!
+  values: CHECK( 7.05202e+35 <  0.5 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:542:
+TEST CASE:  kTENSTORRENT kLayerNorm matches a host F32 reference (affine + plain)
+  elementwise_affine=False (no weight/bias)
+
+./tests/vt/test_tenstorrent_backend.cpp:621: ERROR: CHECK( max_abs_diff < 0.5f ) is NOT correct!
+  values: CHECK( 7.14105e+35 <  0.5 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:858:
+TEST CASE:  kTENSTORRENT kSiluAndMul matches host F32 within BF16 envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:899: ERROR: CHECK( max_abs_diff < 0.05f ) is NOT correct!
+  values: CHECK( 2.39598 <  0.05 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:907:
+TEST CASE:  kTENSTORRENT kMoeSiluMul matches host F32 within BF16 envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:954: ERROR: CHECK( max_abs_diff < 0.05f ) is NOT correct!
+  values: CHECK( 0.836215 <  0.05 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:1447:
+TEST CASE:  kTENSTORRENT kQkvSplit device path matches host within BF16 envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:1511: ERROR: CHECK( max_abs < 0.05f ) is NOT correct!
+  values: CHECK( 1.39989 <  0.05 )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3130:
+TEST CASE:  kTENSTORRENT kL2Norm matches the CPU f32 oracle (GDN q/k row shape)
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=3 H=2 rows=6: max_abs=0.297172 max_rel=60.927 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=3 H=8 rows=24: max_abs=0.300321 max_rel=76.1477 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=64 H=2 rows=128: max_abs=0.326624 max_rel=121.906 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=64 H=8 rows=512: max_abs=0.318346 max_rel=130.76 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=65 H=2 rows=130: max_abs=0.314147 max_rel=128.657 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=65 H=8 rows=520: max_abs=0.32616 max_rel=147.874 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=200 H=2 rows=400: max_abs=0.316202 max_rel=140.758 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3167: MESSAGE: kL2Norm T=200 H=8 rows=1600: max_abs=0.321906 max_rel=154.548 tol=0.02
+
+./tests/vt/test_tenstorrent_backend.cpp:3170: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3175:
+TEST CASE:  kTENSTORRENT kRmsNormGated matches the CPU f32 oracle (silu + sigmoid, padded gate stride)
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=false rows=6: max_abs=1.33039 max_rel=597.567 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=3 Hv=2 sigmoid=true rows=6: max_abs=1.96312 max_rel=292.944 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=false rows=24: max_abs=1.7524 max_rel=487.839 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=3 Hv=8 sigmoid=true rows=24: max_abs=2.13339 max_rel=256.906 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=false rows=128: max_abs=2.17517 max_rel=629.565 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=64 Hv=2 sigmoid=true rows=128: max_abs=2.36774 max_rel=935.937 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=false rows=512: max_abs=2.22447 max_rel=695.637 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=64 Hv=8 sigmoid=true rows=512: max_abs=2.59292 max_rel=886.46 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=false rows=130: max_abs=2.33233 max_rel=1008.04 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=65 Hv=2 sigmoid=true rows=130: max_abs=2.26693 max_rel=657.847 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=false rows=520: max_abs=2.37344 max_rel=1146.46 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=65 Hv=8 sigmoid=true rows=520: max_abs=2.45103 max_rel=828.388 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=false rows=400: max_abs=2.22236 max_rel=1161.11 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=200 Hv=2 sigmoid=true rows=400: max_abs=2.78325 max_rel=1001.64 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=false rows=1600: max_abs=2.51458 max_rel=1260.33 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:3245: MESSAGE: kRmsNormGated T=200 Hv=8 sigmoid=true rows=1600: max_abs=2.62304 max_rel=934.62 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3249: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:3262:
+TEST CASE:  kTENSTORRENT kRmsNormGated serves a [256,6144] committed gate shadow at the batched-prefill [12288,128] geometry
+
+./tests/vt/test_tenstorrent_backend.cpp:3362: MESSAGE: kRmsNormGated committed-shadow [256,6144] -> [12288,128]: max_abs=3.43251 max_rel=1452.01 tol=0.035
+
+./tests/vt/test_tenstorrent_backend.cpp:3376: ERROR: CHECK( d.within ) is NOT correct!
+  values: CHECK( false )
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:4490:
+TEST CASE:  kTENSTORRENT EnsureDevice2D uploads a row-strided bf16 view (the qkvz z slice) byte-exactly
+
+./tests/vt/test_tenstorrent_backend.cpp:4490: ERROR: test case THREW exception: vt: tenstorrent: EnsureDevice2D expects contiguous rank-2 at ./src/vt/tenstorrent/tenstorrent_residency.cpp:930
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:5859:
+TEST CASE:  kTENSTORRENT kGdnStateGather/Scatter match the CPU f32 oracle (indexed cache I/O, inverse on live slots)
+
+./tests/vt/test_tenstorrent_backend.cpp:5934: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5934: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5934: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5934: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5934: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5934: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5934: MESSAGE: kGdnStateGather/Scatter 1: working max_abs=0 cache max_abs=0
+
+./tests/vt/test_tenstorrent_backend.cpp:5859: ERROR: test case THREW exception: vt: tenstorrent ScatterRowsExact: refusing the multi-replacement strictly-ascending id form with a gap — the W21-measured ttnn::indexed_fill miswrite class (the k-th replacement row lands at id[k]+k; measured at ids [0,9,...,72] on the P150, w21-specdump cs0_filled). Use an exact elementwise form (the conv-spec fill's broadcast-mask multiply) or a form the scatter is measured faithful on (unsorted, duplicate-slot, consecutive [0..F)) at ./src/vt/tenstorrent/tenstorrent_gdn.cpp:1925
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:6391:
+TEST CASE:  kTENSTORRENT kGdnPostConv matches the CPU f32 oracle (fused split + l2norm + g/beta)
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=f32 out=f32: q[max_abs=1.08043] k[max_abs=0.282776] v[max_abs=1.82122] g[max_abs=0 max_rel=0] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=bf16 out=f32: q[max_abs=1.06836] k[max_abs=0.282411] v[max_abs=1.7999] g[max_abs=0 max_rel=0] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=f32 out=f32: q[max_abs=1.06645] k[max_abs=0.301433] v[max_abs=1.6787] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=6.01017e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=bf16 out=f32: q[max_abs=1.09864] k[max_abs=0.262207] v[max_abs=1.98143] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=5.96303e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.71051e-20 max_rel=0] beta[max_abs=1.86265e-09 max_rel=7.8321e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=6.22235e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=3.72529e-09 max_rel=7.26637e-08] beta[max_abs=0 max_rel=0]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=1 Hk=2 Hv=2 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=7.85072e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=f32 out=f32: q[max_abs=0.30423] k[max_abs=0.305076] v[max_abs=1.93961] g[max_abs=5.96046e-08 max_rel=9.98477e-08] beta[max_abs=5.96046e-08 max_rel=1.0638e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=bf16 out=f32: q[max_abs=0.297971] k[max_abs=0.304694] v[max_abs=1.94887] g[max_abs=4.76837e-07 max_rel=1.00406e-07] beta[max_abs=5.96046e-08 max_rel=8.77599e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=f32 out=f32: q[max_abs=0.304264] k[max_abs=0.300058] v[max_abs=1.92771] g[max_abs=2.38419e-07 max_rel=1.02948e-07] beta[max_abs=5.96046e-08 max_rel=1.0252e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=bf16 out=f32: q[max_abs=0.302946] k[max_abs=0.299211] v[max_abs=1.97167] g[max_abs=1.49012e-08 max_rel=8.5113e-08] beta[max_abs=5.96046e-08 max_rel=1.07312e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=f32 out=bf16: q[max_abs=0.00195312] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.38419e-07 max_rel=9.95948e-08] beta[max_abs=5.96046e-08 max_rel=1.08831e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.82364e-07] beta[max_abs=5.96046e-08 max_rel=1.16936e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.09608e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=8 Hv=8 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.31323e-10 max_rel=1.31818e-07] beta[max_abs=5.96046e-08 max_rel=9.40607e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=f32 out=f32: q[max_abs=0.308402] k[max_abs=0.316413] v[max_abs=1.98954] g[max_abs=4.76837e-07 max_rel=1.14298e-07] beta[max_abs=5.96046e-08 max_rel=1.5505e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=bf16 out=f32: q[max_abs=0.312711] k[max_abs=0.305755] v[max_abs=1.99674] g[max_abs=2.32831e-10 max_rel=7.68471e-08] beta[max_abs=5.96046e-08 max_rel=1.46772e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=f32 out=f32: q[max_abs=0.304792] k[max_abs=0.306138] v[max_abs=1.97361] g[max_abs=5.96046e-08 max_rel=1.16667e-07] beta[max_abs=1.19209e-07 max_rel=1.57143e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=bf16 out=f32: q[max_abs=0.316747] k[max_abs=0.314737] v[max_abs=1.98232] g[max_abs=1.86265e-09 max_rel=7.51674e-08] beta[max_abs=5.96046e-08 max_rel=1.46772e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=1.19209e-07 max_rel=1.21421e-07] beta[max_abs=5.96046e-08 max_rel=1.66286e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=2.98023e-08 max_rel=9.19213e-08] beta[max_abs=5.96046e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=1.19209e-07 max_rel=1.24757e-07] beta[max_abs=5.96046e-08 max_rel=1.36878e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=65 Hk=2 Hv=2 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=2.98023e-08 max_rel=9.56601e-08] beta[max_abs=5.96046e-08 max_rel=1.40757e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=f32 out=f32: q[max_abs=0.325703] k[max_abs=0.31772] v[max_abs=1.99892] g[max_abs=9.53674e-07 max_rel=1.5881e-07] beta[max_abs=1.19209e-07 max_rel=1.83263e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=bf16 out=f32: q[max_abs=1.21936] k[max_abs=1.21459] v[max_abs=1.9926] g[max_abs=1.90735e-06 max_rel=1.73886e-07] beta[max_abs=5.96046e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=f32 out=f32: q[max_abs=0.321701] k[max_abs=0.318125] v[max_abs=1.99803] g[max_abs=4.76837e-07 max_rel=1.80566e-07] beta[max_abs=1.19209e-07 max_rel=1.86987e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=bf16 out=f32: q[max_abs=0.321991] k[max_abs=0.32081] v[max_abs=1.99898] g[max_abs=4.76837e-07 max_rel=1.88401e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=f32 out=bf16: q[max_abs=0.00195312] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=4.76837e-07 max_rel=1.67722e-07] beta[max_abs=5.96046e-08 max_rel=1.97226e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=f32 ab=bf16 out=bf16: q[max_abs=0.00195312] k[max_abs=0.00195312] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=2.08336e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=1.6994e-07] beta[max_abs=5.96046e-08 max_rel=2.15391e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=64 Hk=32 Hv=32 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=9.53674e-07 max_rel=1.96968e-07] beta[max_abs=8.9407e-08 max_rel=1.91858e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=f32 out=f32: q[max_abs=25.0829] k[max_abs=25.0578] v[max_abs=4.83887e+36] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.12917e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=bf16 out=f32: q[max_abs=0.286175] k[max_abs=0.292005] v[max_abs=1.89204] g[max_abs=3.72529e-09 max_rel=8.8063e-08] beta[max_abs=9.31323e-10 max_rel=9.89444e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=f32 out=f32: q[max_abs=0.308747] k[max_abs=0.287175] v[max_abs=1.88373] g[max_abs=3.72529e-09 max_rel=6.12191e-08] beta[max_abs=5.96046e-08 max_rel=9.77632e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=bf16 out=f32: q[max_abs=0.288427] k[max_abs=0.302065] v[max_abs=1.94625] g[max_abs=4.76837e-07 max_rel=1.09518e-07] beta[max_abs=5.96046e-08 max_rel=1.1866e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6570: ERROR: CHECK( dq.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6571: ERROR: CHECK( dk.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6572: ERROR: CHECK( dv.within ) is NOT correct!
+  values: CHECK( false )
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=9.3208e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=f32 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=1.38778e-17 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.86771e-07]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=f32 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=9.56878e-08]
+
+./tests/vt/test_tenstorrent_backend.cpp:6564: MESSAGE: kGdnPostConv T=3 Hk=2 Hv=4 conv=bf16 ab=bf16 out=bf16: q[max_abs=0.000976562] k[max_abs=0.000976562] v[max_abs=0] g[max_abs=0 max_rel=0] beta[max_abs=5.96046e-08 max_rel=1.55787e-07]
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1231212918988395768/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1231212918988395768/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1231212918988395768/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccijOm3w.s: Assembler messages:
+/tmp/ccijOm3w.s:2737: Warning: ignoring changed section attributes for .text
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:10781:
+TEST CASE:  kTENSTORRENT kMatmulBTQuantGrouped matches the CPU grouped provider inside the ratified envelope
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=11 (1): worst bound-ratio vs cpu=0.378085 vs analytic-bf16-ref=0.216692
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=8 K=256 E=1 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.468875 vs analytic-bf16-ref=0.325496
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/14906944086318716099/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/14906944086318716099/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/14906944086318716099/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccfqIGVY.s: Assembler messages:
+/tmp/ccfqIGVY.s:2751: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=11 (1): worst bound-ratio vs cpu=0.371719 vs analytic-bf16-ref=0.441052
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 837.298 <= 23.9505 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=0 tt=679.049 cpu=-158.25 bound=23.9505
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 837.622 <= 23.9505 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=0 tt=679.049 ref=-158.573 bound=23.9505
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1879.16 <= 55.4036 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=1 tt=-1202.13 cpu=677.024 bound=55.4036
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1881.28 <= 55.4036 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=1 tt=-1202.13 ref=679.142 bound=55.4036
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1730.17 <= 61.7922 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=2 tt=-913.041 cpu=817.132 bound=61.7922
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1714.31 <= 61.7922 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=2 tt=-913.041 ref=801.273 bound=61.7922
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1158.54 <= 60.8596 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=3 tt=-34.9414 cpu=-1193.48 bound=60.8596
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1157.76 <= 60.8596 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=3 tt=-34.9414 ref=-1192.7 bound=60.8596
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2240.54 <= 13.3993 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=4 tt=-2156.13 cpu=84.4177 bound=13.3993
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2239.1 <= 13.3993 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=4 tt=-2156.13 ref=82.97 bound=13.3993
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 1483.56 <= 68.6174 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=5 tt=-2380.31 cpu=-896.754 bound=68.6174
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 1472.9 <= 68.6174 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=5 tt=-2380.31 ref=-907.416 bound=68.6174
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 425.622 <= 22.8447 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=6 tt=-945.056 cpu=-519.433 bound=22.8447
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 422.804 <= 22.8447 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=6 tt=-945.056 ref=-522.251 bound=22.8447
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 245.734 <= 8.76811 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=7 tt=-279.498 cpu=-33.7643 bound=8.76811
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 245.43 <= 8.76811 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=7 tt=-279.498 ref=-34.0687 bound=8.76811
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 29.4315 <= 9.59685 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=8 tt=0 cpu=-29.4315 bound=9.59685
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 31.1027 <= 9.59685 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=8 tt=0 ref=-31.1027 bound=9.59685
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2120.1 <= 75.946 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=9 tt=0 cpu=-2120.1 bound=75.946
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2133.28 <= 75.946 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=9 tt=0 ref=-2133.28 bound=75.946
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2177.69 <= 75.9995 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=10 tt=0 cpu=-2177.69 bound=75.9995
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2173.14 <= 75.9995 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=10 tt=0 ref=-2173.14 bound=75.9995
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 2339.79 <= 117.631 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=11 tt=0 cpu=-2339.79 bound=117.631
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 2341.2 <= 117.631 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=11 tt=0 ref=-2341.2 bound=117.631
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 293.737 <= 26.754 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=12 tt=0 cpu=293.737 bound=26.754
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 291.067 <= 26.754 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=12 tt=0 ref=291.067 bound=26.754
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 946.398 <= 42.6656 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=13 tt=0 cpu=-946.398 bound=42.6656
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 948.789 <= 42.6656 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=13 tt=0 ref=-948.789 bound=42.6656
+
+./tests/vt/test_tenstorrent_backend.cpp:11029: ERROR: CHECK( d_cpu <= bound[i] ) is NOT correct!
+  values: CHECK( 275.763 <= 23.3863 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=15 tt=0 cpu=-275.763 bound=23.3863
+
+./tests/vt/test_tenstorrent_backend.cpp:11034: ERROR: CHECK( d_ref <= bound[i] ) is NOT correct!
+  values: CHECK( 277.266 <= 23.3863 )
+  logged: P=1 N=16 K=256 E=2 enc=11 i=15 tt=0 ref=-277.266 bound=23.3863
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=1 N=16 K=256 E=2 Pa=1 enc=11 (1): worst bound-ratio vs cpu=167.214 vs analytic-bf16-ref=167.106
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=11 (1): worst bound-ratio vs cpu=0.720239 vs analytic-bf16-ref=0.496762
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=64 E=2 Pa=3 enc=8 (1): worst bound-ratio vs cpu=0.48784 vs analytic-bf16-ref=0.348505
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=33 K=32 E=4 Pa=4 enc=8 (1): worst bound-ratio vs cpu=0.582883 vs analytic-bf16-ref=0.509898
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8970761024075394196/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8970761024075394196/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8970761024075394196/brisc/brisc.10308763886197360707_9603.elf
+/tmp/cc4mga0e.s: Assembler messages:
+/tmp/cc4mga0e.s:2750: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=11 (1): worst bound-ratio vs cpu=0.390167 vs analytic-bf16-ref=0.363453
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=12 (1): worst bound-ratio vs cpu=0.487656 vs analytic-bf16-ref=0.200594
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=12 (1): worst bound-ratio vs cpu=0.340899 vs analytic-bf16-ref=0.24508
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=12 (1): worst bound-ratio vs cpu=0.507286 vs analytic-bf16-ref=0.514231
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=12 (1): worst bound-ratio vs cpu=0.491194 vs analytic-bf16-ref=0.454211
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1619667836024564146/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1619667836024564146/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1619667836024564146/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccOcAH4O.s: Assembler messages:
+/tmp/ccOcAH4O.s:2599: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=13 (1): worst bound-ratio vs cpu=0.278552 vs analytic-bf16-ref=0.210163
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/11632320428782016665/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/11632320428782016665/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/11632320428782016665/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccPu7iJ2.s: Assembler messages:
+/tmp/ccPu7iJ2.s:2597: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=13 (1): worst bound-ratio vs cpu=0.411507 vs analytic-bf16-ref=0.33872
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=33 K=256 E=4 Pa=1 enc=13 (1): worst bound-ratio vs cpu=0.466227 vs analytic-bf16-ref=0.3899
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/3329691889036074112/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/3329691889036074112/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/3329691889036074112/brisc/brisc.10308763886197360707_9603.elf
+/tmp/cchc12PQ.s: Assembler messages:
+/tmp/cchc12PQ.s:2599: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=13 (1): worst bound-ratio vs cpu=0.376211 vs analytic-bf16-ref=0.413665
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/424103801369530942/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/424103801369530942/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/424103801369530942/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccOcrtgB.s: Assembler messages:
+/tmp/ccOcrtgB.s:2636: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=18 (1): worst bound-ratio vs cpu=0.366124 vs analytic-bf16-ref=0.298126
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=18 (1): worst bound-ratio vs cpu=0.220778 vs analytic-bf16-ref=0.0624384
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/125964912060348797/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/125964912060348797/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/125964912060348797/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccczcP2o.s: Assembler messages:
+/tmp/ccczcP2o.s:2636: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=18 (1): worst bound-ratio vs cpu=0.404289 vs analytic-bf16-ref=0.380198
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/6514962519058151206/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/6514962519058151206/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/6514962519058151206/brisc/brisc.10308763886197360707_9603.elf
+/tmp/cc5ZVPLJ.s: Assembler messages:
+/tmp/cc5ZVPLJ.s:2685: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=19 (1): worst bound-ratio vs cpu=0.278541 vs analytic-bf16-ref=0.263093
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/11207992527092286042/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/11207992527092286042/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/11207992527092286042/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccrkTB9U.s: Assembler messages:
+/tmp/ccrkTB9U.s:2684: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=19 (1): worst bound-ratio vs cpu=0.313773 vs analytic-bf16-ref=0.268542
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=19 (1): worst bound-ratio vs cpu=0.1676 vs analytic-bf16-ref=0
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1031779774571034197/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1031779774571034197/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1031779774571034197/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccbflMu8.s: Assembler messages:
+/tmp/ccbflMu8.s:2685: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=19 (1): worst bound-ratio vs cpu=0.35011 vs analytic-bf16-ref=0.357699
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8188325074122559718/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8188325074122559718/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8188325074122559718/brisc/brisc.10308763886197360707_9603.elf
+/tmp/cc3Pc30x.s: Assembler messages:
+/tmp/cc3Pc30x.s:2675: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=15 (1): worst bound-ratio vs cpu=0.421036 vs analytic-bf16-ref=0.256308
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/6066979992233444694/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/6066979992233444694/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/6066979992233444694/brisc/brisc.10308763886197360707_9603.elf
+/tmp/cclzPXko.s: Assembler messages:
+/tmp/cclzPXko.s:2675: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=15 (1): worst bound-ratio vs cpu=0.361633 vs analytic-bf16-ref=0.376853
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=15 (1): worst bound-ratio vs cpu=0.158191 vs analytic-bf16-ref=0.0714467
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/4182431800695636402/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/4182431800695636402/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/4182431800695636402/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccs9sGJt.s: Assembler messages:
+/tmp/ccs9sGJt.s:2675: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=15 (1): worst bound-ratio vs cpu=0.412356 vs analytic-bf16-ref=0.419813
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8921596563009173590/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8921596563009173590/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8921596563009173590/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccVmMER0.s: Assembler messages:
+/tmp/ccVmMER0.s:2730: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=3 N=8 K=256 E=1 Pa=3 enc=23 (1): worst bound-ratio vs cpu=0.274371 vs analytic-bf16-ref=0.22296
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8700126518773462099/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8700126518773462099/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/8700126518773462099/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccap0sbv.s: Assembler messages:
+/tmp/ccap0sbv.s:2732: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=4 N=8 K=512 E=4 Pa=4 enc=23 (1): worst bound-ratio vs cpu=0.435844 vs analytic-bf16-ref=0.268004
+
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=1 N=16 K=256 E=1 Pa=1 enc=23 (1): worst bound-ratio vs cpu=0.215893 vs analytic-bf16-ref=0.0710144
+
+Building brisc, link step:
+cd /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1316906652899178957/brisc/ && /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -Wl,--just-symbols=/tmp/ttmetal-freshen/install/libexec/tt-metalium/tt_metal/pre-compiled/11147641592446458154/brisc/brisc_weakened.elf -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -Wl,-z,max-page-size=16 -Wl,-z,common-page-size=16 -nostartfiles -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Wno-stringop-overflow -T/tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/toolchain/blackhole/kernel_brisc.ld -Wl,--emit-relocs /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/noc.o /tmp/ttmetal-freshen/install/libexec/tt-metalium/runtime/hw/lib/blackhole/substitutes.o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1316906652899178957/brisc/brisck.10308763886197360707_9603.o -o /home/lu_zero/.cache/tt-metal-cache/11147641592446458154/kernels/Kernel_Source_Code/1316906652899178957/brisc/brisc.10308763886197360707_9603.elf
+/tmp/ccpqJ4p6.s: Assembler messages:
+/tmp/ccpqJ4p6.s:2730: Warning: ignoring changed section attributes for .text
+./tests/vt/test_tenstorrent_backend.cpp:11040: MESSAGE: grouped P=2 N=1024 K=5120 E=1 Pa=2 enc=23 (1): worst bound-ratio vs cpu=0.541814 vs analytic-bf16-ref=0.548788
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15482:
+TEST CASE:  kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=1: max_abs=0.001210051
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=2: max_abs=3.20344e+381 bf16-reread max_abs=3.2034e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=3: max_abs=inf1 bf16-reread max_abs=3.2034e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=4: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=5: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=6: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=7: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=8: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=9: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=10: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=11: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=12: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=13: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=14: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=15: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=16: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=17: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=18: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=19: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=20: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=21: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=22: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=23: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=24: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=25: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=26: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=27: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=28: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=29: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=30: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=31: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=32: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=33: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=34: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=35: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=36: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=37: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=38: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=39: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=40: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=41: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=42: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=43: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=44: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=45: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=46: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=47: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=48: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=49: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=50: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=51: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=52: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=53: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=54: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=55: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=56: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=57: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=58: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=59: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=60: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=61: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=62: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=63: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15359: MESSAGE: 1 seq=64: max_abs=inf1 bf16-reread max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15363: MESSAGE: 1: garbage seqs = [2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 ] / 64 swept
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 3.20344e+38 <  0.5 )
+  logged: rac-sweep seq=2 max_abs=3.20344e+38
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=3 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=4 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=5 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=6 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=7 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=8 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=9 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=10 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=11 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=12 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=13 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=14 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=15 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=16 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=17 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=18 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=19 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=20 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=21 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=22 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=23 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=24 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=25 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=26 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=27 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=28 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=29 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=30 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=31 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=32 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=33 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=34 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=35 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=36 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=37 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=38 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=39 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=40 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=41 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=42 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=43 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=44 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=45 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=46 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=47 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=48 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=49 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=50 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=51 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=52 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=53 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=54 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=55 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=56 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=57 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=58 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=59 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=60 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=61 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=62 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=63 max_abs=inf
+
+./tests/vt/test_tenstorrent_backend.cpp:15501: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( inf <  0.5 )
+  logged: rac-sweep seq=64 max_abs=inf
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:15825:
+TEST CASE:  kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls
+
+./tests/vt/test_tenstorrent_backend.cpp:15906: MESSAGE: unsynced-staging M=9 bfp8: bad_reps=0/50
+
+===============================================================================
+[doctest] test cases:    16 |     1 passed |  15 failed | 121 skipped
+[doctest] assertions: 46518 | 46331 passed | 187 failed |
+[doctest] Status: FAILURE!
+2026-12-18 11:02:02.240 | info     |    BuildKernels | JIT cache stats: 0/801 hits (0.0%) [0 cached, 3458 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-18 11:02:02.240 | info     |    BuildKernels | JIT telemetry: 47 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-18 11:02:02.316 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:583)
+2026-12-18 11:02:02.316 | info     |             UMD | Closing devices in cluster (cluster.cpp:1571)
+2026-12-18 11:02:02.408 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1581)
+2026-12-18 11:02:02.409 | info     |             UMD | Cluster destructor started. (cluster.cpp:1244)
+2026-12-18 11:02:02.409 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1257)
+LEG_RC=1 DURATION=590s
