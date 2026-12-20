@@ -152,7 +152,7 @@ boundary) and one staged refusal (the factory), and the factory one is listed
 under Owed.
 
 **Correction (2026-12-19).** The factory refusal no longer exists. W1 gave the
-factory a reader for the consolidated layout in commit `931e3ae78`
+factory a reader for the consolidated layout in commit `566bf6ca0`
 (`LoadNemoChonkSafetensors`, called at
 `src/vllm/model_executor/models/nemochonk_registry.cpp:75`), and nothing called
 `NemoChonkWeightsRefusal()` after that. The function was removed on 2026-12-19

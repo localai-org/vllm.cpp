@@ -402,7 +402,7 @@ Gates: build, `tests/test_nemochonk` (W0 stays green), the new test,
   oracle) is PENDING the in-flight download. Row `NEW-CANDIDATE-PORTS`.
 - The user entry point is not wired to the CPU text forward.
   `LoadedEngine::FromModelDir` at
-  `src/vllm/entrypoints/model_loader.cpp:3584-3586` throws
+  `src/vllm/entrypoints/model_loader.cpp:3589-3600` throws
   `NemoChonkForwardRefusal()` for every NemoChonk model directory, before any
   shard is opened and before `ModelRegistry::Load`. Nothing above
   `ModelRegistry::Forward` therefore reaches `NemoChonkForward`. The refusal
