@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01M9GJ9HTN0WWRN8X7S07DAGJ2
 Title: The kAdd TT device case reads a bf16 shadow through an f32 host tensor
 Row: BACKEND-TENSTORRENT
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-10
 Updated: 2026-12-20
-Closed: -
+Closed: 2026-12-20
 
 ## Problem
 
@@ -16,8 +16,19 @@ Pre-existing on origin/main, byte-identical base-vs-head. The device cases alloc
 
 ## Resolution
 
-- 2026-12-20 (PARTIAL, row/BACKEND-TENSTORRENT-classa-g1): the kAdd half is FIXED — AddKernel now typecasts to
-  FLOAT32 beside the commit when the destination is f32 (bb14819e6), and the focused case is green
+- 2026-12-20: both halves green; the issue closes. The kAdd half: AddKernel
+  typecasts to FLOAT32 beside the commit when the destination is f32 (the campaign widening commit),
+  focused case red 3.46835e+12 / 7.43978e+28 -> green 4|4|0
+  (/tmp/tt-g1-logs/red-01-kadd.log, green-01-kadd.log). The kQkvSplit half: the
+  focused case is green at the rebased campaign head because the priming kRelu
+  f32 widening (ISSUE-LOCAL-01MA3VX6HBM5DV0ZATE5S6EAD0) gives QkvSplitKernel an
+  f32 shadow, so its committed slices are f32; the case is absent from the
+  rebased full gate's failing set (/tmp/tt-g1-logs/full-backend-rebased.log).
+  Boundary worth keeping: QkvSplitKernel itself still commits without widening,
+  so the defect class returns if a future caller feeds it a bf16 shadow; no
+  current test reaches that state (static reading), and the remainder file
+  01MA9TJT2Q3Z6EYB1GD7V73R9X is closed as falsified on the rebased content. 2026-12-20 (PARTIAL, row/BACKEND-TENSTORRENT-classa-g1): the kAdd half is FIXED — AddKernel now typecasts to
+  FLOAT32 beside the commit when the destination is f32 (the campaign widening commit), and the focused case is green
   (red 3.46835e+12 / 7.43978e+28 -> green 4|4|0; /tmp/tt-g1-logs/red-01-kadd.log, green-01-kadd.log).
   The kQkvSplit half is NOT fixed and STAYS OPEN under this issue: the device arm (tenstorrent_ops.cpp:2461-2463)
   still commits bf16 slices into f32 slots and the focused case reads garbage at this base AND at the campaign

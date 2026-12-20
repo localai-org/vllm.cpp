@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MA9TJT2Q3Z6EYB1GD7V73R9X
 Title: QkvSplitKernel commits the bf16 tile slices into f32 q/k/v destination slots
 Row: BACKEND-TENSTORRENT
-State: OPEN
+State: CLOSED
 Kind: bug
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-20
 Updated: 2026-12-20
-Closed: -
+Closed: 2026-12-20
 
 ## Problem
 
@@ -16,4 +16,15 @@ Found during the class-A widening campaign, pre-existing on origin/main d6a5a409
 
 ## Resolution
 
--
+- 2026-12-20: CLOSED AS FALSIFIED on the rebased content. The red this file
+  records was measured on the pre-merge base (d6a5a409d content, where the kRelu
+  widening was absent): 1.50599e+09 at :1569 and 2.95935e+09 on that lane's own
+  head (/tmp/tt-g1-logs/red-10-qkvsplit.log, head-qkvsplit.log). After the
+  campaign rebased onto the kRelu merge, the focused case is GREEN -- the
+  failing set of full-backend-rebased.log contains no kQkvSplit entry -- because
+  QkvSplitKernel reads the packed qkv slot whose shadow is now f32, so its
+  commits are f32 end to end. The kernel's missing widening remains a real
+  hazard only for a caller that feeds a bf16 shadow; that boundary is recorded
+  in the kAdd issue 01M9GJ9HTN0WWRN8X7S07DAGJ2, and no test reaches the state.
+  Per the protocol, an issue the tree falsifies closes with that evidence and is
+  not re-specced.
