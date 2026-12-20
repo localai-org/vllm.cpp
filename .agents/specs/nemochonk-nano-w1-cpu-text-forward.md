@@ -408,6 +408,17 @@ Gates: build, `tests/test_nemochonk` (W0 stays green), the new test,
   `ModelRegistry::Forward` therefore reaches `NemoChonkForward`. The refusal
   stays until the end-to-end leg and the DSA consumer land. Row
   `NEW-CANDIDATE-PORTS`, issue `ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424`.
+  **Correction (2026-12-20, rebase onto `c68008bfb`).** The phrase "for every
+  NemoChonk model directory" omits the step that now runs first. For a
+  params.json directory, main's Tekken tokenizer binding runs in the same
+  branch before the throw
+  (`src/vllm/entrypoints/model_loader.cpp:3596-3598`). A malformed
+  `tokenizer.json` or `tekken.json` throws the tokenizer's error. An `[IMG]`,
+  `[IMG_BREAK]` or `[IMG_END]` id that disagrees with the id params.json
+  declares throws the tokenizer's error too. The forward refusal follows a
+  successful tokenizer binding, or a directory that ships neither file. The
+  binding reads no shard, so the refusal still precedes every shard open and
+  `ModelRegistry::Load`.
 - Before the loader refusal is lifted, run a config-parity pass of
   `src/vllm/model_executor/models/nemochonk_config.cpp` against
   `vllm/transformers_utils/configs/mistral.py` in the fork, covering the
@@ -416,7 +427,12 @@ Gates: build, `tests/test_nemochonk` (W0 stays green), the new test,
   `ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424`.
 - DSA attention (indexer and sparse consumer), MTP, the vision tower, the Tekken
   tokenizer binding, GGUF k-quants, the FP8/NVFP4 device arms, paged KV and
-  decode, and the GPU / Tenstorrent legs.
+  decode, and the GPU / Tenstorrent legs. Discharged 2026-12-20 for the Tekken
+  tokenizer binding only. Main landed that binding as `c68008bfb`, pull
+  request #3636. `LoadedEngine::FromModelDir` reaches it at
+  `src/vllm/entrypoints/model_loader.cpp:3596-3598`. The engine still discards
+  the bound tokenizer at the forward boundary. That remainder stays under
+  `## Owed` in `.agents/specs/nemochonk-nano-w0-config-and-census.md`.
 - A fresh reviewer must review the immutable head and mutate its claimed
   guarantees before this lands.
 

@@ -245,12 +245,18 @@ Two census claims CORRECTED against the tree:
 
 1. ~~There is no Householder / delta-product code anywhere in `src/`, `include/`
    or `tests/` (a tree-wide search returns nothing). TRUE~~ FALSIFIED by W0's
-   own code: `src/vllm/model_executor/models/nemochonk_config.cpp:238,359-360`
+   own code: `src/vllm/model_executor/models/nemochonk_config.cpp:248,384-385`
    parse and validate `gdp.num_householder`, and
-   `include/vllm/model_executor/models/nemochonk.h:64` declares the field (the
+   `include/vllm/model_executor/models/nemochonk.h:73` declares the field (the
    fixture and test carry it too). The claim was true of the pre-W0 tree; what
    remains true is that the GDP delta-product math is genuinely new, not a
    re-parameterized GDN.
+
+   **Correction (2026-12-20).** The citations read
+   `nemochonk_config.cpp:238,359-360` and `nemochonk.h:64` when this claim was
+   written at `1d764e763`. Main's `c68008bfb` moved the validate lines to
+   `365-366`. This branch then moved the validate lines to `384-385`, the
+   parse line to `248`, and the field line to `73`.
 2. Kolibri-style sparse/indexed attention DOES exist in this tree
    (`include/vllm/model_executor/models/kolibri1_sparse.h`, `kSparseSink = 8`
    and `kSparseRecent = 128`). An earlier claim that no sparse attention
