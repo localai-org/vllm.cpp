@@ -578,6 +578,12 @@ void ReluKernel(Queue&, Tensor& out, const Tensor& x) {
   MeshDevice& device = SharedMeshDevice();
   ttnn::Tensor dev_x = EnsureDevice2D(x, device);
   ttnn::Tensor dev_y = ttnn::relu(dev_x);
+  // The host readback writes the SHADOW's dtype (EnsureHostBytes), so an f32
+  // destination needs an f32 shadow. A freshly staged f32 input is bf16
+  // (TileSpecOf) and relu keeps its dtype: committed as bf16, the readback
+  // fills only the low half of the f32 destination. The typecast is a
+  // widening, never a second rounding (MulScalarKernel does the same).
+  if (out.dtype == DType::kF32) dev_y = ttnn::typecast(dev_y, ttnn::DataType::FLOAT32);
   CommitDevice2D(out, std::move(dev_y));
 }
 
