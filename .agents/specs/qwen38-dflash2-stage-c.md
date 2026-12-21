@@ -139,6 +139,18 @@ One pull request for the whole stage (the stage-A/B pattern); branch
 
 ## Owed
 
+- The W27 D2D master lane (`Bfp8CloneOnDevice`, `kBfp8MasterCap`,
+  `Bfp8AttachMaster`, the `have_master` repair branch and the
+  attach-at-second-clobber call): statically wired into the BFP8
+  staging/repair path, reached by NO gate recorded at the W35 recovery
+  head — the staging layer is inactive in the 27B anchor path
+  (`VT_TT_WEIGHT_RESIDENCY` unset; `Bfp8WeightsEnabled()` requires it)
+  and the review round's focused-case probes recorded no DNR/probe
+  entries. The review round's deletion test breaks the build (live
+  callers in `tenstorrent_residency.cpp`), so the lane ships declared
+  unreached rather than deleted (tracked by
+  ISSUE-LOCAL-01M833SZ523B0B875BWQQW3D2Y). Owed: a recorded gate that
+  reaches it, or its removal with the W27 evidence kept as history.
 - `kIndexSelect` f32 arm on Tenstorrent (from the deleted
   `row/QWEN38-DFLASH2-STAGE-C-verify-fix` branch): NOT ported by the W35
   recovery — the drafter-ON legs run the DIRECT arm, which never reaches
