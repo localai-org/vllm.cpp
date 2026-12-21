@@ -327,11 +327,14 @@ BENCH_EVIDENCE_RUN = re.compile(
 )
 # `json`, `csv` and `md` joined 2026-12-20 (ninth instance of the
 # fail-closed class, after `err` 2026-11-24): the recovered W31 hunt
-# evidence directory qwen38-dflash2-stage-c-hunt-20261118 carries 62
-# per-run files the class did not reach -- 51 token-id JSONs (the gates'
-# committed token streams), 9 run READMEs and 2 corruption-map CSVs. Each
-# is the run's own output or its beside-the-measurement recipe, exactly
-# what the per-run class exists for.
+# chain added 62 per-run json/csv/md files across its ten per-run
+# directories; the hunt directory itself
+# (qwen38-dflash2-stage-c-hunt-20261118) carries 20 token-id JSONs (the
+# gates' committed token streams), 1 run README and 2 corruption-map
+# CSVs. Each is the run's own output or its beside-the-measurement
+# recipe, exactly what the per-run class exists for. Joining `json|md`
+# moves a per-run path out of DOC's class (the run arm is tested
+# first); the paired suite's pins record that shadowing.
 # `err` joined 2026-11-24 (eighth instance of the fail-closed class after
 # #856, #668, #989, #1448, #2316, #2629 and #2497): the olala bf16 A/B leg's
 # per-run directory carries gb-1/2/3.err and a contaminated-token stream, the

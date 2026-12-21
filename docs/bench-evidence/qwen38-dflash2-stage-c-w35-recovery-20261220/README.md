@@ -14,7 +14,17 @@ serialized by `$HOME/gpu.lock`.
 Case body verified byte-identical between main and the recovered head. Every
 run is a SOLO process (`-tc='*unsynced staging temporary*'`), 8 seqs swept.
 
-| log | tree | `VT_TT_BFP8_SCRATCH` | `VT_TT_BFP8_RESTAGE` | garbage seqs | verdict |
+**The reproducible contract: the case-level disposition reproduces; the
+garbage-set VALUES do not.** The review round re-ran the identical
+binary+env repeatedly (8-run mapping, review scratch `m1-*.log`,
+2026-12-20/21) and the swept set flips — `[]` PASS, `[4]` FAIL,
+`[2 5 6 7 8]` FAIL — including two back-to-back runs of one build where
+run 1 swept `[2 5 6 7 8]` FAIL and run 2 swept `[]` PASS with nothing
+recorded changed between them. The set is a noisy distribution, NOT a
+stable signature; the per-leg values below are single samples of it and
+the documented env columns do NOT reproduce them.
+
+| log | tree | `VT_TT_BFP8_SCRATCH` | `VT_TT_BFP8_RESTAGE` | garbage set (single sample) | disposition |
 |---|---|---|---|---|---|
 | `unit-scratch-ON.log` | head | 1 (default) | default ON | 2 5 6 7 8 (max_abs 1.59507e+38) | FAIL |
 | `unit-scratch-ON-dnr-OFF.log` | head | 1 | 0 | 2 5 6 7 8 | FAIL |
@@ -25,12 +35,14 @@ Three conclusions:
 
 1. **The pin-advance matrix's leg-6 PASS for this case was a run-shape
    artifact.** That leg ran a 49-case representative subset in ONE process;
-   in a solo process the unsynced-staging hazard reproduces on pure main
-   with the byte-identical garbage set `[2 4 5 6 8]`. "Main passes, head
-   fails" was never true; the recovered head is not a regression.
-2. The head's `SCRATCH=0 RESTAGE=0` quadrant is outcome-identical to main
-   (`[2 4 5 6 8]`): with the repair arms off, the recovered chain behaves
-   byte-for-byte like main on this case.
+   in a solo process the unsynced-staging hazard reproduces on pure main.
+   "Main passes, head fails" was never true; the recovered head is not a
+   regression.
+2. The head's `SCRATCH=0 RESTAGE=0` quadrant and the pure-main control
+   FAIL alike (disposition-identical; the historical read that their
+   garbage sets were set-identical — `[2 4 5 6 8]` both — was a
+   single-sample coincidence the 8-run mapping withdraws): with the
+   repair arms off, the recovered chain behaves like main on this case.
 3. The case is a hazard REPLAY, not a fix discriminator. The 27B anchor
    below is the discriminator.
 
@@ -41,8 +53,6 @@ gate (Tenstorrent, checkpoint-gated)`, `VLLM_CPP_QWEN38_27B_GGUF` =
 `/mnt/models/unsloth-qwen3.8-27B-gguf/Qwen3.8-27B-Q4_K_M.gguf` (17,106,775,008
 bytes — the size the gate's REQUIRE names; unsloth `fe1e2a23`).
 
-| leg | tree | `VT_TT_BFP8_SCRATCH` | result | log |
-|---|---|---|---|---|
 | leg | tree | `VT_TT_BFP8_SCRATCH` | result | log |
 |---|---|---|---|---|
 | recovery, knob ON | head | 1 (default) | **PASS: 147/147 assertions**, 2364 s | `anchor-scratch-ON.log` |
@@ -98,7 +108,10 @@ the tree's `-Werror` promotes; the reference builds predate it.
 
 ## Tail — the scratch-OFF attribution leg
 
-(append when complete)
+The leg this section reserved was folded into the focused-case table
+(`unit-scratch-OFF-dnr-OFF.log`): its disposition is FAIL like every other
+quadrant, and its single-sample garbage set carries no signature weight
+under the reproducible contract above.
 
 ## Final gate lines at the landed head (2026-12-20/21)
 

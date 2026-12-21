@@ -624,10 +624,13 @@ Findings, all measured solo-process under the device ritual:
 1. **The defect this issue names is NOT fixed at the new pin.** The
    focused unit case `kMatmulBT M=9 bfp8 with unsynced staging temporary`
    (body byte-identical to main's) fails at the recovered head in all
-   four knob quadrants (garbage seqs `2 5 6 7 8` with the scratch staging
-   on, `2 4 5 6 8` with it off; max_abs `1.59507e+38`), and — the new
-   control — fails on PURE MAIN `05309ad4c` with the byte-identical
-   `[2 4 5 6 8]`. The pin-advance matrix's leg-6 PASS for this case was a
+   four knob quadrants, and — the new control — fails on PURE MAIN
+   `05309ad4c`. Case-level disposition reproduces on both trees; the
+   garbage-set VALUES do not (review-round 8-run mapping, identical
+   binary+env flipping `[]` / `[4]` / `[2 5 6 7 8]`): the set is a noisy
+   distribution, not a stable signature, so per-leg sets such as
+   `2 5 6 7 8` / `2 4 5 6 8` (max_abs `1.59507e+38`) are single samples.
+   The pin-advance matrix's leg-6 PASS for this case was a
    RUN-SHAPE artifact (a 49-case single-process subset); the hazard
    reproduces on both trees solo. The head is not a regression; the
    BFP8-active spec geometry remains open.
