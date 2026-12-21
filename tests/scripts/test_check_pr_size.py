@@ -160,11 +160,21 @@ class PathClassification(unittest.TestCase):
                     checker.classify_path(path)
 
     def test_recorded_exl3_evidence_preserves_existing_classes(self) -> None:
+        # The ninth instance (2026-12-20) admitted `json|csv|md` to the run
+        # class AFTER the arm that pins these paths was written, and the run
+        # arm is tested first, so the two per-run files below SHADOW DOC and
+        # now read `evidence` instead of `public_document` (same file, same
+        # bytes -- only the class moved; no per-class line budget survives to
+        # make it a budget change). The pins follow the checker: a per-run
+        # README is the run's own beside-the-measurement recipe, and a
+        # corpus manifest is the run's own output inventory. The flat-tree
+        # pins keep their classes; the run arm matches one nested segment
+        # pair only.
         head = "docs/bench-evidence/qwen38-27b-exl3-headtohead-20260903"
         variadic = "docs/bench-evidence/qwen38-27b-exl3-variadic-20260905"
         expected = {
-            f"{head}/README.md": "public_document",
-            f"{variadic}/corpus-manifest.json": "public_document",
+            f"{head}/README.md": "evidence",
+            f"{variadic}/corpus-manifest.json": "evidence",
             f"{head}/job-as-run.sh": "evidence",
             f"{head}/client.py": "evidence",
             f"{head}/results.txt": "evidence",
@@ -514,10 +524,81 @@ class PathClassification(unittest.TestCase):
         self.assertEqual(
             checker.classify_path("scripts/check-pr-size.py"), "governance_checker"
         )
-        # `.json` stays OUT of the evidence arm: DOC already claims it, and the
-        # evidence arm is tested first, so admitting it would reclassify
-        # docs/bench-evidence/mxfp4-qwen's golden.
-        self.assertEqual(checker.classify_path(f"{run}/leg1.json"), "public_document")
+        # The #2497-era exclusion is REVERSED by the ninth instance
+        # (2026-12-20): `json` and `md` joined the run arm for the recovered
+        # W31 hunt directories, and because the run arm is tested first, a
+        # per-run `.json` now reads `evidence` -- every earlier run's
+        # token-id JSON streams moved with it. The shadowing is the
+        # deliberate, documented consequence: the red-before test below
+        # names it.
+        self.assertEqual(checker.classify_path(f"{run}/leg1.json"), "evidence")
+
+    def test_a_recovered_hunt_dirs_own_kinds_classify_as_evidence(self) -> None:
+        """The W31 recovery's per-run directories carry kinds the class had
+        never admitted: each gate leg's committed token output as a token-id
+        `.json` stream, its corruption map as a `.csv`, and the run's
+        beside-the-measurement recipe as a `README.md`. 62 such files landed
+        across the ten per-run directories the hunt chain added; the hunt
+        directory itself holds 20 json + 1 md + 2 csv. Each is the run's own
+        output or its recipe, exactly what BENCH_EVIDENCE_RUN exists for, so
+        all three join the suffix class.
+
+        RED-BEFORE for the `json|csv|md` arms. The `.csv` arm is red the
+        strict way: against the base checker the path is unclassified and
+        `classify_path` raises. The `.json`/`.md` arms are red the shadowing
+        way: DOC already claimed them, the run arm is tested first, so
+        joining the class MOVES every earlier per-run `.json`/`.md` from
+        `public_document` to `evidence` -- the flip the two updated pins in
+        `test_recorded_exl3_evidence_preserves_existing_classes` and the
+        `leg1.json` line above record. The narrowing mutation below restores
+        the pre-instance suffix list and asserts each arm's base behavior,
+        so the added suffixes are load-bearing rather than redundant.
+        """
+        for path in (
+            "docs/bench-evidence/qwen38-dflash2-stage-c-hunt-20261118/"
+            "corruption-map-sq48-N10240.csv",
+            "docs/bench-evidence/qwen38-dflash2-stage-c-hunt-20261118/"
+            "w27-on-1-token-ids.json",
+            "docs/bench-evidence/qwen38-dflash2-stage-c-w35-recovery-20261220/"
+            "README.md",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(checker.classify_path(path), "evidence")
+
+        # MUTATION: with the ninth-instance suffixes removed the arms return
+        # to their base behavior -- the csv unclassified, the json and md
+        # back under DOC. Proves the suffixes are what carries the class.
+        pre_instance = re.compile(
+            r"docs/bench-evidence/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+            r"\.(?:txt|log|err|gz|sh|cu|cpp|py|jsonl|rc|tsv|sha256)\Z"
+        )
+        base_behavior = {
+            "docs/bench-evidence/qwen38-dflash2-stage-c-hunt-20261118/"
+            "corruption-map-sq48-N10240.csv": ValueError,
+            "docs/bench-evidence/qwen38-dflash2-stage-c-hunt-20261118/"
+            "w27-on-1-token-ids.json": "public_document",
+            "docs/bench-evidence/qwen38-dflash2-stage-c-w35-recovery-20261220/"
+            "README.md": "public_document",
+        }
+        with mock.patch.object(checker, "BENCH_EVIDENCE_RUN", pre_instance):
+            for path, base in base_behavior.items():
+                with self.subTest(path=path):
+                    if base is ValueError:
+                        with self.assertRaises(ValueError):
+                            checker.classify_path(path)
+                    else:
+                        self.assertEqual(checker.classify_path(path), base)
+
+        # The suffixes are not a licence: outside a per-run evidence
+        # directory a `.csv` still fails closed (DOC claims md and json
+        # everywhere under docs/, so those keep their class there), and a
+        # flat bench-evidence csv was already BENCH_EVIDENCE's since #2316.
+        with self.assertRaises(ValueError):
+            checker.classify_path("docs/some-other-place/whatever.csv")
+        self.assertEqual(
+            checker.classify_path("docs/bench-evidence/one-run-log.csv"),
+            "evidence",
+        )
 
     def test_every_tracked_and_current_change_path_is_classified(self) -> None:
         paths = set(
