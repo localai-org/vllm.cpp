@@ -126,6 +126,11 @@ under the reproducible contract above.
   identical refusal on the identical case
   (`unit-mainref-gdnstate.log`) — inherited from main, not introduced by
   the recovery.
+- The pure-main reference binary behind both `unit-mainref-*` logs:
+  `test_tenstorrent_backend`, built Release/TT from **pure main
+  `05309ad4c`** (clean tree, build dir `/tmp/tt-main-ref-build`,
+  2026-12-20 21:55 local), 33,202,240 bytes, sha256
+  `468287407843add460a8607ac1ae7887b1023da39648bf4ab40052602c9e3292`.
 - Canaries, all green: `test_qwen4_exp_tt_w1` 3/3 (48/48), `_w2` 4/4,
   `_w3` 3/3 (48/48), `test_nemochonk` 16/16 (223/223).
 
