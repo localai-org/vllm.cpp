@@ -148,9 +148,9 @@ One pull request for the whole stage (the stage-A/B pattern); branch
   and the review round's focused-case probes recorded no DNR/probe
   entries. The review round's deletion test breaks the build (live
   callers in `tenstorrent_residency.cpp`), so the lane ships declared
-  unreached rather than deleted (tracked by
-  ISSUE-LOCAL-01M833SZ523B0B875BWQQW3D2Y). Owed: a recorded gate that
-  reaches it, or its removal with the W27 evidence kept as history.
+  unreached rather than deleted (tracked by the row's staging-recycle
+  diagnosis issue, corrected in the same round). Owed: a recorded gate
+  that reaches it, or its removal with the W27 evidence kept as history.
 - `kIndexSelect` f32 arm on Tenstorrent (from the deleted
   `row/QWEN38-DFLASH2-STAGE-C-verify-fix` branch): NOT ported by the W35
   recovery — the drafter-ON legs run the DIRECT arm, which never reaches
