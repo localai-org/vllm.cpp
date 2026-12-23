@@ -33,3 +33,12 @@ The second Tenstorrent implementation wave of the NemoChonk TT plan, scoped at t
   `## Evidence`. The 3-step GDP arm stays W3; production wiring of
   `kClampSquareRelu` stays the forward row's.
 -
+- 2026-12-23 (branch `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w3`, base
+  `4a1ad711e`): the ladder's next row is scoped — the W3 spec
+  (`.agents/specs/nemochonk-nano-tt-w3.md`, issue
+  `ISSUE-LOCAL-01MAJ36YPB4VZNKFK93HQRDJ1M`) takes the 3-step GDP arm this
+  file's Problem and first Resolution entry leave W3: the full GDP mixer
+  composition at the pinned `num_householder=3` shapes through the
+  `kGdpDeltaRule` seam this wave registered and gated. This issue stays OPEN
+  until its own owed wiring (a production caller for `kGdpDeltaRule`) lands,
+  per that entry.
