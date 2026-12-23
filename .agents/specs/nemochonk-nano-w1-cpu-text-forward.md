@@ -49,8 +49,9 @@ That leg stays PENDING, never claimed.
     `MistralGDPAttention.__init__` `:687-808`, `forward` `:1526-1573`.
   - The vendored FLA the recurrence runs through:
     `vllm/third_party/flash_linear_attention/ops/fused_recurrent.py`
-    (`q *= scale` `:131`, L2 norm with `eps=1e-6` `:133-135`, decay / delta /
-    rank-1 update / read `:137-151`, default `scale = K**-0.5` `:646`) and
+    (`b_q = b_q * scale` `:131`, the q/k L2 norm with `eps=1e-6` `:129-130`,
+    the decay `b_h *= exp(b_g)` `:135`, the delta removal / beta scale /
+    rank-1 update / read `:140-149`, default `scale = K**-0.5` `:645-646`) and
     `.../ops/l2norm.py:139-141`.
   - `vllm/model_executor/layers/layernorm.py::RMSNormGated` `:294-404` (the
     `o_norm`: `norm_before_gate=False` means `norm(x * silu(z))`).
