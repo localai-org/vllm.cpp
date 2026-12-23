@@ -1109,7 +1109,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [W29-PROBE] weight=0x497f2f00 size=5570560 slice_out=0x9acf800 ok
 [W28-STAGE] #147 1024x5120 addr=0x4a26af00 zero_headers=0
 [W29-PROBE] weight=0x4a26af00 size=5570560 slice_out=0x9acf800 ok
-[W28-STAGE] #148 1024x5120 addr=0x4c9a2f00 zero_headers=0
+[W28-STAGE] seq 148 1024x5120 addr=0x4c9a2f00 zero_headers=0
 [W29-PROBE] weight=0x4c9a2f00 size=5570560 slice_out=0x9acf800 ok
 [W28-STAGE] #149 1024x5120 addr=0x53912f00 zero_headers=0
 [W29-PROBE] weight=0x53912f00 size=5570560 slice_out=0x9acf800 ok
@@ -1537,7 +1537,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [W29-SERVE] #145 addr=0x4931af00 rows=1024 cols=5120 zero_banks=0
 [W29-SERVE] #146 addr=0x497f2f00 rows=1024 cols=5120 zero_banks=0
 [W29-SERVE] #147 addr=0x4a26af00 rows=1024 cols=5120 zero_banks=0
-[W29-SERVE] #148 addr=0x4c9a2f00 rows=1024 cols=5120 zero_banks=0
+[W29-SERVE] seq 148 addr=0x4c9a2f00 rows=1024 cols=5120 zero_banks=0
 [W29-SERVE] #149 addr=0x53912f00 rows=1024 cols=5120 zero_banks=0
 [W29-SERVE] #150 addr=0x53deaf00 rows=1024 cols=5120 zero_banks=0
 [W29-SERVE] #151 addr=0x54862f00 rows=1024 cols=5120 zero_banks=0
@@ -1632,7 +1632,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [W29-SERVE] #239 addr=0x498f6f00 rows=10240 cols=5120 zero_banks=0
 [W29-SERVE] #240 addr=0x493f6f00 rows=6144 cols=5120 zero_banks=0
 [W29-SERVE] #241 addr=0x4a71af00 rows=5120 cols=6144 zero_banks=0
-[W29-SERVE] #242 addr=0x48c76f00 rows=10240 cols=5120 zero_banks=0
+[W29-SERVE] seq 242 addr=0x48c76f00 rows=10240 cols=5120 zero_banks=0
 [W29-SERVE] #243 addr=0x4ca7ef00 rows=6144 cols=5120 zero_banks=0
 [W29-SERVE] #244 addr=0x4d27af00 rows=5120 cols=6144 zero_banks=0
 [W29-SERVE] #245 addr=0x4c2fef00 rows=10240 cols=5120 zero_banks=0
@@ -1640,7 +1640,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [W29-SERVE] #247 addr=0x4fea2f00 rows=5120 cols=6144 zero_banks=0
 [W29-SERVE] #248 addr=0x53eeef00 rows=10240 cols=5120 zero_banks=0
 [W29-SERVE] #249 addr=0x539eef00 rows=6144 cols=5120 zero_banks=0
-[W29-SERVE] #250 addr=0x54d12f00 rows=5120 cols=6144 zero_banks=0
+[W29-SERVE] seq 250 addr=0x54d12f00 rows=5120 cols=6144 zero_banks=0
 [W29-SERVE] #251 addr=0x5326ef00 rows=10240 cols=5120 zero_banks=0
 [W29-SERVE] #252 addr=0x5713ef00 rows=6144 cols=5120 zero_banks=0
 [W29-SERVE] #253 addr=0x5793af00 rows=5120 cols=6144 zero_banks=0
@@ -1686,7 +1686,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [W29-SERVE] #293 addr=0x87e56f00 rows=10240 cols=5120 zero_banks=0
 [W29-SERVE] #294 addr=0x87956f00 rows=6144 cols=5120 zero_banks=0
 [W29-SERVE] #295 addr=0x88c7af00 rows=5120 cols=6144 zero_banks=0
-[W29-SERVE] #296 addr=0x871d6f00 rows=10240 cols=5120 zero_banks=0
+[W29-SERVE] seq 296 addr=0x871d6f00 rows=10240 cols=5120 zero_banks=0
 [W29-SERVE] #297 addr=0x8afdef00 rows=6144 cols=5120 zero_banks=0
 [W29-SERVE] #298 addr=0x8b7daf00 rows=5120 cols=6144 zero_banks=0
 [W29-SERVE] #299 addr=0x8a85ef00 rows=10240 cols=5120 zero_banks=0
