@@ -16,4 +16,30 @@ The third Tenstorrent implementation wave of the NemoChonk TT plan, taking the l
 
 ## Resolution
 
--
+- 2026-12-23 (implementation, this branch, base `4a1ad711e`): the three gated
+  arms landed test-only in `tests/vt/test_tenstorrent_backend.cpp` (548
+  lines): the `kGdpDeltaRule` pinned-shape unit arm (H=3, 24 heads, qk 128 /
+  v 64, varlen, both state forms), the data-level placement-variant arm, and
+  the 3-step mixer composition arm at T=1 and T=9 against
+  `NemoChonkGdpForward` through the existing `kMatmulBT` / `kCausalConv1dFwd`
+  / `kGdpDeltaRule` registrations, with the decay/beta derivation and o_norm
+  host-staged per the spec's decisions (f32, the GDN op-input convention,
+  `ops.h:4189`). Red-first captured (the unwired composition stub diverged at
+  0.309/0.734). Focused green 5 cases / 180 assertions at the tightened
+  bands: unit worst out 2.45e-4 / state 2.66e-3 at 0.005; placement deltas
+  1.74e-2..3.10e-2 all above the band; composition final 2.09e-3 (T=1) /
+  4.08e-3 (T=9) at 0.01 with the conv stage bit-exact and the recurrence
+  stage at 5.4e-4. The three-mutation set each RED with byte-for-byte
+  restores and green reruns (decay-every-step 2.83e-2/3.41e-1; q-read-first
+  5.25e-2 with the state unchanged; conv swap 2.53/3.56). FULL
+  `test_tenstorrent_backend` 146 cases / 144 passed / 2 failed, both named in
+  the disposition record (the TT-PA-SMALL-WINDOW fresh-per-seq intermittent
+  and the class-A campaign's `kMatmulBT M=9 bfp8` unsynced-staging red,
+  NOTES :152); canaries w1 55/55, w2 188/188, w3 48/48, `test_nemochonk`
+  223/223, all exact. The wave's first green attempt failed on a
+  gate-scaffold bug (the o_norm weight indexed by absolute group, out of
+  bounds at T>1) that the composition stage table localized; fixed and
+  recorded in the spec's Evidence. No device defect found at the pinned
+  widths; the op, its kernel and its registration are untouched. The staged
+  carriers stay Owed; the issue stays OPEN until the work lands through
+  merge.

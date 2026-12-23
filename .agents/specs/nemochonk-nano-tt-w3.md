@@ -316,6 +316,47 @@ it in the record if the pin lane has repaired the three files W1 named.
   FFN wiring; those stay in the W1 `## Owed`. A discovery that forces one
   belongs in a NEEDS_DECISION report, not a silent scope change.
 
+## Evidence
+
+Measured 2026-12-23 on the P150, `flock -x $HOME/gpu.lock`, `luwen reset` +
+15 s, `taskset -c 32-63`, runtime root
+`/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`, build
+`/tmp/nk-w3-build`. Logs under `/tmp/nk-w3-logs/`.
+
+Red-first: the composition gate ran with the TT chain unwired — a zero-fill
+stub at the top of the composition driver (the stub never landed). It failed
+for the intended reason: the unwired buffer diverged from
+`NemoChonkGdpForward` at both T (out `max_abs` 0.309 / 0.734,
+`red/composition-red.log`) while arms 1 and 2b passed in the same run. The
+landed file was restored byte-for-byte and rebuilt.
+
+| Piece | Test | Result |
+|---|---|---|
+| 1 | `kGdpDeltaRule` at the pinned shapes (H=3, 24 heads, qk 128 / v 64; T sweep 1/3/64/65 x fresh/seeded, ragged N=3 with an empty middle, empty last) vs `GdpOracleDouble` | GREEN at the final 0.005 band on out AND final state: worst out `max_abs` 2.45e-4, worst state 2.66e-3 (`green/focused-green-final.log`). |
+| 2 | 2b placement variants at the pinned shapes (decay on every step; read after the first step), data-level | GREEN: 3 datasets (T=9, T=65, ragged), deltas 1.74e-2..3.10e-2, all above the 0.005 band. |
+| 2 | the 3-step GDP mixer composition at the pinned shapes vs `NemoChonkGdpForward` — `kMatmulBT` x5, `kCausalConv1dFwd` x3, `kGdpDeltaRule`; decay/beta and o_norm host-staged per the Risks decisions | GREEN at the final 0.01 band: final out `max_abs` 2.09e-3 (T=1), 4.08e-3 (T=9). Stage table: S1 projections worst 9.3e-3 (band 0.02 — this pin's f32-GEMM reduction-order envelope, under the recorded 2.3e-2 rel_rms/GEMM class; the f32 staging keeps the operands f32 via `from_vector<float>`, so the envelope is the matmul's, not a staging downcast); S2 convs BIT-EXACT (`max_abs` 0 — same bytes into both backends); S4 recurrence core 2.1e-5 / state 5.4e-4 (band 0.005). |
+| 3 mutation | drop the first-step-only decay (the expanded-g fill `if (h == 0)` -> always) | RED: focused 1 / 0 failed, worst out 2.83e-2 / state 3.41e-1 (`mutation/mutation1-decay-every-step.log`). Restored byte-for-byte (`cmp` against the landed stash), rebuilt, rerun GREEN 40/40 (`mutation1-restore-green.log`). |
+| 3 mutation | move the q read to the first step (the out-row index `t*hh + hh-1` -> `t*hh`; the observable form of "read on every step", the W2 precedent) | RED: out `max_abs` 5.25e-2 with state UNCHANGED 2.66e-3 — the read placement moves no state (`mutation2-q-read-first-step.log`). Restored byte-for-byte, rerun GREEN 40/40 (`mutation2-restore-green.log`). |
+| 3 mutation | swap the conv output for the raw projection in the composition arm (S4 fed the S1 matmul outputs instead of the conv outputs) | RED: final out `max_abs` 2.53 (T=1) / 3.56 (T=9) (`mutation3-conv-swap.log`). Restored byte-for-byte; the restored tree's green is the FULL row below. |
+| FULL | `test_tenstorrent_backend` whole suite, P150, this head | 146 cases, 144 passed, 2 failed (`full/full-suite.log`). Both failures are named in the disposition record (`.agents/evidence/tt-unit-reds-20261220/lane/NOTES.md`): `TT-PA-SMALL-WINDOW W1 fresh cache per seq` (the W1 sweep intermittent family — it flips between the sweep legs run to run) and `kMatmulBT M=9 bfp8 with unsynced staging temporary` (NOTES `:152`, dispositioned NOT mine — its seq=2 garbage, out `max_abs` 1080 with a 512 bf16-reread, is the W20-class M=9 output corruption the class-A campaign owns; it passed in W2's run, this run's flip). All three W3 cases and both W2 pieces green in the same run; no case regressed vs base. |
+| Canary | `test_qwen4_exp_tt` w1 / w2 / w3; `test_nemochonk` | w1 `55\|55`, w2 `188\|188`, w3 `48\|48`, `test_nemochonk` `223\|223` — all exact (`full/*.log`). |
+
+Band provenance: the loose first bands were 0.05 (unit and composition). The
+measured envelopes tighten them: unit worst 2.45e-4 / 2.66e-3 -> 0.005 (the W2
+synthetic arm's landed band; the placement datasets move >=1.74e-2 at these
+dims, 3.5x above); composition final worst 4.1e-3 -> 0.01 and the S1 stage
+envelope 9.3e-3 -> 0.02, each with a semantic defect two-plus orders above.
+
+The first green attempt failed at T>1 with the final buffer at 1e34+ while
+every stage check stayed sane — a gate-scaffold bug, not a device defect: the
+o_norm weight is per head (`[heads*v_dim]`) and the driver indexed it with the
+ABSOLUTE group index, correct only at T=1 and out of bounds at T>1. The stage
+table isolated it (ref/core/gate/gated all sane, `normed` exploded — only the
+host arithmetic between them could be wrong), the index became `(r % heads)`
+(mirroring the oracle's `RmsNormGroups` weight indexing), and the repaired run
+is green end to end. Recorded because it is exactly the coverage the stage
+table bought: no per-stage table, no localization.
+
 ## Substrate pin
 
 The W1 spec is the authority; restated here so this file stands alone:
@@ -357,13 +398,21 @@ again for this row.
 
 ## Now
 
-W3 scoped 2026-12-23 on branch `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w3`
-(base `4a1ad711e`, worktree `/tmp/nk-w3`). This spec, the W3 issue
-`ISSUE-LOCAL-01MAJ36YPB4VZNKFK93HQRDJ1M`, the dated W3 pointer on the W2
-issue, and the two W1 record touch-ups (the stale standing-kRelu-red
-paragraph in `.agents/specs/nemochonk-nano-tt-w1.md`, corrected to the
-repaired state at `44f1d98be`; the `fused_recurrent.py` anchors in
-`.agents/specs/nemochonk-nano-w1-cpu-text-forward.md`, corrected to
-`:129-135`/`:140-149`) are this lane's records commit. No product code, no
-tests, no push. The next step is the fresh implementer on the work breakdown
-above; the records checks and the branch head are the handoff.
+W3 implemented 2026-12-23 on branch `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w3`
+(base `4a1ad711e`). The three gated arms landed in
+`tests/vt/test_tenstorrent_backend.cpp` (548 lines, test-only — no OpId, no
+registration, no `src/vt/tenstorrent/` change, no `src/vllm/` change): the
+pinned-shape unit arm, the data-level placement-variant arm, and the
+composition arm at T=1 and T=9 against `NemoChonkGdpForward`. The composition
+stages the decay/beta derivation and o_norm on host per this spec's Risks
+decisions — f32, the GDN op-input convention (`ops.h:4189`); the five
+matmuls, the three convs and the recurrence run on the device (the conv stage
+bit-exact). Focused 5 cases / 180 assertions green at the tightened bands
+(unit 0.005, composition final 0.01), the three-mutation set RED with
+byte-for-byte restores, FULL 144/146 with both failures named in the
+disposition record, canaries w1 55/55, w2 188/188, w3 48/48,
+`test_nemochonk` 223/223. Implementation-landed-awaiting-review; the next
+step is the fresh scoped review of this branch, then the coordinator merge.
+The forward row consumes this composition; the host-staged carriers stay
+Owed below, and the TT model entry, the DSA refusal, MTP, FP8 KV, MXFP4
+keep-quant and the vision tower remain the W1 `## Owed` list's.
