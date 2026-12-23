@@ -160,7 +160,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [W28-STAGE] #145 1024x5120 addr=0x4931af00 zero_headers=0
 [W28-STAGE] #146 1024x5120 addr=0x497f2f00 zero_headers=0
 [W28-STAGE] #147 1024x5120 addr=0x4a26af00 zero_headers=0
-[W28-STAGE] #148 1024x5120 addr=0x4c9a2f00 zero_headers=0
+[W28-STAGE] seq 148 1024x5120 addr=0x4c9a2f00 zero_headers=0
 [W28-STAGE] #149 1024x5120 addr=0x53912f00 zero_headers=0
 [W28-STAGE] #150 1024x5120 addr=0x53deaf00 zero_headers=0
 [W28-STAGE] #151 1024x5120 addr=0x54862f00 zero_headers=0

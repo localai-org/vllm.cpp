@@ -7743,7 +7743,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [TT-WTRACE][OVERLAP]   uid=7402 LIVE addr=0x3a9eef00 extent=0x3fc000
 [TT-WTRACE][OVERLAP]   uid=7392 LIVE addr=0x3a26ef00 extent=0xc80000
 [TT-WTRACE][OVERLAP]   uid=7391 dead addr=0x3a26ef00 extent=0xc80000
-[W28-STAGE] #148 1024x5120 addr=0x4c9a2f00 zero_headers=0
+[W28-STAGE] seq 148 1024x5120 addr=0x4c9a2f00 zero_headers=0
 [W29-PROBE] weight=0x4c9a2f00 size=5570560 slice_out=0x9acf800 ok
 [W29-SCAN] seq=-2148 zeroed_weights=5 0x3a9eef00:8 0x3473ef00:8 0x2d7cef00:8 0x2a146f00:8 0x231d6f00:8
 [TT-WTRACE][OVERLAP] chip=0 [0x3a9eef00,0x3c9cef00):

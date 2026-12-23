@@ -271,7 +271,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [TT-ALLOC] #145 label=EnsureKeepQuantRowWords/pre banks=8 free_per_bank=3881816192 largest_free=3874853120 alloc_per_bank=390525184 total_free=31054529536 delta=0
 [TT-ALLOC] #146 label=EnsureKeepQuantRowWords/post banks=8 free_per_bank=3869978752 largest_free=3863015680 alloc_per_bank=402362624 total_free=30959830016 delta=-94699520
 [TT-ALLOC] #147 label=matmulbtq/N=5120/K=17408 banks=8 free_per_bank=3869749376 largest_free=3863015680 alloc_per_bank=402592000 total_free=30957995008 delta=-1835008
-[TT-ALLOC] #148 label=EnsureKeepQuantRowWords/pre banks=8 free_per_bank=3869749376 largest_free=3863015680 alloc_per_bank=402592000 total_free=30957995008 delta=0
+[TT-ALLOC] seq 148 label=EnsureKeepQuantRowWords/pre banks=8 free_per_bank=3869749376 largest_free=3863015680 alloc_per_bank=402592000 total_free=30957995008 delta=0
 [TT-ALLOC] #149 label=EnsureKeepQuantRowWords/post banks=8 free_per_bank=3857911936 largest_free=3851178240 alloc_per_bank=414429440 total_free=30863295488 delta=-94699520
 [TT-ALLOC] #150 label=block/5/post banks=8 free_per_bank=3857870976 largest_free=3851178240 alloc_per_bank=414470400 total_free=30862967808 delta=-327680
 [TT-SLOT-CENSUS] block/5/post: dev=1190329600 B in 106 slots, pers=1163067392 B in 77 slots, gemma=245760 B
@@ -545,7 +545,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [TT-SLOT-CENSUS]   pers 5120x6144: 566231040 B in 9 slots
 [TT-SLOT-CENSUS]   pers 6144x5120: 566231040 B in 9 slots
 [TT-ALLOC] #241 label=block/12/pre banks=8 free_per_bank=3536605312 largest_free=3529437440 alloc_per_bank=735736064 total_free=28292842496 delta=0
-[TT-ALLOC] #242 label=matmulbtq/N=17408/K=5120 banks=8 free_per_bank=3505383552 largest_free=3496407296 alloc_per_bank=766957824 total_free=28043068416 delta=-249774080
+[TT-ALLOC] seq 242 label=matmulbtq/N=17408/K=5120 banks=8 free_per_bank=3505383552 largest_free=3496407296 alloc_per_bank=766957824 total_free=28043068416 delta=-249774080
 [TT-ALLOC] #243 label=EnsureKeepQuantRowWords/pre banks=8 free_per_bank=3505383552 largest_free=3496407296 alloc_per_bank=766957824 total_free=28043068416 delta=0
 [TT-ALLOC] #244 label=EnsureKeepQuantRowWords/post banks=8 free_per_bank=3496192128 largest_free=3487215872 alloc_per_bank=776149248 total_free=27969537024 delta=-73531392
 [TT-ALLOC] #245 label=matmulbtq/N=17408/K=5120 banks=8 free_per_bank=3495913600 largest_free=3487215872 alloc_per_bank=776427776 total_free=27967308800 delta=-2228224
@@ -553,7 +553,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [TT-ALLOC] #247 label=EnsureKeepQuantWords/post banks=8 free_per_bank=3487557760 largest_free=3478860032 alloc_per_bank=784783616 total_free=27900462080 delta=-66846720
 [TT-ALLOC] #248 label=matmulbtq/N=5120/K=17408 banks=8 free_per_bank=3487328384 largest_free=3478860032 alloc_per_bank=785012992 total_free=27898627072 delta=-1835008
 [TT-ALLOC] #249 label=EnsureKeepQuantWords/pre banks=8 free_per_bank=3487328384 largest_free=3478860032 alloc_per_bank=785012992 total_free=27898627072 delta=0
-[TT-ALLOC] #250 label=EnsureKeepQuantWords/post banks=8 free_per_bank=3478972544 largest_free=3470504192 alloc_per_bank=793368832 total_free=27831780352 delta=-66846720
+[TT-ALLOC] seq 250 label=EnsureKeepQuantWords/post banks=8 free_per_bank=3478972544 largest_free=3470504192 alloc_per_bank=793368832 total_free=27831780352 delta=-66846720
 [TT-ALLOC] #251 label=block/12/post banks=8 free_per_bank=3478931584 largest_free=3470504192 alloc_per_bank=793409792 total_free=27831452672 delta=-327680
 [TT-SLOT-CENSUS] block/12/post: dev=2365567488 B in 143 slots, pers=2321416192 B in 102 slots, gemma=532480 B
 [TT-SLOT-CENSUS]   dev 10240x5120: 1048576000 B in 10 slots
@@ -677,7 +677,7 @@ vllm.cpp: Asynchronous scheduling is disabled (max_concurrent_batches=1)
 [TT-ALLOC] #293 label=matmulbtq/N=5120/K=17408 banks=8 free_per_bank=3331135616 largest_free=3325202688 alloc_per_bank=941205760 total_free=26649084928 delta=8126464
 [TT-ALLOC] #294 label=EnsureKeepQuantRowWords/pre banks=8 free_per_bank=3331135616 largest_free=3325202688 alloc_per_bank=941205760 total_free=26649084928 delta=0
 [TT-ALLOC] #295 label=EnsureKeepQuantRowWords/post banks=8 free_per_bank=3319298176 largest_free=3313365248 alloc_per_bank=953043200 total_free=26554385408 delta=-94699520
-[TT-ALLOC] #296 label=block/15/post banks=8 free_per_bank=3319257216 largest_free=3313365248 alloc_per_bank=953084160 total_free=26554057728 delta=-327680
+[TT-ALLOC] seq 296 label=block/15/post banks=8 free_per_bank=3319257216 largest_free=3313365248 alloc_per_bank=953084160 total_free=26554057728 delta=-327680
 [TT-SLOT-CENSUS] block/15/post: dev=2835256320 B in 157 slots, pers=2784755712 B in 112 slots, gemma=655360 B
 [TT-SLOT-CENSUS]   dev 10240x5120: 1258291200 B in 12 slots
 [TT-SLOT-CENSUS]   dev 128x256: 196608 B in 2 slots
