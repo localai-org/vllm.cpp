@@ -37,6 +37,7 @@
 
 #include "vllm/model_executor/model_loader/mxfp4_dequant.h"
 #include "vllm/model_executor/model_loader/read_only_file_mapping.h"
+#include "vllm/model_executor/models/nemochonk_forward.h"
 #include "vllm/platforms/interface.h"
 #include "vt/backend.h"
 #include "vt/breakable_graph.h"  // tt-27b-region-capture: the region seam
@@ -5453,6 +5454,157 @@ TEST_CASE("kTENSTORRENT kGdpDeltaRule matches the CPU reference (H=1 and H=3 syn
   }
   MESSAGE("kGdpDeltaRule worst over all arms: out max_abs=", out_worst,
           " state max_abs=", st_worst);
+}
+
+// NemoChonk TT W2, arm 2: the num_householder=1 GDP step IS the existing
+// gated delta rule decode step — decay, one per-head beta-scaled rank-1
+// update, then the state read with q — so the registered kGdnDecode path
+// (CPU and TT) must reproduce the tree's own CPU reference
+// NemoChonkGdpRecurrence (nemochonk_forward.cpp:385) at householder=1 with
+// GDP-shaped q/k/v/g/beta [T,H,1,.] squeezed. The GDN family takes q/k
+// ALREADY l2-normalized (production normalizes in kGdnPostConv), while the
+// CPU reference normalizes internally (kL2NormEps 1e-6), so the test
+// pre-normalizes with the same eps and feeds the same math to both sides.
+// A chained arm carries the compact state across 4 tokens through 4 decode
+// calls against one tokens=4 reference call, pinning the per-token decay
+// and the state carry, not just the single-step algebra.
+TEST_CASE("kTENSTORRENT num_householder=1 GDP step through the kGdnDecode path matches NemoChonkGdpRecurrence") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+
+  // One kGdnDecode call on backend b for the whole batch; q/k arrive
+  // pre-normalized. Compact [B,Hv,Dv,Dk] state, updated in place; the out
+  // rows land at `out_offset` of the caller's token-major buffer.
+  auto decode_step = [&](Backend& b, DeviceType dt, int64_t B, int64_t H, int64_t Dk,
+                         int64_t Dv, const std::vector<float>& q,
+                         const std::vector<float>& k, const std::vector<float>& v,
+                         const std::vector<float>& g, const std::vector<float>& beta,
+                         std::vector<float>& st, std::vector<float>& out,
+                         int64_t out_offset) {
+    const size_t out_elems = static_cast<size_t>(B * H * Dv);
+    void* mq = b.Alloc(q.size() * sizeof(float));
+    void* mk = b.Alloc(k.size() * sizeof(float));
+    void* mv = b.Alloc(v.size() * sizeof(float));
+    void* mg = b.Alloc(g.size() * sizeof(float));
+    void* mb = b.Alloc(beta.size() * sizeof(float));
+    void* ms = b.Alloc(st.size() * sizeof(float));
+    void* mo = b.Alloc(out_elems * sizeof(float));
+    Queue qq = b.CreateQueue();
+    b.Copy(qq, mq, q.data(), q.size() * sizeof(float));
+    b.Copy(qq, mk, k.data(), k.size() * sizeof(float));
+    b.Copy(qq, mv, v.data(), v.size() * sizeof(float));
+    b.Copy(qq, mg, g.data(), g.size() * sizeof(float));
+    b.Copy(qq, mb, beta.data(), beta.size() * sizeof(float));
+    b.Copy(qq, ms, st.data(), st.size() * sizeof(float));
+    Tensor tq = Tensor::Contiguous(mq, vt::DType::kF32, Device{dt, 0}, {B, H, Dk});
+    Tensor tk = Tensor::Contiguous(mk, vt::DType::kF32, Device{dt, 0}, {B, H, Dk});
+    Tensor tv = Tensor::Contiguous(mv, vt::DType::kF32, Device{dt, 0}, {B, H, Dv});
+    Tensor tg = Tensor::Contiguous(mg, vt::DType::kF32, Device{dt, 0}, {B, H});
+    Tensor tb = Tensor::Contiguous(mb, vt::DType::kF32, Device{dt, 0}, {B, H});
+    Tensor ts = Tensor::Contiguous(ms, vt::DType::kF32, Device{dt, 0}, {B, H, Dv, Dk});
+    Tensor to = Tensor::Contiguous(mo, vt::DType::kF32, Device{dt, 0}, {B, H, Dv});
+    vt::GdnArgs args;
+    args.scale = 1.0f / std::sqrt(static_cast<float>(Dk));  // fr:646 default
+    vt::GdnDecode(qq, to, tq, tk, tv, tg, tb, ts, args, /*state_idx=*/nullptr);
+    b.Copy(qq, out.data() + out_offset, mo, out_elems * sizeof(float));
+    b.Copy(qq, st.data(), ms, st.size() * sizeof(float));
+    for (void* m : {mq, mk, mv, mg, mb, ms, mo}) b.Free(m);
+  };
+
+  // GDP-shaped tokens at H=1: q/k/v [T,H,1,.], g [T,H], beta [T,H,1].
+  auto build_tokens = [&](uint32_t seed, int64_t T, int64_t H, int64_t Dk, int64_t Dv,
+                          std::vector<float>& q, std::vector<float>& k,
+                          std::vector<float>& v, std::vector<float>& g,
+                          std::vector<float>& beta) {
+    q.assign(static_cast<size_t>(T * H * Dk), 0.0f);
+    k.assign(static_cast<size_t>(T * H * 1 * Dk), 0.0f);
+    v.assign(static_cast<size_t>(T * H * 1 * Dv), 0.0f);
+    g.assign(static_cast<size_t>(T * H), 0.0f);
+    beta.assign(static_cast<size_t>(T * H * 1), 0.0f);
+    uint32_t s = seed;
+    for (float& x : q) x = 2.0f * GdnLcg(s);  // raw, unnormalized
+    for (float& x : k) x = 2.0f * GdnLcg(s);
+    for (float& x : v) x = 2.0f * GdnLcg(s);
+    for (float& x : g) x = -0.5f * (GdnLcg(s) + 0.5f);   // [-0.5, 0)
+    for (float& x : beta) x = 0.75f + 0.5f * GdnLcg(s);  // [0.25, 1.25)
+  };
+
+  // Host f32 l2 norm with the reference's eps (kL2NormEps, nemochonk_forward
+  // .cpp:23): the kGdnDecode family consumes normalized q/k.
+  auto l2norm_rows = [&](std::vector<float>& rows, int64_t n_rows, int64_t D) {
+    for (int64_t r = 0; r < n_rows; ++r) {
+      float ss = 0.0f;
+      for (int64_t d = 0; d < D; ++d) ss += rows[static_cast<size_t>(r * D + d)] *
+                                           rows[static_cast<size_t>(r * D + d)];
+      const float inv = 1.0f / std::sqrt(ss + 1e-6f);
+      for (int64_t d = 0; d < D; ++d) rows[static_cast<size_t>(r * D + d)] *= inv;
+    }
+  };
+
+  auto run_arm = [&](int64_t T, int64_t H, int64_t Dk, int64_t Dv, uint32_t seed) {
+    std::vector<float> q, k, v, g, beta;
+    build_tokens(seed, T, H, Dk, Dv, q, k, v, g, beta);
+    // Reference: the tree's CPU forward on the RAW GDP-shaped inputs at
+    // householder=1 (one state for the token stream; heads == H).
+    std::vector<float> st_ref(static_cast<size_t>(H * Dv * Dk), 0.0f);
+    std::vector<float> out_ref(static_cast<size_t>(T * H * Dv), 0.0f);
+    vllm::NemoChonkGdpRecurrence(q, k, v, g, beta, /*tokens=*/T, /*heads=*/H,
+                                 /*householder=*/1, Dk, Dv, &st_ref, &out_ref);
+
+
+    // Device arms: squeeze the H dim, pre-normalize q/k, decode per token.
+    std::vector<float> qn = q, kn = k;
+    l2norm_rows(qn, T * H, Dk);
+    l2norm_rows(kn, T * H, Dk);
+    std::vector<float> v_sq(T * H * Dv), beta_sq(T * H);
+    for (size_t i = 0; i < v_sq.size(); ++i) v_sq[i] = v[i];
+    for (size_t i = 0; i < beta_sq.size(); ++i) beta_sq[i] = beta[i];
+
+    Backend& tt = *vt::TryGetBackend(DeviceType::kTENSTORRENT);
+    std::vector<float> st_tt(static_cast<size_t>(H * Dv * Dk), 0.0f);
+    std::vector<float> out_tt(static_cast<size_t>(T * H * Dv), 0.0f);
+    for (int64_t t = 0; t < T; ++t) {
+      const size_t o = static_cast<size_t>(t * H);
+      std::vector<float> qt(qn.begin() + static_cast<std::ptrdiff_t>(o * Dk),
+                            qn.begin() + static_cast<std::ptrdiff_t>((o + H) * Dk));
+      std::vector<float> kt(kn.begin() + static_cast<std::ptrdiff_t>(o * Dk),
+                            kn.begin() + static_cast<std::ptrdiff_t>((o + H) * Dk));
+      std::vector<float> vt_(v_sq.begin() + static_cast<std::ptrdiff_t>(o * Dv),
+                             v_sq.begin() + static_cast<std::ptrdiff_t>((o + H) * Dv));
+      std::vector<float> gt(g.begin() + static_cast<std::ptrdiff_t>(o),
+                            g.begin() + static_cast<std::ptrdiff_t>(o + H));
+      std::vector<float> bt(beta_sq.begin() + static_cast<std::ptrdiff_t>(o),
+                            beta_sq.begin() + static_cast<std::ptrdiff_t>(o + H));
+      decode_step(tt, DeviceType::kTENSTORRENT, /*B=*/1, H, Dk, Dv, qt, kt, vt_, gt, bt,
+                  st_tt, out_tt, static_cast<int64_t>(o * Dv));
+    }
+
+    // Device f32 compute end-to-end: the measured worst over all four arms is
+    // out max_abs 9.4e-9 / state 3.0e-8 (single-ulp normalization-order
+    // noise), so the band tightens from the family's 0.02 envelope to 1e-4 —
+    // four orders above the measurement, three below any beta or decay
+    // defect. At H=1 the placement variants collapse (one step carries both
+    // the decay and the read), so placement coverage lives in the H=3 arm.
+    const float tol = 1e-4f;
+    GdnDiffStats d = CompareVsOracle(out_tt, out_ref, 0.0f, tol);
+    GdnDiffStats ds = CompareVsOracle(st_tt, st_ref, 0.0f, tol);
+    MESSAGE("gdp-h1-via-kGdnDecode T=", T, " H=", H, " Dk=", Dk, " Dv=", Dv,
+            ": out max_abs=", d.max_abs, " state max_abs=", ds.max_abs, " tol=", tol);
+    CHECK(std::isfinite(d.max_abs));
+    CHECK(d.within);
+    CHECK(std::isfinite(ds.max_abs));
+    CHECK(ds.within);
+  };
+
+  // Single-token batches at both synthetic geometries + the real mixer's head
+  // dims (qk 128 / v 64, synthetic head count), fresh state.
+  run_arm(1, 2, 32, 32, 91001u);
+  run_arm(1, 2, 128, 64, 91002u);
+  // 4-token chain through 4 decode steps vs one tokens=4 reference call.
+  run_arm(4, 2, 32, 32, 91003u);
+  run_arm(4, 2, 128, 64, 91004u);
 }
 
 // QWEN38-DFLASH2-STAGE-C W4: the speculative GDN step (kGdnSpecDecode) — the
