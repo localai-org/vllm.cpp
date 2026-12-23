@@ -4355,6 +4355,10 @@ struct Registrar {
                    static_cast<GdnStateScatterFn>(&GdnStateScatterKernel)));
     RegisterOp(OpId::kGdnPostConv, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<GdnPostConvFn>(&GdnPostConvKernel)));
+    // NemoChonk GDP mixer (BACKEND-TENSTORRENT-GDN W2): the Householder-
+    // expanded gated delta rule as one registration (gdp.py:122-147,160-205).
+    RegisterOp(OpId::kGdpDeltaRule, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<GdpDeltaRuleFn>(&GdpDeltaRuleKernel)));
     RegisterOp(OpId::kSigmoidGateBf16, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<SigmoidGateBf16Fn>(&SigmoidGateBf16Kernel)));
     RegisterOp(OpId::kAttnQkNormRopeGate, DeviceType::kTENSTORRENT,
