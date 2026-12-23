@@ -268,7 +268,23 @@ in the record if the pin lane has repaired them.
   pin-advance lane, never repaired silently here.
 - The H=1 arm may find no defect (the path is shared with proven GDN arms).
   Then the arm lands as a composition proof plus its mutation record, and the
-  spec says so instead of claiming a repair.
+  spec says so instead of claiming a repair. It found none; see `## Evidence`.
+- ADAPTATION (2026-12-23, recorded per the mirroring rules): the L2 norm and
+  scale live INSIDE the op per upstream (`use_qk_l2norm_in_kernel=True`,
+  `gdp.py:194`), but this pin's `chunk_gated_delta_rule` refuses the flag
+  (`TT_FATAL !use_qk_l2norm`), so the op executes the same f32 norm
+  (eps 1e-6, `fused_recurrent.py:129`) on host while building the expanded
+  arrays, before the bf16 upload. Caller-visible semantics unchanged (the op
+  still takes RAW q/k); only the norm's execution site moved. The double
+  oracle is unchanged either way, as the port map required.
+- The op's shape contract is the varlen PREFILL form (GdnPrefill/
+  KdaGatedDeltaRule family signature: `qsl [N+1]`, state `[N,Hv,Dv,Dk]`
+  f32), mirroring `gated_delta_net_prefill`'s packed-token contract under
+  the tree's state-pool conventions. The spec's "both state forms" for arm 1
+  reads as fresh-zeros AND seeded persistent initial state, each gated,
+  out AND final state compared — the kGdnPrefill precedent. The decode-cache
+  `state_idx` row indirection is kGdnStateGather/kGdnDecode territory and is
+  not part of this op's contract.
 
 ## Stop conditions
 
@@ -278,6 +294,49 @@ in the record if the pin lane has repaired them.
 - The wave does not grow into the 3-step pinned-shape arm or the model entry;
   those are W3's and the entry wave's. A discovery that forces one belongs in
   a NEEDS_DECISION report, not a silent scope change.
+
+## Evidence
+
+Measured 2026-12-23 on the P150 (thalia), `flock -x $HOME/gpu.lock`, `luwen
+reset` + 15 s, `taskset -c 32-63`, runtime root
+`/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`, build
+`/tmp/nk-w2-build`. Logs under `/tmp/nk-w2-logs/`.
+
+Red-first. The unit gate landed before the op: the focused run refused by
+name — `no kernel for op GdpDeltaRule (id 162) on device tenstorrent`
+(`red-gdp-unit.log`, commit `8d910b74d`). The first red attempt instead threw
+on a scaffold bug (`dv` read `v.shape[2]` on the rank-4 `v`); the gate caught
+the scaffold itself, the wrapper index was repaired in the same commit, and
+the captured red is the intended refusal.
+
+| Piece | Test | Result |
+|---|---|---|
+| 1 | `kGdpDeltaRule` vs the naive `double` oracle (H=1 and H=3, fresh + seeded state, GQA 2:1, ragged varlen with empty middle and empty last sequences, T sweep 1/3/64/65) | GREEN at the final 0.005 band on out AND final state: worst out `max_abs` 7.7e-4, worst state 3.7e-3 (`green-gdp-unit.log`, `focused-w1-w2.log`). Focused W1+W2 set 5 / 5 passed. |
+| 2 | 2b placement variants (H=3: decay on every step; read after the first step) | GREEN. Data-level: each variant recomputes the oracle and must exceed the band against the correct output; measured deltas 9.2e-3 .. 1.3e-1, all above the 0.005 band. The gate's first form compared a read-placement variant that wrote BOTH reads (last write won, variant identical to correct, `max_abs` exactly 0) — repaired in `f71880d7d` together with the state-comparison and per-sequence-state oracle defects the green attempt surfaced. |
+| 3 | H=1 GDP step through `kGdnDecode` vs `NemoChonkGdpRecurrence` at `householder=1` (32/32 and the mixer's qk 128 / v 64; 1-token and 4-token chained) | GREEN, no defect found — the composition proof the spec's Risks anticipated for a path shared with proven GDN arms. Worst out `max_abs` 9.4e-9, state 3.0e-8; band tightened 0.02 -> 1e-4 (`green-h1.log`, `green-h1c.log`, commit `bc5f429bb`). |
+| 3 mutation | drop the first-step-only decay (`if (h == 0)` -> always; decay on every step) | RED: focused gate 1 / 0 failed, worst out `max_abs` 7.9e-2 / state 4.7e-1 (`mutation1-decay-every-step.log`). Restored byte-for-byte (`cmp` against `HEAD`), rebuilt, rerun GREEN 1 / 1 (`mutation1-restore-green.log`). |
+| 3 mutation | move the q read to the first step (the out-row index `t*hh + hh-1` -> `t*hh`; the observable form of "read on every step" for a kernel that emits one row per token — the Hh=1 arms cannot see it, which is why the gate sweeps Hh=3) | RED: focused gate 1 / 0 failed, worst out `max_abs` 1.6e-1 with state unchanged (the read placement moves no state — `mutation2-q-read-first-step.log`). Restored byte-for-byte. |
+| 3 mutation | drop the beta multiply (expanded `beta` forced to 1) | RED: focused gate 1 / 0 failed, worst out `max_abs` 7.9e-2 / state 3.5e-1 (`mutation3-beta-dropped.log`). Restored byte-for-byte; the restored tree rebuilt and reran GREEN 2 / 2 on both W2 cases (`mutation-restore-green.log`). |
+| FULL | `test_tenstorrent_backend` whole suite, P150, this head | 143 cases, 141 passed, 2 failed (`full-suite.log`). Both failures are the dispositioned TT-PA-SMALL-WINDOW W1 sweep intermittents (`rac-sweep` seq 2..64 `max_abs` ~2.3-2.5 at `:16259`, one `fresh-per-seq` at `:16552`) — the class-A widening campaign's set; `kGdnStateGather`/`kGdnStateScatter`, the `kMatmulBT` M=9 warm, staging and RAC capture-safe cases all passed this run. No case regressed vs base; both new W2 cases green. |
+
+Band provenance: the loose first band was 0.05. Getting green surfaced three
+defects in the gate's own oracle — the state comparison read the input state
+vector instead of the oracle's final state; the read-placement variant wrote
+both reads; the oracle carried one state across sequence boundaries (every
+multi-sequence case disagreed by O(1) while every single-sequence case agreed
+to 8e-4). With the oracle honest, the measured worst is 7.7e-4 / 3.7e-3, so
+the band tightens to 0.005 — below every placement delta the 2b datasets
+produce (minimum 9.2e-3) and three orders below any operand or placement
+defect class.
+
+A pin finding, recorded not repaired: upstream normalizes q/k INSIDE the
+chunked kernel (`use_qk_l2norm_in_kernel=True`, `gdp.py:194`), but this pin's
+`chunk_gated_delta_rule` refuses the flag (`TT_FATAL !use_qk_l2norm` at its
+`chunk_gated_delta_rule.cpp:141`). The op performs the same f32 l2 norm with
+eps 1e-6 (`fused_recurrent.py:129`) on host while building the expanded
+arrays, before the bf16 tile upload, and passes `use_qk_l2norm=false`. The
+op's raw-q/k contract is unchanged; the norm's execution site is the only
+difference. Owed to the pin-advance lane if a later pin enables the flag.
 
 ## Substrate pin
 
@@ -302,6 +361,10 @@ again for this row.
 
 ## Owed
 
+- A production caller for `kGdpDeltaRule`: this wave registers and gates the
+  op; the W3 GDP mixer arm composes it. Until that lands, the op is reachable
+  only from its gates (`tests/vt/test_tenstorrent_backend.cpp`), which this
+  staged slice names here as its tracked unreached state.
 - The 3-step GDP arm at the pinned shapes (24 heads, qk 128 / v 64, conv +
   decay + beta + o_norm + `wo` composition) — W3, the row after this one per
   the W1 ladder.
@@ -314,7 +377,17 @@ again for this row.
 
 ## Now
 
-W2 spec authored 2026-12-23 on branch `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w2`,
-worktree `/tmp/nk-w2`, base `5f1e4477e29` (`origin/main`). No implementation
-has started; the next step is a fresh implementer claiming this row, writing
-the failing focused test first, and following this spec's gates in order.
+W2 implementation landed 2026-12-23 on branch
+`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w2` (base `5f1e4477e29`, worktree
+`/tmp/nk-w2`): the `kGdpDeltaRule` TT registration with its step-expanded
+kernel (commit `278ca0538`), the naive-double unit gate with its
+placement-variant datasets (red at `8d910b74d`, oracle repairs at
+`f71880d7d`), and the `num_householder=1` arm through `kGdnDecode`
+(`bc5f429bb`). Gates 1-4 of this spec ran on the P150: focused 5 / 5, FULL
+143 cases with 141 passed and both failures the dispositioned SMALL-WINDOW
+sweep intermittents, canaries w1 55/55 w2 188/188 w3 48/48
+`test_nemochonk` 223/223, and the three-mutation set RED with byte-for-byte
+restores (all in `## Evidence`). The records commit carries this move; the
+next step is the fresh scoped review of the branch head, then the
+coordinator's merge. The 3-step GDP arm at the pinned shapes stays this
+row's W3 rung and is untouched here.
