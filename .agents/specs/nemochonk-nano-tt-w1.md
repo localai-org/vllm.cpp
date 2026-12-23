@@ -138,14 +138,16 @@ Measured 2026-12-18 on thalia's P150, `flock -x $HOME/gpu.lock`, `luwen reset`
 | 4 mutation | halve the bf16 dequant emitter (`F32ToBF16(v * 0.5f)`), leaving the f32 reference intact | RED, `worst` 123.075. Restored. |
 | 5 | GDP | NOT IN THIS WAVE (the plan's next item). |
 
-A pin-lane baseline observation, not caused by this wave: the existing
-`kTENSTORRENT kRelu matches a host F32 reference` fails on this install with
-`max_abs_diff` 7.68e31. `ReluKernel` has the same f32-destination/bf16-shadow
-widening gap repaired in piece 1, and its test also reads back without a
-`Synchronize`. It is reported here rather than repaired, because it is an
-existing op outside this wave's scope and the pin-advance lane owns the pin's
-reconciliation. Tracked by `ISSUE-LOCAL-01MA3VX6HBM5DV0ZATE5S6EAD0` (OPEN, not
-repaired here).
+The pin-lane baseline red this wave recorded is REPAIRED on `origin/main`: the
+existing `kTENSTORRENT kRelu matches a host F32 reference` failure
+(`max_abs_diff` 7.68e31; `ReluKernel` had the same f32-destination/bf16-shadow
+widening gap this wave's piece 1 repaired) landed as `44f1d98be` on
+2026-12-20, and `ISSUE-LOCAL-01MA3VX6HBM5DV0ZATE5S6EAD0` closed the same day
+with the measured root cause, the sentinel probe, and the mutation proof. The
+kernel now widens before `CommitDevice2D` when the destination is f32
+(`ReluKernel`, `src/vt/tenstorrent/tenstorrent_ops.cpp:573-590`; the typecast
+at `:587`). This paragraph replaces the OPEN standing red the first Evidence
+run named; later waves gate against the repaired base.
 
 ## Risks
 
