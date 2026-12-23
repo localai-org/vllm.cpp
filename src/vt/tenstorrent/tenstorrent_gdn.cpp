@@ -448,6 +448,228 @@ void GdnPrefillKernel(Queue&, Tensor& out, const Tensor& q_in, const Tensor& k_i
   CommitHost(state);
 }
 
+// ─── GDP/Householder delta rule (BACKEND-TENSTORRENT-GDN W2) ────────────────
+// NemoChonk's gated_delta_net_prefill (gdp.py:160-205) as ONE registration:
+// the kernel builds the step-expanded layout `_expand_householder_updates`
+// (gdp.py:122-147) produces — each token's num_householder rank-1 updates run
+// as consecutive gated delta rule steps, the token's log-decay on its FIRST
+// step only, k re-normalized on every step, the q read on the LAST step only
+// — and hands the stream to the same tt-metal chunked scan GdnPrefillKernel
+// drives. Upstream normalizes q/k IN the chunked kernel (use_qk_l2norm_in_
+// kernel=True, gdp.py:194); this pin's chunk_gated_delta_rule refuses that
+// flag (TT_FATAL !use_qk_l2norm), so the op performs the same f32 norm
+// (eps 1e-6, fr:129) on host while building the expanded arrays — an
+// adaptation recorded in the spec Risks and the landing commit body. Zero tail steps (per-sequence padding to the chunk
+// multiple) are identity updates: k=0 and beta=0 make the rank-1 update zero
+// and g=0 makes the decay 1 — the same argument GdnPrefillKernel's padding
+// makes. Decay is per VALUE head (g is [T,Hv]), not per K channel like KDA.
+void GdpDeltaRuleKernel(Queue&, Tensor& out, const Tensor& q_in, const Tensor& k_in,
+                        const Tensor& v_in, const Tensor& g, const Tensor& beta,
+                        Tensor& state, const Tensor& qsl, const GdnArgs& args) {
+  TT_OP_TRACE("GdpDeltaRule");
+  const int64_t n = state.shape[0], hv = state.shape[1], dv = state.shape[2],
+                dk = state.shape[3];
+  const int64_t hk = q_in.shape[1];
+  const int64_t hh = k_in.shape[2];  // num_householder
+  const int64_t total = q_in.shape[0];
+  // chunk_gated_delta_rule device constraints (validated TILE dims): refuse
+  // by name rather than silently reshape into a wrong answer (spec Risk #4).
+  VT_CHECK(dk % 32 == 0 && dv % 32 == 0,
+           "tenstorrent gdp_delta_rule: tt-metal chunk_gated_delta_rule needs "
+           "Dk/Dv multiples of 32 (tile), got Dk=" +
+               std::to_string(dk) + " Dv=" + std::to_string(dv));
+  EnsureHost(qsl);
+  const int32_t* qslp = qsl.Ptr<int32_t>();
+  VT_CHECK(qslp[0] == 0 && qslp[n] == total,
+           "tenstorrent gdp_delta_rule: bad query_start_loc bounds");
+  int64_t max_len = 0;
+  for (int64_t s = 0; s < n; ++s) {
+    VT_CHECK(qslp[s + 1] >= qslp[s],
+             "tenstorrent gdp_delta_rule: query_start_loc not monotonic");
+    max_len = std::max(max_len, static_cast<int64_t>(qslp[s + 1] - qslp[s]));
+  }
+  if (total == 0) return;  // all sequences empty: no out rows, state as-is
+
+  constexpr int64_t kChunk = 64;
+  // Steps = tokens x num_householder, padded per sequence to the chunk
+  // multiple; token t of a sequence occupies steps [t*hh, (t+1)*hh).
+  const int64_t len = ((max_len * hh + kChunk - 1) / kChunk) * kChunk;
+
+  EnsureHost(q_in);
+  EnsureHost(k_in);
+  EnsureHost(v_in);
+  EnsureHost(g);
+  EnsureHost(beta);
+  EnsureHost(state);
+  EnsureHost(out);
+
+  // Step-expanded padded dense batch [N, len, ...]: q zero-filled except each
+  // token's LAST step, g zero-filled except each token's FIRST step, k/v/beta
+  // copied per step (gdp.py:132-141).
+  const size_t qk_elems = static_cast<size_t>(n) * len * hk * dk;
+  const size_t v_elems = static_cast<size_t>(n) * len * hv * dv;
+  std::vector<float> qp(qk_elems, 0.0f), kp(qk_elems, 0.0f), vp(v_elems, 0.0f);
+  std::vector<float> gp(static_cast<size_t>(n) * len * hv, 0.0f);
+  std::vector<float> bp(static_cast<size_t>(n) * len * hv, 0.0f);
+  // initial state [N,Hv,Dk,Dv] — the trailing-dims transpose of ours.
+  std::vector<float> s0(static_cast<size_t>(n) * hv * dk * dv, 0.0f);
+  for (int64_t s = 0; s < n; ++s) {
+    const int64_t t0 = qslp[s], t_len = qslp[s + 1] - t0;
+    for (int64_t t = 0; t < t_len; ++t) {
+      for (int64_t h = 0; h < hh; ++h) {
+        const int64_t step = t * hh + h;
+        const int64_t dst = s * len + step;
+        if (h == hh - 1) {  // q read on the LAST step only (gdp.py:137-138)
+          for (int64_t e = 0; e < hk; ++e) {
+            // Host-side f32 l2-norm with eps 1e-6 (fused_recurrent.py:129).
+            // ADAPTATION (recorded in the spec Risks + this commit body): the
+            // pinned tt-metal chunk_gated_delta_rule REFUSES use_qk_l2norm=
+            // true (TT_FATAL !use_qk_l2norm at its chunk_gated_delta_rule
+            // .cpp:141), so the in-kernel norm upstream enables at gdp.py:194
+            // is unreachable at this pin; the op performs the same f32 norm
+            // here, before the bf16 upload, keeping the op's raw-q/k contract.
+            double qsq = 0.0;
+            for (int64_t di = 0; di < dk; ++di) {
+              const double x = LoadElemF32(q_in, ((t0 + t) * hk + e) * dk + di);
+              qsq += x * x;
+            }
+            const float qn_scale = static_cast<float>(1.0 / std::sqrt(qsq + 1e-6));
+            for (int64_t di = 0; di < dk; ++di)
+              qp[static_cast<size_t>((dst * hk + e) * dk + di)] =
+                  LoadElemF32(q_in, ((t0 + t) * hk + e) * dk + di) * qn_scale;
+          }
+        }
+        for (int64_t e = 0; e < hk; ++e) {
+          // Per-step-normalized k, same adaptation as q above (upstream
+          // normalizes every expanded step in kernel; fr:129).
+          double ksq = 0.0;
+          for (int64_t di = 0; di < dk; ++di) {
+            const double x =
+                LoadElemF32(k_in, (((t0 + t) * hk + e) * hh + h) * dk + di);
+            ksq += x * x;
+          }
+          const float kn_scale = static_cast<float>(1.0 / std::sqrt(ksq + 1e-6));
+          for (int64_t di = 0; di < dk; ++di)
+            kp[static_cast<size_t>((dst * hk + e) * dk + di)] =
+                LoadElemF32(k_in, (((t0 + t) * hk + e) * hh + h) * dk + di) * kn_scale;
+        }
+        for (int64_t e = 0; e < hv; ++e)
+          for (int64_t di = 0; di < dv; ++di)
+            vp[static_cast<size_t>((dst * hv + e) * dv + di)] =
+                LoadElemF32(v_in, (((t0 + t) * hv + e) * hh + h) * dv + di);
+        if (h == 0) {  // decay on the FIRST step only (gdp.py:139-140)
+          for (int64_t e = 0; e < hv; ++e)
+            gp[static_cast<size_t>(dst * hv + e)] = LoadElemF32(g, (t0 + t) * hv + e);
+        }
+        for (int64_t e = 0; e < hv; ++e)
+          bp[static_cast<size_t>(dst * hv + e)] =
+              LoadElemF32(beta, ((t0 + t) * hv + e) * hh + h);
+      }
+    }
+    for (int64_t h = 0; h < hv; ++h) {
+      const float* ours =
+          state.Ptr<float>() + ((s * hv + h) * dv) * dk;  // [Dv,Dk] rows
+      float* theirs = &s0[static_cast<size_t>((s * hv + h) * dk) * dv];  // [Dk,Dv]
+      for (int64_t i = 0; i < dv; ++i)
+        for (int64_t j = 0; j < dk; ++j)
+          theirs[static_cast<size_t>(j * dv + i)] =
+              ours[static_cast<size_t>(i * dk + j)];
+    }
+  }
+
+  MeshDevice& device = SharedMeshDevice();
+  const auto grid = device.compute_with_storage_grid_size();
+  const uint32_t cores =
+      static_cast<uint32_t>(grid.x) * static_cast<uint32_t>(grid.y);
+  VT_CHECK(hv <= static_cast<int64_t>(cores),
+           "tenstorrent gdp_delta_rule: Hv=" + std::to_string(hv) +
+               " alone exceeds the device compute-core count " +
+               std::to_string(cores) +
+               " — tt-metal chunk_gated_delta_rule distributes BH rows over "
+               "cores and cannot run at any batch size on this device");
+  // BH decomposition exactly as GdnPrefillKernel argues it: the scan
+  // recurrence is per-row and the final state one row per (batch, head), so
+  // sub-batch calls concatenate back bit-for-bit.
+  int64_t sub_b = n;
+  if (n * hv > static_cast<int64_t>(cores))
+    sub_b = std::min(n, std::max<int64_t>(1, static_cast<int64_t>(cores) / hv));
+  std::vector<float> ov, fv;  // [N,len,Hv,Dv] / [N,Hv,Dk,Dv] slices, in order
+  const size_t qk_stride = static_cast<size_t>(len) * hk * dk;
+  const size_t v_stride = static_cast<size_t>(len) * hv * dv;
+  const size_t gb_stride = static_cast<size_t>(len) * hv;
+  const size_t s0_stride = static_cast<size_t>(hv) * dk * dv;
+  for (int64_t b0 = 0; b0 < n; b0 += sub_b) {
+    const int64_t bn = std::min(sub_b, n - b0);
+    const uint32_t un = static_cast<uint32_t>(bn), ul = static_cast<uint32_t>(len),
+                   uhk = static_cast<uint32_t>(hk), uhv = static_cast<uint32_t>(hv),
+                   udk = static_cast<uint32_t>(dk), udv = static_cast<uint32_t>(dv);
+    auto slice = [&](std::vector<float>& src,
+                     size_t stride) -> std::vector<float> {
+      if (b0 == 0 && bn == n)
+        return std::move(src);
+      return std::vector<float>(src.begin() + b0 * stride,
+                                src.begin() + (b0 + bn) * stride);
+    };
+    ttnn::Tensor dev_q =
+        UploadTensor(slice(qp, qk_stride), ttnn::Shape({un, ul, uhk, udk}),
+                     ttnn::DataType::BFLOAT16, ttnn::Layout::TILE, device);
+    ttnn::Tensor dev_k =
+        UploadTensor(slice(kp, qk_stride), ttnn::Shape({un, ul, uhk, udk}),
+                     ttnn::DataType::BFLOAT16, ttnn::Layout::TILE, device);
+    ttnn::Tensor dev_v =
+        UploadTensor(slice(vp, v_stride), ttnn::Shape({un, ul, uhv, udv}),
+                     ttnn::DataType::BFLOAT16, ttnn::Layout::TILE, device);
+    ttnn::Tensor dev_g =
+        UploadTensor(slice(gp, gb_stride), ttnn::Shape({un, ul, uhv}),
+                     ttnn::DataType::FLOAT32, ttnn::Layout::TILE, device);
+    ttnn::Tensor dev_b =
+        UploadTensor(slice(bp, gb_stride), ttnn::Shape({un, ul, uhv}),
+                     ttnn::DataType::FLOAT32, ttnn::Layout::TILE, device);
+    ttnn::Tensor dev_s0 =
+        UploadTensor(slice(s0, s0_stride), ttnn::Shape({un, uhv, udk, udv}),
+                     ttnn::DataType::FLOAT32, ttnn::Layout::TILE, device);
+    auto [o, final_state] = ttnn::transformer::chunk_gated_delta_rule(
+        dev_q, dev_k, dev_v, dev_g, dev_b, args.scale, dev_s0,
+        /*output_final_state=*/true, static_cast<uint32_t>(kChunk),
+        /*use_qk_l2norm=*/false,  // the op normalized q/k on host (see above:
+                                  // the pin refuses the in-kernel norm)
+        /*output_head_major=*/false,
+        /*program_config=*/ttnn::transformer::ChunkGdnPhasedProgramConfig{},
+        /*wy_inverse=*/ttnn::transformer::ChunkGdnWyInverse::AUTO);
+    VT_CHECK(final_state.has_value(),
+             "tenstorrent gdp_delta_rule: chunk_gated_delta_rule returned no "
+             "final state");
+    std::vector<float> ovec = o.to_vector<float>();             // [bn,len,Hv,Dv]
+    std::vector<float> fvec = final_state->to_vector<float>();  // [bn,Hv,Dk,Dv]
+    ov.insert(ov.end(), ovec.begin(), ovec.end());
+    fv.insert(fv.end(), fvec.begin(), fvec.end());
+  }
+
+  // One out row per token: the LAST step's read (out[t] = o[t*hh + hh-1]).
+  for (int64_t s = 0; s < n; ++s) {
+    const int64_t t_len = qslp[s + 1] - qslp[s];
+    for (int64_t t = 0; t < t_len; ++t) {
+      const size_t src =
+          (static_cast<size_t>(s * len + t * hh + (hh - 1)) * hv) * dv;
+      for (int64_t e = 0; e < hv * dv; ++e)
+        StoreElemF32(out, (qslp[s] + t) * hv * dv + e, ov[src + e]);
+    }
+  }
+  // Final state: transpose the trailing dims back into [N,Hv,Dv,Dk].
+  for (int64_t s = 0; s < n; ++s)
+    for (int64_t h = 0; h < hv; ++h) {
+      const float* theirs =
+          &fv[static_cast<size_t>((s * hv + h) * dk) * dv];  // [Dk,Dv]
+      float* ours = state.Ptr<float>() + ((s * hv + h) * dv) * dk;  // [Dv,Dk]
+      for (int64_t i = 0; i < dv; ++i)
+        for (int64_t j = 0; j < dk; ++j)
+          ours[static_cast<size_t>(i * dk + j)] =
+              theirs[static_cast<size_t>(j * dv + i)];
+    }
+  CommitHost(out);
+  CommitHost(state);
+}
+
 namespace {
 
 // The shadow-row split factor for a wide cache: indexed_fill's generic

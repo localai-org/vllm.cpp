@@ -817,6 +817,9 @@ void GdnPostConvKernel(Queue& q, Tensor& q_out, Tensor& k_out, Tensor& v_out,
 void GdnPrefillKernel(Queue&, Tensor& out, const Tensor& q_in, const Tensor& k_in,
                       const Tensor& v_in, const Tensor& g, const Tensor& beta,
                       Tensor& state, const Tensor& qsl, const GdnArgs& args);
+void GdpDeltaRuleKernel(Queue&, Tensor& out, const Tensor& q_in, const Tensor& k_in,
+                        const Tensor& v_in, const Tensor& g, const Tensor& beta,
+                        Tensor& state, const Tensor& qsl, const GdnArgs& args);
 void GdnDecodeKernel(Queue&, Tensor& out, const Tensor& q_in, const Tensor& k,
                      const Tensor& v, const Tensor& g, const Tensor& beta,
                      Tensor& state, const Tensor* state_idx, const GdnArgs& args);

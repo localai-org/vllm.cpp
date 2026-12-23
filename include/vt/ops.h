@@ -4228,10 +4228,11 @@ void KdaGatedDeltaRule(Queue& q, Tensor& out, const Tensor& q_in, const Tensor& 
 // log-decay applies on its FIRST step only (the others carry zero log-decay),
 // and the state is read with q on the LAST step only (q zero-filled on the
 // other steps). Inputs:
-//   q_in [T,Hk,Dk] f32/bf16 — RAW (the op l2-normalizes q/k in kernel, exactly
-//     upstream's use_qk_l2norm_in_kernel=True, gdp.py:194; scale is applied to
-//     the normalized q, upstream default Dk^-0.5 = fused_recurrent.py:646, set
-//     explicitly via args.scale as the family requires);
+//   q_in [T,Hk,Dk] f32/bf16 — RAW (the op l2-normalizes q/k itself with
+//     eps 1e-6 and applies scale to the normalized q, exactly upstream's
+//     use_qk_l2norm_in_kernel=True semantics, gdp.py:194 + fr:129,131; the
+//     norm executes host-side at this pin because the tt-metal chunked
+//     kernel refuses the flag — see the TT kernel comment);
 //   k [T,Hk,H,Dk], v [T,Hv,H,Dv] f32/bf16 (H = num_householder);
 //   g [T,Hv] f32 log-decays; beta [T,Hv,H] f32 update strengths;
 //   state [N,Hv,Dv,Dk] f32 in/out (zeros for fresh sequences; final written);
