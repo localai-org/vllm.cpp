@@ -5187,6 +5187,258 @@ TEST_CASE("kTENSTORRENT kGdnDecode matches the CPU f32 oracle (rank-1 step, both
   }
 }
 
+// ─── GDP/Householder delta rule (NemoChonk TT W2, ISSUE-LOCAL-01MAGQS10W0RD8F36ED8ZJJ1NE) ───
+//
+// The step-expanded contract of `gated_delta_net_prefill` (gdp.py:160-205):
+// each token's num_householder rank-1 updates run as consecutive steps of the
+// gated delta rule — the token's decay on its FIRST step only, k re-normalized
+// on every step, and the state read with q on the LAST step only
+// (_expand_householder_updates, gdp.py:122-147; the step math is
+// fused_recurrent.py:129-149 at use_qk_l2norm_in_kernel, eps 1e-6).
+//
+// Upstream defines no unit test for the recurrence (the fork's test surface
+// does not reach gdp.py's math), so the oracle is the independent naive
+// double loop below, written from the fork source, and the placement-variant
+// datasets (2b) prove the gate can see a placement defect: recompute the H=3
+// oracle with the decay applied on every step, and with the read taken after
+// the first step, and each variant output must differ from the correct one
+// beyond the band — so a misplaced decay or read cannot pass.
+namespace {
+
+// Naive double oracle, written from the fork source (NOT from the tree's CPU
+// forward). q [T,Hk,Dk], k [T,Hk,Hh,Dk], v [T,Hv,Hh,Dv], g [T,Hv],
+// beta [T,Hv,Hh] hold the ORIGINAL f32 values; state [Hv,Dv,Dk] double in/out;
+// out [T,Hv,Dv] f32. `decay_every_step` / `read_after_first_step` recompute
+// the placement VARIANTS for the 2b check; the default run is the correct
+// placement.
+void GdpOracleDouble(const std::vector<float>& q, const std::vector<float>& k,
+                     const std::vector<float>& v, const std::vector<float>& g,
+                     const std::vector<float>& beta, int64_t T, int64_t Hk, int64_t Hv,
+                     int64_t Hh, int64_t Dk, int64_t Dv, float scale,
+                     std::vector<double>& state, std::vector<float>* out,
+                     bool decay_every_step, bool read_after_first_step) {
+  constexpr double kEps = 1e-6;  // fused_recurrent.py:129 (in-kernel l2norm)
+  std::vector<double> kn(static_cast<size_t>(Dk)), qn(static_cast<size_t>(Dk));
+  for (int64_t t = 0; t < T; ++t) {
+    for (int64_t hv = 0; hv < Hv; ++hv) {
+      const int64_t hk = Hk == Hv ? hv : hv / (Hv / Hk);  // GQA broadcast
+      double* s = state.data() + static_cast<size_t>((hv * Dv) * Dk);
+      // q is read on the last step only, but its normalized form is fixed per
+      // token (gdp.py:137-138: expanded_q carries q on the last step).
+      double qsq = 0.0;
+      for (int64_t d = 0; d < Dk; ++d) {
+        const double x = q[static_cast<size_t>((t * Hk + hk) * Dk + d)];
+        qsq += x * x;
+      }
+      const double qn_scale = scale / std::sqrt(qsq + kEps);
+      for (int64_t d = 0; d < Dk; ++d)
+        qn[static_cast<size_t>(d)] =
+            q[static_cast<size_t>((t * Hk + hk) * Dk + d)] * qn_scale;
+      for (int64_t step = 0; step < Hh; ++step) {
+        const size_t kbase = static_cast<size_t>(((t * Hk + hk) * Hh + step) * Dk);
+        double ksq = 0.0;
+        for (int64_t d = 0; d < Dk; ++d) {
+          const double x = k[kbase + static_cast<size_t>(d)];
+          ksq += x * x;
+        }
+        const double kn_scale = 1.0 / std::sqrt(ksq + kEps);
+        for (int64_t d = 0; d < Dk; ++d)
+          kn[static_cast<size_t>(d)] = k[kbase + static_cast<size_t>(d)] * kn_scale;
+        // Decay on the FIRST step only (gdp.py:139-140: expanded_g carries the
+        // token's log-decay on step 0; the others carry zero log-decay).
+        if (step == 0 || decay_every_step) {
+          const double decay =
+              std::exp(static_cast<double>(g[static_cast<size_t>(t * Hv + hv)]));
+          for (int64_t vi = 0; vi < Dv; ++vi)
+            for (int64_t d = 0; d < Dk; ++d)
+              s[static_cast<size_t>(vi * Dk + d)] *= decay;
+        }
+        // Delta removal, beta scale, rank-1 update (fused_recurrent.py
+        // :140,:145,:147).
+        for (int64_t vi = 0; vi < Dv; ++vi) {
+          double dot = 0.0;
+          for (int64_t d = 0; d < Dk; ++d)
+            dot += s[static_cast<size_t>(vi * Dk + d)] * kn[static_cast<size_t>(d)];
+          const double delta =
+              (v[static_cast<size_t>(((t * Hv + hv) * Hh + step) * Dv + vi)] - dot) *
+              beta[static_cast<size_t>((t * Hv + hv) * Hh + step)];
+          for (int64_t d = 0; d < Dk; ++d)
+            s[static_cast<size_t>(vi * Dk + d)] += delta * kn[static_cast<size_t>(d)];
+        }
+        // Read on the LAST step only (gdp.py:137-138). `read_after_first_step`
+        // is the placement variant: the read a defective kernel emits from the
+        // state after step 0 instead of after all updates.
+        if ((step == 0 && read_after_first_step) || step == Hh - 1) {
+          for (int64_t vi = 0; vi < Dv; ++vi) {
+            double acc = 0.0;
+            for (int64_t d = 0; d < Dk; ++d)
+              acc += s[static_cast<size_t>(vi * Dk + d)] * qn[static_cast<size_t>(d)];
+            (*out)[static_cast<size_t>((t * Hv + hv) * Dv + vi)] =
+                static_cast<float>(acc);
+          }
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+TEST_CASE("kTENSTORRENT kGdpDeltaRule matches the CPU reference (H=1 and H=3 synthetic shapes, both state forms)") {
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box");
+    return;
+  }
+  constexpr int64_t Dk = 32, Dv = 32;  // tile multiples (the op refuses others by name)
+  const float scale = 1.0f / std::sqrt(static_cast<float>(Dk));  // fused_recurrent.py:646
+
+  // One case: build raw (unnormalized) inputs, run the double oracle, then the
+  // TT op, compare out AND final state.
+  auto run_case = [&](int64_t Hk, int64_t Hv, int64_t Hh, const std::vector<int32_t>& qsl,
+                      bool seeded, uint32_t seed, float* out_worst, float* st_worst) {
+    Backend& tt = *vt::TryGetBackend(DeviceType::kTENSTORRENT);
+    const int64_t T = qsl.back();
+    const int64_t N = static_cast<int64_t>(qsl.size()) - 1;
+    std::vector<float> q(static_cast<size_t>(T * Hk * Dk)), k(static_cast<size_t>(T * Hk * Hh * Dk)),
+        v(static_cast<size_t>(T * Hv * Hh * Dv)), g(static_cast<size_t>(T * Hv), 0.0f),
+        beta(static_cast<size_t>(T * Hv * Hh));
+    {
+      uint32_t s = seed;
+      for (float& x : q) x = 2.0f * GdnLcg(s);   // raw, unnormalized
+      for (float& x : k) x = 2.0f * GdnLcg(s);   // raw, unnormalized
+      for (float& x : v) x = 2.0f * GdnLcg(s);
+      for (float& x : g) x = -0.5f * (GdnLcg(s) + 0.5f);  // [-0.5, 0] log-decay
+      for (float& x : beta) x = 0.75f + 0.5f * GdnLcg(s);  // [0.25, 1.25)
+    }
+    std::vector<float> st(static_cast<size_t>(N * Hv * Dv * Dk), 0.0f);
+    if (seeded) {
+      uint32_t s = seed * 7919u + 13u;
+      for (float& x : st) x = 0.05f * GdnLcg(s);
+    }
+    // Oracle: double state seeded identically.
+    std::vector<double> st_ref(st.size());
+    for (size_t i = 0; i < st.size(); ++i) st_ref[i] = static_cast<double>(st[i]);
+    std::vector<float> out_ref(static_cast<size_t>(T * Hv * Dv), 0.0f);
+    GdpOracleDouble(q, k, v, g, beta, T, Hk, Hv, Hh, Dk, Dv, scale, st_ref, &out_ref,
+                    /*decay_every_step=*/false, /*read_after_first_step=*/false);
+
+    // Device call.
+    void* mq = tt.Alloc(q.size() * sizeof(float));
+    void* mk = tt.Alloc(k.size() * sizeof(float));
+    void* mv = tt.Alloc(v.size() * sizeof(float));
+    void* mg = tt.Alloc(g.size() * sizeof(float));
+    void* mb = tt.Alloc(beta.size() * sizeof(float));
+    void* ms = tt.Alloc(st.size() * sizeof(float));
+    void* mx = tt.Alloc(qsl.size() * sizeof(int32_t));
+    void* mo = tt.Alloc(out_ref.size() * sizeof(float));
+    Queue qq = tt.CreateQueue();
+    tt.Copy(qq, mq, q.data(), q.size() * sizeof(float));
+    tt.Copy(qq, mk, k.data(), k.size() * sizeof(float));
+    tt.Copy(qq, mv, v.data(), v.size() * sizeof(float));
+    tt.Copy(qq, mg, g.data(), g.size() * sizeof(float));
+    tt.Copy(qq, mb, beta.data(), beta.size() * sizeof(float));
+    tt.Copy(qq, ms, st.data(), st.size() * sizeof(float));
+    tt.Copy(qq, mx, qsl.data(), qsl.size() * sizeof(int32_t));
+    Tensor tq = Tensor::Contiguous(mq, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {T, Hk, Dk});
+    Tensor tk = Tensor::Contiguous(mk, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {T, Hk, Hh, Dk});
+    Tensor tv = Tensor::Contiguous(mv, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {T, Hv, Hh, Dv});
+    Tensor tg = Tensor::Contiguous(mg, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {T, Hv});
+    Tensor tb = Tensor::Contiguous(mb, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {T, Hv, Hh});
+    Tensor ts = Tensor::Contiguous(ms, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {N, Hv, Dv, Dk});
+    Tensor tx = Tensor::Contiguous(mx, vt::DType::kI32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {static_cast<int64_t>(qsl.size())});
+    Tensor to = Tensor::Contiguous(mo, vt::DType::kF32, Device{DeviceType::kTENSTORRENT, 0},
+                                   {T, Hv, Dv});
+    vt::GdnArgs args;
+    args.scale = scale;
+    vt::GdpDeltaRule(qq, to, tq, tk, tv, tg, tb, ts, tx, args);
+    std::vector<float> out_tt(out_ref.size(), 0.0f), st_tt = st;
+    tt.Copy(qq, out_tt.data(), mo, out_tt.size() * sizeof(float));
+    tt.Copy(qq, st_tt.data(), ms, st_tt.size() * sizeof(float));
+    for (void* m : {mq, mk, mv, mg, mb, ms, mx, mo}) tt.Free(m);
+
+    // Device f32 state compute; q/k/v cross the bf16 tile boundary (the same
+    // envelope class the kGdnPrefill gate states per T). Loose first band;
+    // tightened to the measured minimum in the spec's ## Evidence.
+    const float tol = 0.05f;
+    GdnDiffStats d = CompareVsOracle(out_tt, out_ref, 0.0f, tol);
+    GdnDiffStats ds = CompareVsOracle(st_tt, st, 0.0f, tol);
+    *out_worst = std::max(*out_worst, d.max_abs);
+    *st_worst = std::max(*st_worst, ds.max_abs);
+    MESSAGE("kGdpDeltaRule Hk=", Hk, " Hv=", Hv, " Hh=", Hh, " N=", N, " T=", T,
+            " seeded=", seeded, ": out max_abs=", d.max_abs, " state max_abs=", ds.max_abs,
+            " tol=", tol);
+    CHECK(std::isfinite(d.max_abs));
+    CHECK(d.within);
+    CHECK(std::isfinite(ds.max_abs));
+    CHECK(ds.within);
+    return out_ref;  // the correct placement's output, for the 2b check
+  };
+
+  // Oracle-variant data (2b): at Hh=3 the placement-variant recomputes must
+  // each differ from the correct output beyond the band, so a misplaced decay
+  // or read cannot hide inside it. Data-level, pure double.
+  auto variants_differ = [&](int64_t Hk, int64_t Hv, int64_t Hh, int64_t T, uint32_t seed,
+                             const std::vector<float>& out_correct) {
+    std::vector<float> q(static_cast<size_t>(T * Hk * Dk)), k(static_cast<size_t>(T * Hk * Hh * Dk)),
+        v(static_cast<size_t>(T * Hv * Hh * Dv)), g(static_cast<size_t>(T * Hv), 0.0f),
+        beta(static_cast<size_t>(T * Hv * Hh));
+    {
+      uint32_t s = seed;
+      for (float& x : q) x = 2.0f * GdnLcg(s);
+      for (float& x : k) x = 2.0f * GdnLcg(s);
+      for (float& x : v) x = 2.0f * GdnLcg(s);
+      for (float& x : g) x = -0.5f * (GdnLcg(s) + 0.5f);
+      for (float& x : beta) x = 0.75f + 0.5f * GdnLcg(s);
+    }
+    const float tol = 0.05f;
+    for (int variant : {0, 1}) {
+      std::vector<double> st_ref(static_cast<size_t>(Hv * Dv * Dk), 0.0);
+      std::vector<float> out_v(static_cast<size_t>(T * Hv * Dv), 0.0f);
+      GdpOracleDouble(q, k, v, g, beta, T, Hk, Hv, Hh, Dk, Dv, scale, st_ref, &out_v,
+                      /*decay_every_step=*/variant == 0, /*read_after_first_step=*/variant == 1);
+      GdnDiffStats dv_ = CompareVsOracle(out_v, out_correct, 0.0f, tol);
+      MESSAGE("placement variant ", variant == 0 ? "decay-every-step" : "read-after-first-step",
+              " vs correct: max_abs=", dv_.max_abs, " (must exceed tol=", tol, ")");
+      // The variant dataset must EXCEED the band, else a placement defect is
+      // invisible to this gate (a coverage hole, not a pass).
+      CHECK(dv_.max_abs > tol);
+    }
+  };
+
+  float out_worst = 0.0f, st_worst = 0.0f;
+  // H=1 and H=3 x T sweep x both state forms (fresh zeros / seeded persistent),
+  // 1:1 heads.
+  for (int64_t hh : {int64_t{1}, int64_t{3}}) {
+    for (int64_t t_tokens : {int64_t{1}, int64_t{3}, int64_t{64}, int64_t{65}}) {
+      for (bool seeded : {false, true}) {
+        std::vector<float> out_correct = run_case(
+            2, 2, hh, {0, static_cast<int32_t>(t_tokens)}, seeded,
+            81000u + static_cast<uint32_t>(hh * 1000 + t_tokens * 2 + (seeded ? 1 : 0)),
+            &out_worst, &st_worst);
+        if (hh == 3)
+          variants_differ(2, 2, hh, t_tokens,
+                          81000u + static_cast<uint32_t>(hh * 1000 + t_tokens * 2 + (seeded ? 1 : 0)),
+                          out_correct);
+      }
+    }
+    // GQA 2:1 + ragged N=3 with an EMPTY middle sequence, seeded state.
+    run_case(2, 4, hh, {0, 5, 5, 9}, true, 82000u + static_cast<uint32_t>(hh), &out_worst,
+             &st_worst);
+    // Empty LAST sequence, fresh state.
+    run_case(2, 2, hh, {0, 7, 12, 12}, false, 83000u + static_cast<uint32_t>(hh), &out_worst,
+             &st_worst);
+  }
+  MESSAGE("kGdpDeltaRule worst over all arms: out max_abs=", out_worst,
+          " state max_abs=", st_worst);
+}
+
 // QWEN38-DFLASH2-STAGE-C W4: the speculative GDN step (kGdnSpecDecode) — the
 // multi-row arm the verify's GDN segment issues. The oracle is the CPU f32
 // GdnSpecDecode (cpu_ops.cpp GdnSpecDecodeKernel, the fused_sigmoid_gating

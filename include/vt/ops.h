@@ -940,6 +940,13 @@ enum class OpId : uint8_t {
   // scalar, so kMoeRelu2's two-operand signature cannot carry it). Appended
   // before kCount so no existing op's id shifts.
   kClampSquareRelu,
+  // Householder-expanded gated delta rule (NemoChonk's GDP mixer): each
+  // token's num_householder rank-1 updates run as consecutive steps of the
+  // gated delta rule — the token's log-decay on the FIRST step only, the q
+  // read on the LAST step only (gdp.py:122-147 _expand_householder_updates;
+  // the op carries the step-expanded contract in one registration instead of
+  // a caller loop). Appended before kCount so no existing op's id shifts.
+  kGdpDeltaRule,
   kCount
 };
 
@@ -2595,6 +2602,12 @@ using GdnPackedDecodeFn =
 using KdaGatedDeltaRuleFn = void (*)(Queue&, Tensor&, const Tensor&, const Tensor&, const Tensor&,
                                      const Tensor&, const Tensor&, Tensor&, const Tensor&,
                                      const GdnArgs&);
+// Householder-expanded gated delta rule (GDP). Same fn shape as GdnPrefillFn;
+// k/v/beta carry the num_householder dim (k [T,Hk,H,Dk], v [T,Hv,H,Dv],
+// beta [T,Hv,H]) and the op expands the steps internally (gdp.py:160 contract).
+using GdpDeltaRuleFn = void (*)(Queue&, Tensor&, const Tensor&, const Tensor&, const Tensor&,
+                                const Tensor&, const Tensor&, Tensor&, const Tensor&,
+                                const GdnArgs&);
 // KDA CHUNK-PREFILL: the chunked (WY-representation) forward of the SAME
 // per-K-channel gated-delta linear attention as KdaGatedDeltaRule, but processing
 // the whole prompt in BT=64 chunks through the vendored FLA Triton-AOT cubins
@@ -4206,6 +4219,27 @@ void GdnPrefill(Queue& q, Tensor& out, const Tensor& q_in, const Tensor& k, cons
 void KdaGatedDeltaRule(Queue& q, Tensor& out, const Tensor& q_in, const Tensor& k,
                        const Tensor& v, const Tensor& g, const Tensor& beta, Tensor& state,
                        const Tensor& query_start_loc, const GdnArgs& args);
+
+// GDP/HOUSEHOLDER DELTA RULE — NemoChonk's `gated_delta_net_prefill`
+// (mistral5-vllm-fork gdp.py:160-205) under the tree's state-pool conventions.
+// Each token's num_householder rank-1 updates run as CONSECUTIVE STEPS of the
+// gated delta rule in one registration — the step expansion
+// `_expand_householder_updates` (gdp.py:122-147) lays out: the token's
+// log-decay applies on its FIRST step only (the others carry zero log-decay),
+// and the state is read with q on the LAST step only (q zero-filled on the
+// other steps). Inputs:
+//   q_in [T,Hk,Dk] f32/bf16 — RAW (the op l2-normalizes q/k in kernel, exactly
+//     upstream's use_qk_l2norm_in_kernel=True, gdp.py:194; scale is applied to
+//     the normalized q, upstream default Dk^-0.5 = fused_recurrent.py:646, set
+//     explicitly via args.scale as the family requires);
+//   k [T,Hk,H,Dk], v [T,Hv,H,Dv] f32/bf16 (H = num_householder);
+//   g [T,Hv] f32 log-decays; beta [T,Hv,H] f32 update strengths;
+//   state [N,Hv,Dv,Dk] f32 in/out (zeros for fresh sequences; final written);
+//   query_start_loc [N+1] i32; out [T,Hv,Dv] f32/bf16 — one read per token.
+// Decay is per VALUE head (gdp g is [T,Hv]) — NOT per K channel like KDA.
+void GdpDeltaRule(Queue& q, Tensor& out, const Tensor& q_in, const Tensor& k,
+                  const Tensor& v, const Tensor& g, const Tensor& beta, Tensor& state,
+                  const Tensor& query_start_loc, const GdnArgs& args);
 
 // KDA CHUNK-PREFILL — the chunked forward of KdaGatedDeltaRule, computing the same
 // per-K-channel gated-delta linear-attention output but in BT=64 chunks through the
