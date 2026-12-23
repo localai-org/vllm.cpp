@@ -24,7 +24,7 @@ The second Tenstorrent implementation wave of the NemoChonk TT plan, scoped at t
   (`278ca0538`) at out `max_abs` 7.7e-4 / state 3.7e-3 vs the naive `double`
   oracle, band 0.005, placement-variant datasets (2b) live; the H=1 arm
   through `kGdnDecode` vs `NemoChonkGdpRecurrence` (`bc5f429bb`) green with
-  no defect found (out 9.4e-9 / state 3.0e-8, band 1e-4) — the composition
+  no defect found (out 9.31e-9 / state 3.0e-8, band 1e-4) — the composition
   proof the spec's Risks anticipated. One pin adaptation recorded: this
   pin's `chunk_gated_delta_rule` refuses `use_qk_l2norm=true`
   (`TT_FATAL !use_qk_l2norm`), so the op host-normalizes q/k f32 (eps 1e-6)
