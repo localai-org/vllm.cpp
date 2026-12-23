@@ -438,6 +438,8 @@ const char* OpNameImpl(OpId op) {
       return "MoeRelu2";
     case OpId::kClampSquareRelu:
       return "ClampSquareRelu";
+    case OpId::kGdpDeltaRule:
+      return "GdpDeltaRule";
     case OpId::kClampedSwiGLU:
       return "ClampedSwiGLU";
     case OpId::kCastBf16:
