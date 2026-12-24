@@ -469,6 +469,125 @@ needed and none is authorized by this spec. The pin, per
   keep-quant, the vision tower, or GGUF; a discovery that forces one belongs
   in a NEEDS_DECISION report, not a silent scope change.
 
+## Evidence
+
+All measured 2026-12-24 on the P150 host, worktree `/tmp/nk-w5`, build
+`/tmp/nk-w5-build` (`-DVLLM_CPP_TENSTORRENT=ON -DVLLM_CPP_CUDA=OFF`, Release,
+`-Wno-error=deprecated-declarations -Wno-error=cpp` both needed).
+
+### Step 0 - checkpoint identity
+
+`sha256sum -c` over the 4 shards + `tekken.json` + `params.json` against the
+spec's Checkpoint pin / the W0 LFS table: **all six OK in 69 s**
+(`/tmp/nk-w5-logs/step0-sha256.log`). The re-run is the gate's first step per
+this spec's Gates 0.
+
+### Work item 1 - the config-parity audit (fork `mistral.py` @ `16916ca8`)
+
+Read line by line against `/tmp/nemochonk-fork` (head `16916ca8`, re-verified).
+Every key `ParseNemoChonkParamsJson` reads, with required / default / allowed
+value:
+
+| Key | Fork mapping | Pinned value | Verdict |
+|---|---|---|---|
+| `max_position_embeddings` | `max(mpe or 0, max_seq_len or 128_000)` (:480-483) | 1,048,576 (no `max_seq_len`) | parity; local refuses the `max_seq_len` spelling outright (strict) |
+| `layer_naming_convention` | required `megatron` (:520-525) | `megatron` | parity (both refuse others) |
+| `ffn_type` | required `squared_relu` (:521) | `squared_relu` | parity (both refuse others) |
+| `nope` | required `nope` (:522) | `nope` | parity |
+| `squared_relu_tanh_clamp_scale` | -> `activation_tanh_clamp_scale` (:530-532) | 16.0 | parity |
+| `hybrid_layer_pattern` | -> `layer_types`/`ffn_layer_types`, `num_hidden_layers = len(layer_types)` (:533-546) | 72 chars | parity; local HfConfig carries the 40-block count |
+| `gdp.*` | -> `linear_*` (:565-572); requires equal heads + `mamba2` + softplus (:560-563) | 24/24/128/64/4/3, `mamba2`, softplus, `lower_bound` null | parity; local also REQUIRES the `decay` block (fork falls back to `gdp.decay_lower_bound` when absent) - strict, pinned carries the block |
+| `residual.wide_residual` | -> `num_residual_streams` / `wide_residual_max_forget` (:574-576) | 3 / 0.1 | parity |
+| `moe.num_experts`, `num_experts_per_tok`, `expert_hidden_dim`, `expert_latent_dim` | -> `n_routed_experts` etc. (:579-582) | 512 / 10 / 4096 / 768 | parity |
+| `moe.num_shared_experts` | default 1 (:583) | 1 | parity; local requires (fork defaults) |
+| `moe.routed_scale` | default 1.0 (:584) | 3.16 | parity; local requires (fork defaults) |
+| `moe.num_expert_groups`, `num_expert_groups_per_tok` | -> `n_group` / `topk_group` (:585-586) | 1 / 1 | **REFUSAL ADDED**: the fork routes the grouped top-k; the NemoChonk router is single-group, so any other value is an unimplemented arm and refuses by name |
+| `moe.use_load_balancing_bias` | default True (:587) | true | parity (the router's `None`-bias mirror) |
+| `moe.router_bias_space` | config default `score` (:588); model domain `Literal["logit","score"]` (nvidia/moe.py:46) | `score` | **REFUSAL ADDED**: a third value used to fall into the logit branch silently |
+| `moe.renorm_strategy` | -> `scoring_func`/`norm_topk_prob` (:589-596) | `NORMALIZED_SIGMOID` | parity on the pinned value; the local refusals of `WEIGHTS` and every other value are the recorded tightening |
+| `moe.experts_fake_quant` | the fork never reads it (params-side only) | `mxfp4` | **REFUSAL ADDED**: the reader's routed-expert arm is MXFP4-only; another declared value would be misread |
+| `moe.shortcut_moe_pos1`, `expert_latent_rms_norm` | required true (:523-529) | true / true | parity (both refuse false) |
+| `moe.first_k_dense_replace`, `route_every_n`, `expert_parallel`, `expert_model_parallel` | ignored by the ML5 remap (first_k_dense_replace is computed from `ffn_layer_types`) | 0 / 1 / 1 / 1 | no-op values, carried in `raw` |
+| `dsa.topk` | mapped when truthy (:600-601) | 2048 | parity; the local (0, 2048] cap is local-strict, pinned sits at the cap |
+| `dsa.n_heads`, `head_dim`, `norm_eps`, `fp8_indexer`, `fp8_kv_cache` | mapped with defaults (:602-606) | 4 / 128 / 1e-6 / true / true | parity; every fork-defaulted value is present, so the local `Req*` strictness changes nothing |
+| `dsa.sharing` | expanded + per-layer default when absent (:618-634) | 72 entries, 8 `full` | parity; local requires exactly n_layers entries (no broadcast), strict |
+| `dsa.match_nope` / `rope_head_dim` / `ssmax_scaling` | aliases (:657-681) | true / 0 / false | parity; local requires `match_nope` true (the W0 invariant) |
+| `unemb_logits_in_fp32` | -> `head_dtype = float32` (:636-637) | **true** | parity HOLDS: both tree arms already run the head matmul at kF32 unrounded (`nemochonk_forward.cpp:637`, `nemochonk_tt_forward.cpp:596`) |
+| `mtp.*` (norm_strategy, dspark, index_share_for_mtp_iteration, ...) | fork's MTP-path refusals (:853-861, :641-644) | megatron / null / absent | owed arm (MTP refused downstream); no parser change this wave |
+| `vision_encoder.*` (17 keys, 10 read) | the fork's vision config path | the tower is refused downstream (reader skip + Owed) | owed arm; no parser change |
+| `quantization` activation/indexer/KV keys | - | qdynamic_act, qformat_act, BLOCK, quantize_attn_projections, quantize_indexer_q_projection, quantize_kv_a | activation-quant / DSA-FP8-indexer / FP8-KV owed arms; the read keys are validated |
+| `kv_sharing`, `lerope`, `yarn`, `ragged_attention`, `softmax_tanh_gating`, `llama_4_scaling`, `q_lora_rank`, `qk_nope_head_dim`, `qk_rope_head_dim`, `kv_lora_rank`, `v_head_dim` | accepted, unused at the pin | null / false | no-op, carried in `raw` |
+
+Findings beyond the spec's named remap: the three refusals above (grouped
+routing, router bias space, experts fake quant). None changes what the forward
+computes on the pinned checkpoint; each tightens a silent path. The W1 `## Owed`
+precondition bullet is discharged.
+
+### Work item 2 - the loader lift
+
+`model_loader.cpp`: the `IsNemoChonkConfig` guard shrank to the Tekken binding
+(`LoadNemoChonkTokenizer` still runs before any shard open); the comment
+restates the terminal state and names the owning issue. `NemoChonkForwardRefusal`
+is removed with its declaration (`nemochonk.h`) and its three assertion sites
+(`test_nemochonk.cpp` x4 assertions in 2 cases, `test_nemochonk_tokenizer.cpp`
+x2 assertions). The parse-time FromModelDir refusals keep their entry and
+messages byte-for-byte (the latent-norm, shortcut-pos1, naming-convention,
+ffn-type and renorm cases all still pass).
+
+### Work item 3 - the reader's census accounting
+
+`nemochonk_weights.cpp`: the whole-block DSA refusal and the MTP/vision
+refusals became skip+count. `NemoChonkLoadCensus` (on `NemoChonkHostWeights`)
+counts every skipped tensor per its W0 census class; the reader's final check
+enforces `loaded + skipped == tensor count` (zero unaccounted). `kUnknown`
+still refuses by name. The forward's `NemoChonkRefuseDsa`
+(`nemochonk_forward.cpp`) and the serve refusal are untouched.
+
+### Work item 4 - the synthetic lift gates
+
+`test_nemochonk.cpp` 19 cases / **238|238** (was 223|223; the moved assertions
+plus 4 new cases): the synthetic DSA-free directory through
+`LoadedEngine::FromModelDir` refuses with the byte-identical
+`MakeNemoChonkForCausalLMKVCache` message (the load-through proof); the `M*`
+directory loads (the DSA block skipped) and refuses at the same boundary; the
+three parity refusals.
+
+### Work item 5 - the real-checkpoint gate
+
+`test_nemochonk_realckpt` (new target, env-gated on `NEMOCHONK_REALCKPT_DIR`):
+case 1 (artifact identity + W0 census over the REAL index) **77|77 green** -
+`params.json` byte-identical to the fixture, 60,861 names, per-shard header
+counts 19,285 / 22,578 / 16,962 / 2,036, per-class census counts equal to the
+committed fixture, `ValidateNemoChonkCensus` green, first DSA sublayer 5. Case
+2 (the registered load-through, the accounting-vs-census assertions, and the
+both-arms DSA-refusal identity at sublayer 5) is WRITTEN and opt-in.
+
+**THE LOAD LEG IS BLOCKED ON THIS HOST - the wave's one NEEDS_DECISION.** The
+real shard headers pin the routed experts at `w1` packed `U8 [4096, 384]` =
+4096x768 params; per expert w1+w2 = 6.29 M params; 512 experts x 28 MoE layers
+= 90.2 G params. The landed reader materializes every expert as f32
+(`DequantMxfp4ToF32` -> `std::vector<float>`), so a full load is **~381 GB
+resident anon** (361 GB experts + ~20 GB everything else) plus the 63 GB
+reclaimable shard mmap. This host reports 274 GB RAM / 224.7 GB available and
+268 GB swap with only 187.6 GB free (87 GB already in use by other sessions;
+CommitLimit 402 GB). The spec's Checkpoint pin budgeted "~100 GB resident",
+which does not match the landed f32 dequant contract (8x the packed bytes, not
+2x). The load leg was NOT run: an attempt would thrash/OOM a shared host. Per
+this spec's stop conditions that is a NEEDS_DECISION report, not a silent
+contract change in a loader wave; the successor options (bf16 expert storage,
+the deferred-expert streaming the Qwen3.6-35B MoE loader uses, or a
+big-memory host) are the operator's call. Case 2 stays behind
+`NEMOCHONK_REALCKPT_LOAD=1` with the requirement recorded in its file header.
+
+### Gates
+
+Focused, on this host: `test_nemochonk` **238|238** (19 cases; was 223|223,
+moved by design), `test_nemochonk_tokenizer` **101|101**, `test_model_registry`
+**1299|1299**, `test_nemochonk_forward` **59096|59096** (was 59094; the moved
+loader-refusal case), `test_nemochonk_tt` **3 cases / 50|50** under the device
+ritual, `test_nemochonk_realckpt` **77|77** + 1 skipped (the opt-in leg).
+Canaries and FULL: see the final gate lines in the PR body / the row records.
+
 ## Substrate pin
 
 The W1 spec is the authority; restated here so this file stands alone:
@@ -505,6 +624,14 @@ PR opens; do not ask again for this row.
   this spec's pinned artifact. The W1 CPU spec's "end-to-end leg on real
   weights" Owed bullet resolves into THIS line (the download it was pending
   is staged and pinned above).
+- THE REAL-WEIGHTS LOAD LEG (the registered load-through of the FULL 60,861
+  tensors, this wave's case 2/3): BLOCKED on capacity, not on behavior — the
+  landed f32 expert materialization needs ~381 GB resident (measured from the
+  real shard headers, `## Evidence`), which this 274 GB host cannot hold. The
+  test cases are written and opt-in (`NEMOCHONK_REALCKPT_LOAD=1`); landing the
+  leg needs either a big-memory host or a storage-contract change (bf16
+  experts, or the deferred-expert streaming the Qwen3.6-35B MoE loader uses) —
+  an operator decision, recorded in the W5 issue.
 - DSA on TT (indexer `indexer.py:522` + sparse consumer `sparse_mqa.py:718`),
   MTP, FP8 KV (`params.json:34`), MXFP4 keep-quant, the vision tower, GGUF
   k-quants, EXL3/NVFP4/FP8 weight arms, and paged KV/decode — unchanged from
@@ -517,13 +644,17 @@ PR opens; do not ask again for this row.
 
 ## Now
 
-Spec committed 2026-12-24 on branch
-`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w5-realckpt` (base `7350b821a`,
-worktree `/tmp/nk-w5`). The wave is READY for its fresh implementer: the
-checkpoint is staged and sha256-verified (no download, no authority needed),
-the refusal mechanics are traced end to end (the throw
-`model_loader.cpp:3589-3600`; the serve boundary
-`nemochonk_registry.cpp:148-159`; the reader's whole-block DSA refusal
-`nemochonk_weights.cpp:199-202`), the config-parity precondition is scoped as
-work item 1, and the gate set is named. First step: the fresh implementer's
-red-first synthetic FromModelDir gate against the landed throw.
+The W5 lift LANDED its code and its synthetic + identity/census gates
+(2026-12-24): the loader guard is lifted to the Tekken binding,
+`NemoChonkForwardRefusal` is gone with its assertions, the reader skips and
+census-counts the owed classes (zero unaccounted), the config-parity pass
+landed three named refusals, and `test_nemochonk_realckpt` case 1 is green on
+the staged artifact (77|77; sha256 re-verified, all six OK). Gate lines:
+test_nemochonk 238|238, tokenizer 101|101, model_registry 1299|1299,
+nemochonk_forward 59096|59096, nemochonk_tt 3 cases 50|50, realckpt 77|77 (+1
+skipped opt-in leg); canaries w1/w2/w3 and FULL at the recorded baselines.
+ONE NEEDS_DECISION is open: the real-weights LOAD leg is capacity-blocked
+(~381 GB resident vs 224.7 GB available; `## Evidence` has the arithmetic) —
+the operator picks between a big-memory host and a storage-contract change.
+The wave is back with the operator for that call; the serve half stays owed to
+the loader-wiring issue.
