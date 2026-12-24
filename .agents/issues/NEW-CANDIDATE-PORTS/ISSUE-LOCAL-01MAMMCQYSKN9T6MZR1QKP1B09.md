@@ -16,4 +16,39 @@ The fifth Tenstorrent wave of the NemoChonk TT plan lifts the real-checkpoint lo
 
 ## Resolution
 
--
+2026-12-24 (the fresh implementer run, branch
+`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w5-realckpt`): the loader lift, the
+reader's census accounting and the config-parity pass LANDED; the real-weights
+LOAD leg is BLOCKED on capacity and stays in this issue.
+
+- Step 0 re-run: all 4 shard sha256s + `tekken.json` + `params.json` OK in 69 s
+  against the W0 LFS table (`/tmp/nk-w5-logs/step0-sha256.log`).
+- The lift: `model_loader.cpp` guard shrank to the Tekken binding;
+  `NemoChonkForwardRefusal` removed with its assertions; the serve boundary
+  (`MakeNemoChonkForCausalLMKVCache`) is the untouched terminal state.
+- The census accounting: `nemochonk_weights.cpp` skips and counts DSA blocks /
+  MTP / vision per W0 class (`NemoChonkLoadCensus`), zero unaccounted enforced
+  in the reader; `kUnknown` still refuses; the forward's DSA refusal and the
+  serve refusal untouched.
+- The config-parity pass (fork @ `16916ca8`): audit table in the spec's
+  `## Evidence`; three named refusals added (grouped MoE routing
+  `mistral.py:585-586`, router bias space domain `nvidia/moe.py:46`, experts
+  fake-quant arm); `unemb_logits_in_fp32=true` parity verified (both arms run
+  the head matmul kF32).
+- Gates on this host: `test_nemochonk` 238|238, `test_nemochonk_tokenizer`
+  101|101, `test_model_registry` 1299|1299, `test_nemochonk_forward` 59096|59096,
+  `test_nemochonk_tt` 3 cases / 50|50 (device ritual),
+  `test_nemochonk_realckpt` case 1 (identity + W0 census on the REAL index)
+  77|77, canaries w1 55|55 / w2 188|188 / w3 48|48, FULL `test_tenstorrent_backend`
+  at the recorded dispositioned baseline.
+- **BLOCKED (NEEDS_DECISION to the operator):** the full real-weights
+  load-through (this issue's registered-load leg) needs ~381 GB resident with
+  the landed f32 expert materialization (90.2 G expert params x 4 B, from the
+  real shard headers: `w1` packed `U8 [4096, 384]`, 512 experts x 28 layers)
+  against 224.7 GB available + 187.6 GB free swap here; the spec's ~100 GB
+  budget does not match that contract. NOT run — an attempt would thrash/OOM a
+  shared host. Cases are written and opt-in (`NEMOCHONK_REALCKPT_LOAD=1`);
+  landing the leg needs a big-memory host or a storage-contract change (bf16
+  experts / deferred-expert streaming), which is this issue's next decision.
+  The forward-refusal identity at sublayer 5 on REAL weights rides the same
+  blocked leg.
