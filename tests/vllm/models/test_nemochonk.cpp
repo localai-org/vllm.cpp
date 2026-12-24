@@ -119,6 +119,23 @@ const char kForwardRefusal[] =
     "under issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424. The parse and the "
     "census are tracked as issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.";
 
+// The W5 config-parity refusals (fork @ 16916ca8): the router bias space is a
+// two-value domain in the fork (nvidia/moe.py:46), and the reader's routed
+// experts are MXFP4-only, so a third bias space or another declared fake-quant
+// is refused by the parser instead of running or misreading silently.
+const char kRouterBiasSpaceRefusal[] =
+    "NemoChonk params.json: moe.router_bias_space \"hidden\" is not a router "
+    "bias space: Mistral's vLLM fork defines the domain as "
+    "Literal[\"logit\", \"score\"] (nvidia/moe.py:46) and the NemoChonk "
+    "router implements exactly those two (score adds the bias to the "
+    "sigmoid score, logit adds it to the raw logit)";
+
+const char kExpertsFakeQuantRefusal[] =
+    "NemoChonk params.json: moe.experts_fake_quant \"mxfp8\" is not an expert "
+    "arm the reader reads: the routed experts are read as MXFP4 packed weights "
+    "with E8M0 weight_scale sidecars (DequantMxfp4ToF32), which is the only "
+    "routed-expert arm this row implements";
+
 NemoChonkTensorClass ClassNamed(const std::string& name) {
   for (int i = 0; i <= static_cast<int>(NemoChonkTensorClass::kUnknown); ++i) {
     const auto value = static_cast<NemoChonkTensorClass>(i);
@@ -717,6 +734,99 @@ TEST_CASE(
   }
   std::filesystem::remove_all(dir);
   CHECK(thrown == kRenormWeightsRefusal);
+}
+
+TEST_CASE(
+    "NemoChonk FromModelDir refuses a params.json whose router bias space is "
+    "not a fork value") {
+  // The W5 config-parity pass (fork @ 16916ca8): the fork's
+  // RouterBiasSpace is Literal["logit", "score"] (nvidia/moe.py:46); a third
+  // value used to fall into the router's logit branch silently. A params.json
+  // whose moe.router_bias_space is neither stops in the parser.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w5-bias-space-refusal-" + std::to_string(vllm_test::ProcessId()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["moe"]["router_bias_space"] = "hidden";
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kRouterBiasSpaceRefusal);
+}
+
+TEST_CASE(
+    "NemoChonk FromModelDir refuses a params.json whose experts fake-quant is "
+    "not the read arm") {
+  // The W5 config-parity pass: the routed-expert arm reads MXFP4 packed
+  // weights with E8M0 weight_scale sidecars only; another declared value would
+  // still reach the MXFP4 decoder and be misread, so the parser refuses before
+  // any shard opens.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w5-fake-quant-refusal-" + std::to_string(vllm_test::ProcessId()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["moe"]["experts_fake_quant"] = "mxfp8";
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kExpertsFakeQuantRefusal);
+}
+
+TEST_CASE(
+    "NemoChonk FromModelDir refuses a params.json with grouped MoE routing") {
+  // The W5 config-parity pass: the fork maps num_expert_groups -> n_group and
+  // num_expert_groups_per_tok -> topk_group (configs/mistral.py:585-586) and
+  // routes the grouped top-k; the NemoChonk router implements single-group
+  // top-k only, so any other value is an unimplemented arm and refuses BY
+  // NAME instead of being silently ignored.
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w5-grouped-routing-refusal-" + std::to_string(vllm_test::ProcessId()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  json mutated = LoadJson(FixturePath("params.json"));
+  mutated["moe"]["num_expert_groups"] = 4;
+  mutated["moe"]["num_expert_groups_per_tok"] = 2;
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << mutated;
+  }
+  vllm::entrypoints::EngineParams params;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown.find("moe.num_expert_groups must be 1 for NemoChonk (got 4)") !=
+        std::string::npos);
+  CHECK(thrown.find("configs/mistral.py:585-586") != std::string::npos);
 }
 
 TEST_CASE("NemoChonk refusals name the model and the row") {
