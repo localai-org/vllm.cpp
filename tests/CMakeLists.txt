@@ -3457,6 +3457,16 @@ if(VLLM_CPP_TENSTORRENT)
   # full-model device memory peak at every layer boundary, and the token gate.
   vllm_cpp_add_test(test_qwen4_exp_tt_w6 vllm/models/test_qwen4_exp_tt_w6.cpp)
   target_include_directories(test_qwen4_exp_tt_w6 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  # NEW-CANDIDATE-PORTS W4 (nemochonk-nano-tt-w4-forward): the NemoChonk
+  # production-reachability gate. A tiny synthetic checkpoint through
+  # ModelRegistry::Load/Prepare/Forward on a TENSTORRENT queue, greedy-decoded
+  # against the CPU arm of the same registration. Same skip-without-a-card
+  # contract as the cases above; same NEMOCHONK_FIXTURE_DIR shape as
+  # test_nemochonk (the synthetic config's mirrored constants are checked
+  # against the pinned fixture).
+  vllm_cpp_add_test(test_nemochonk_tt vllm/models/test_nemochonk_tt.cpp)
+  target_compile_definitions(test_nemochonk_tt PRIVATE
+    NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
 endif()
 vllm_cpp_add_test(test_tensor vt/test_tensor.cpp)
 # BACKEND-ACCEL-PROVIDER: the acceleration-provider seam (include/vt/op_provider.h)
