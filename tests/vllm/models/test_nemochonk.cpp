@@ -5,6 +5,7 @@
 // The fixture is generated from the real 60,861-tensor index by
 // tools/nemochonk-index-census.py; the 5 MB index itself is never committed.
 // Row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.
+#include "nemochonk_tiny_ckpt.h"  // the shared tiny synthetic builder (the W4 shape)
 #include "support/process_id.h"  // vllm_test::ProcessId, for unique temp dirs
 #include "vllm/entrypoints/model_loader.h"
 #include "vllm/model_executor/models/model_registry.h"
@@ -109,15 +110,14 @@ const char kRenormOtherValueRefusal[] =
 // The loader's refusal of a NemoChonk model directory. The CPU text forward
 // exists, but `LoadedEngine::FromModelDir` is not wired to it, and the message
 // says so.
-const char kForwardRefusal[] =
-    "NemoChonk (Mistral 5 Nano) is refused by name. The params.json config "
-    "parsed and the architecture is registered. This loader is not wired to "
-    "the CPU text forward, so nothing ran. That forward is implemented and is "
-    "verified on synthetic configs only. The port still refuses the 8 sparse "
-    "attention sublayers by name, and the end-to-end leg on the real "
-    "checkpoint is pending. The wiring is owed to row NEW-CANDIDATE-PORTS "
-    "under issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424. The parse and the "
-    "census are tracked as issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.";
+// The serve boundary's refusal, byte-for-byte (nemochonk_registry.cpp,
+// MakeNemoChonkForCausalLMKVCache): after the W5 lift a NemoChonk directory
+// LOADS through the registered factory and the engine ctor refuses HERE, when
+// it resolves the kv cache. This literal is the lift gate's oracle.
+const char kServeRefusal[] =
+    "NemoChonk (Mistral 5 Nano): the KV-cache spec is owed to row "
+    "NEW-CANDIDATE-PORTS (issue ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1); W1 is "
+    "the host prefill only.";
 
 // The W5 config-parity refusals (fork @ 16916ca8): the router bias space is a
 // two-value domain in the fork (nvidia/moe.py:46), and the reader's routed
@@ -567,18 +567,35 @@ TEST_CASE("NemoChonk HfConfig mapping and registration") {
         "NemoChonkForCausalLM");
 }
 
-TEST_CASE("NemoChonk FromModelDir reaches the parser and refuses") {
-  // The production entry point: a directory carrying only params.json must
-  // parse through the NemoChonk arm and refuse with the exact message, after
-  // the registration and before any shard is opened. The loader is not wired
-  // to the CPU text forward yet (issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424).
+TEST_CASE("NemoChonk FromModelDir on a DSA-free synthetic directory loads and "
+          "refuses at the serve boundary") {
+  // The W5 lift gate (issue ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09): the
+  // production entry point on a synthetic DSA-free directory (params.json +
+  // the shared tiny weight builder, no tokenizer files - the binding tolerates
+  // a directory that ships neither) proceeds PAST the lifted guard, loads
+  // through the registered factory, and refuses at the serve boundary BY NAME
+  // when the engine ctor resolves the kv cache. The W0/W1 shape of this case
+  // (a params.json-only directory hitting the loader's unconditional throw)
+  // died with that throw.
+  const vllm::NemoChonkConfig tiny = nemochonk_test::TinyConfig("MEM-");
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() /
-      ("nemochonk-w0-reach-" + std::to_string(vllm_test::ProcessId()));
+      ("nemochonk-w5-lift-" + std::to_string(vllm_test::ProcessId()));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
-  std::filesystem::copy_file(FixturePath("params.json"), dir / "params.json");
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << nemochonk_test::TinyParams("MEM-");
+  }
+  {
+    const std::string bytes = nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(tiny));
+    std::ofstream out(dir / "model.safetensors", std::ios::binary);
+    REQUIRE(out);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  }
   vllm::entrypoints::EngineParams params;
+  params.device = vllm::Device::kCPU;  // deterministic queue; the refusal is device-independent
   std::string thrown;
   try {
     (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
@@ -586,10 +603,46 @@ TEST_CASE("NemoChonk FromModelDir reaches the parser and refuses") {
     thrown = e.what();
   }
   std::filesystem::remove_all(dir);
-  // The literal text and the product constant: both must equal what the
-  // loader threw.
-  CHECK(thrown == kForwardRefusal);
-  CHECK(thrown == vllm::NemoChonkForwardRefusal());
+  // The literal text and the loaded-past-the-guard proof: only a directory
+  // whose shards fully loaded reaches the kv-cache resolution, so the serve
+  // message is the load-through evidence.
+  CHECK(thrown == kServeRefusal);
+}
+
+TEST_CASE("NemoChonk FromModelDir on a DSA pattern skips the DSA block and "
+          "refuses at the serve boundary") {
+  // The census-accounting arm of the W5 lift: a `*` block's tensors are
+  // SKIPPED AND COUNTED by the reader (zero-unaccounted holds - the load
+  // completes), and the directory still terminates at the serve boundary.
+  // Re-arming the reader's old whole-block DSA refusal turns this load into a
+  // throw, which is exactly what the real-checkpoint gate exercises.
+  const vllm::NemoChonkConfig tiny = nemochonk_test::TinyConfig("M*");
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() /
+      ("nemochonk-w5-dsa-skip-" + std::to_string(vllm_test::ProcessId()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  {
+    std::ofstream out(dir / "params.json");
+    REQUIRE(out);
+    out << nemochonk_test::TinyParams("M*");
+  }
+  {
+    const std::string bytes = nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(tiny));
+    std::ofstream out(dir / "model.safetensors", std::ios::binary);
+    REQUIRE(out);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  }
+  vllm::entrypoints::EngineParams params;
+  params.device = vllm::Device::kCPU;
+  std::string thrown;
+  try {
+    (void)vllm::entrypoints::LoadedEngine::FromModelDir(dir.string(), params);
+  } catch (const std::exception& e) {
+    thrown = e.what();
+  }
+  std::filesystem::remove_all(dir);
+  CHECK(thrown == kServeRefusal);
 }
 
 TEST_CASE("NemoChonk FromModelDir refuses a params.json without the latent norm "
@@ -827,14 +880,6 @@ TEST_CASE(
   CHECK(thrown.find("moe.num_expert_groups must be 1 for NemoChonk (got 4)") !=
         std::string::npos);
   CHECK(thrown.find("configs/mistral.py:585-586") != std::string::npos);
-}
-
-TEST_CASE("NemoChonk refusals name the model and the row") {
-  CHECK(vllm::NemoChonkForwardRefusal().find("NemoChonk") != std::string::npos);
-  CHECK(vllm::NemoChonkForwardRefusal().find("NEW-CANDIDATE-PORTS") !=
-        std::string::npos);
-  CHECK(vllm::NemoChonkForwardRefusal().find(
-            "ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN") != std::string::npos);
 }
 
 TEST_CASE("NemoChonk published-index census matches the parsed config") {
