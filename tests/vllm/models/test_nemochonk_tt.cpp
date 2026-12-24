@@ -53,6 +53,7 @@
 #include "vllm/model_executor/models/model_registry.h"
 #include "vllm/model_executor/models/nemochonk.h"
 #include "vllm/model_executor/models/nemochonk_forward.h"
+#include "vllm/model_executor/models/nemochonk_tt_forward.h"  // the TT arm (case 3)
 #include "vllm/model_executor/models/nemochonk_weights.h"
 #include "vllm/model_executor/models/qwen3_5.h"  // ForwardLogits (the step carrier)
 #include "vllm/transformers_utils/hf_config.h"
@@ -530,6 +531,63 @@ DecodeTrace GreedyDecode(vllm::LoadedModel& model, const vllm::HfConfig& hf,
   return trace;
 }
 
+// Hand-built host weights for a `*` pattern (case 3): the refusal is asserted
+// at the FORWARD, and a DSA block refuses whole at LOAD, so this case cannot
+// go through the loader - it drives the two arms directly on the same weights,
+// which is exactly the parity it asserts (the refusal text identical).
+vllm::NemoChonkHostWeights DsaPatternWeights(const vllm::NemoChonkConfig& c) {
+  vllm::NemoChonkHostWeights w;
+  w.dtype = vllm::NemoChonkDType::kF32;
+  const int64_t hidden = c.dim;
+  const int64_t vocab = c.vocab_size;
+  const int64_t streams = c.residual.num_residuals;
+  const int64_t heads = c.gdp.n_v_heads;
+  const int64_t qk = c.gdp.qk_head_dim;
+  const int64_t vd = c.gdp.v_head_dim;
+  const int64_t hh = c.gdp.num_householder;
+  const int64_t kernel = c.gdp.conv_kernel_size;
+  const int64_t q_width = c.gdp.n_qk_heads * qk;
+  const int64_t k_width = c.gdp.n_qk_heads * hh * qk;
+  const int64_t v_width = heads * hh * vd;
+  const int64_t gate_width = heads * vd;
+
+  uint32_t seed = 7000;
+  auto fill = [&](size_t n) {
+    std::vector<float> v(n);
+    for (float& x : v) x = Synth(seed, 0.5f);
+    ++seed;
+    return v;
+  };
+  w.embed = fill(static_cast<size_t>(vocab * hidden));
+  w.output = fill(static_cast<size_t>(vocab * hidden));
+  w.final_norm = fill(static_cast<size_t>(hidden));
+  w.readout.read_logit = fill(static_cast<size_t>(streams));
+  w.blocks.resize(static_cast<size_t>(c.schedule.num_blocks));
+  for (int64_t b = 0; b < c.schedule.num_blocks; ++b) {
+    vllm::NemoChonkBlockWeights& bw = w.blocks[static_cast<size_t>(b)];
+    bw.attn_norm = fill(static_cast<size_t>(hidden));
+    bw.attn_conn.read_logit = fill(static_cast<size_t>(streams));
+    bw.attn_conn.write_logit = fill(static_cast<size_t>(streams));
+    bw.attn_conn.retention_logit = fill(static_cast<size_t>(streams));
+    if (c.schedule.mixer_types[static_cast<size_t>(b)] != "linear_attention") continue;
+    bw.gdp.wq = fill(static_cast<size_t>(q_width * hidden));
+    bw.gdp.wk = fill(static_cast<size_t>(k_width * hidden));
+    bw.gdp.wv = fill(static_cast<size_t>(v_width * hidden));
+    bw.gdp.wo_gate = fill(static_cast<size_t>(gate_width * hidden));
+    bw.gdp.wo = fill(static_cast<size_t>(hidden * gate_width));
+    bw.gdp.q_conv = fill(static_cast<size_t>(q_width * kernel));
+    bw.gdp.k_conv = fill(static_cast<size_t>(k_width * kernel));
+    bw.gdp.v_conv = fill(static_cast<size_t>(v_width * kernel));
+    bw.gdp.w_decay = fill(static_cast<size_t>(heads * hidden));
+    bw.gdp.w_beta = fill(static_cast<size_t>(heads * hh * hidden));
+    bw.gdp.a_log = fill(static_cast<size_t>(heads));
+    bw.gdp.dt_bias = fill(static_cast<size_t>(heads));
+    bw.gdp.o_norm = fill(static_cast<size_t>(gate_width));
+  }
+  w.materialized = true;
+  return w;
+}
+
 // ─── the gates ───────────────────────────────────────────────────────────────
 
 // Case 1 (the reachability gate): the registered factory serves the tiny
@@ -573,9 +631,12 @@ TEST_CASE("nemochonk tt W4: ModelRegistry::Forward on a TENSTORRENT queue greedy
   }
 }
 
-// Case 2: the same comparison on the logits rows - the per-step last-row band,
-// loose first, tightened to the smallest a semantic error cannot cross (the W3
-// measured envelopes started it at final 0.01).
+// Case 2: the same comparison on the logits rows - the per-step last-row band.
+// Loose first (0.01, the W3 composition envelope), tightened to 0.001: the
+// measured worst is 5.7e-4 across every recorded run (the tiny-shape device
+// path is bit-deterministic run to run, so 1.7x is a stable margin), and the
+// mutation set moves above it at EVERY step (mutation/): the relu swap
+// 1.2e-2..5.8e-2 with a token flip, the conv swap 1.4e-3..5.3e-3.
 TEST_CASE("nemochonk tt W4: the CPU-vs-TT per-step last-row logits stay inside the recorded bands") {
   if (!TenstorrentPresent()) {
     MESSAGE("SKIPPED: no Tenstorrent device on this box");
@@ -596,7 +657,7 @@ TEST_CASE("nemochonk tt W4: the CPU-vs-TT per-step last-row logits stay inside t
   const DecodeTrace cpu = GreedyDecode(*cpu_model, fx.hf, cpu_q, prompt, steps);
   const DecodeTrace tt = GreedyDecode(*tt_model, fx.hf, tt_q, prompt, steps);
   REQUIRE(tt.last_rows.size() == cpu.last_rows.size());
-  constexpr float kBand = 0.01f;
+  constexpr float kBand = 0.001f;
   for (int s = 0; s < steps; ++s) {
     const float worst = MaxAbsDiff(cpu.last_rows[static_cast<size_t>(s)],
                                    tt.last_rows[static_cast<size_t>(s)]);
@@ -604,6 +665,41 @@ TEST_CASE("nemochonk tt W4: the CPU-vs-TT per-step last-row logits stay inside t
     CHECK(std::isfinite(worst));
     CHECK(worst <= kBand);
   }
+}
+
+// Case 3: a `*` pattern refuses BY NAME on both arms identically. The arm
+// calls the same NemoChonkRefuseDsa the CPU row calls, so the refusal text -
+// DSA named, the sublayer index named - is byte-identical by construction,
+// and this case pins that construction (a message edit on one arm only fails
+// here).
+TEST_CASE("nemochonk tt W4: a * pattern refuses BY NAME on both arms identically") {
+  const vllm::NemoChonkConfig config = TinyConfig("M*");  // block 1 is DSA
+  // (`-` is the dense-FFN symbol, so the DSA pattern is literally "M*").
+  const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
+  const std::vector<int32_t> ids{3, 1, 4};
+  std::string cpu_message;
+  try {
+    (void)vllm::NemoChonkForward(config, w, ids);
+  } catch (const std::exception& e) {
+    cpu_message = e.what();
+  }
+  REQUIRE_MESSAGE(!cpu_message.empty(), "the CPU arm did not refuse the DSA sublayer");
+  MESSAGE("cpu refusal: ", cpu_message);
+  CHECK(cpu_message.find("DSA") != std::string::npos);
+  CHECK(cpu_message.find("sublayer 1") != std::string::npos);
+  if (!TenstorrentPresent()) {
+    MESSAGE("SKIPPED: no Tenstorrent device on this box (the CPU refusal checked)");
+    return;
+  }
+  Queue tt_q = vt::GetBackend(kTT).CreateQueue();
+  std::string tt_message;
+  try {
+    (void)vllm::ForwardNemoChonkTT(config, w, ids, tt_q);
+  } catch (const std::exception& e) {
+    tt_message = e.what();
+  }
+  REQUIRE_MESSAGE(!tt_message.empty(), "the TT arm did not refuse the DSA sublayer");
+  CHECK(tt_message == cpu_message);
 }
 
 }  // namespace nemochonk_tt_w4
