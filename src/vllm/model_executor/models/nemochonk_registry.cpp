@@ -22,6 +22,7 @@
 #include "vllm/model_executor/models/qwen3_5.h"         // ForwardLogits
 #include "vllm/model_executor/models/qwen3_5_common.h"  // HostLogits
 #include "vllm/v1/kv_cache_interface.h"
+#include "vt/device.h"  // DeviceType / DeviceTypeName (the device dispatch)
 
 namespace vllm {
 namespace {
@@ -93,6 +94,31 @@ ForwardLogits ForwardNemoChonkForCausalLM(LoadedModel& model, const ModelForward
            "decode are owed to row NEW-CANDIDATE-PORTS (issue "
            "ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1).");
   const NemoChonkConfig& config = nemochonk.config();
+  // The device dispatch, in the ForwardKolibri1ForCausalLM shape
+  // (kolibri1_registry.cpp:464): the CPU row owns the CPU arm unchanged; every
+  // other device is refused by name HERE, before any model code runs, instead
+  // of silently executing the host arm on a device queue. The Tenstorrent arm
+  // is the W4 forward-entry wave (issue ISSUE-LOCAL-01MAK08TZ29YB9WWFA6PJFCCQP)
+  // and is refused until it lands.
+  switch (input.queue.device.type) {
+    case vt::DeviceType::kCPU:
+      break;
+    case vt::DeviceType::kTENSTORRENT:
+      throw std::runtime_error(
+          "NemoChonk (Mistral 5 Nano): the Tenstorrent forward arm is not "
+          "implemented yet; refused by name rather than running the host arm "
+          "on a device queue. Owed to row NEW-CANDIDATE-PORTS (issue "
+          "ISSUE-LOCAL-01MAK08TZ29YB9WWFA6PJFCCQP, spec "
+          ".agents/specs/nemochonk-nano-tt-w4-forward.md).");
+    default:
+      throw std::runtime_error(
+          std::string("NemoChonkForCausalLM: the ") +
+          vt::DeviceTypeName(input.queue.device.type) +
+          " forward arm is not implemented. The landed arm is the CPU row "
+          "(spec .agents/specs/nemochonk-nano-w1-cpu-text-forward.md); the " +
+          vt::DeviceTypeName(input.queue.device.type) +
+          " arm is a separate owed row.");
+  }
   const std::vector<float> logits = NemoChonkForward(config, nemochonk.weights(), input.token_ids);
 
   // Gather the requested rows (all when the runner asks for none).
