@@ -33,3 +33,14 @@ The fourth Tenstorrent implementation wave of the NemoChonk TT plan, and the wav
   `ModelRegistry::Forward`. Owed moved to the spec ## Owed unchanged (device o_norm and decay/beta
   carriers, DSA on TT, pinned-scale MoE, MTP/FP8 KV/MXFP4 keep-quant/vision/GGUF). Red, green,
   mutation and FULL values: the spec ## Evidence; logs /tmp/nk-w4-logs/.
+
+- 2026-12-24 (spec author): W5-scoped successor filed as
+  `ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09` — lift the real-checkpoint loader
+  refusal so the registered factory serves the published checkpoint
+  (`/mnt/models-3/NemoChonk-Nano/NemoChonk-Nano-95B-A7B-Preview`, sha256-verified
+  against W0's published LFS table). This issue's reachability claim
+  (`ModelRegistry::Forward` on the synthetic gate) stands as landed on
+  `origin/main` (`8da27f82c`, with the records commits `93e97ea45` and
+  `7350b821a`); the loader wiring stays with
+  `ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424` until the real-weights end-to-end leg
+  and the DSA consumer land.
