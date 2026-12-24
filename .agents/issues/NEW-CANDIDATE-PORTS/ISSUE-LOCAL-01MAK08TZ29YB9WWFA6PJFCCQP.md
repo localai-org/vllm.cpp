@@ -18,7 +18,7 @@ The fourth Tenstorrent implementation wave of the NemoChonk TT plan, and the wav
 
 - 2026-12-24 (implementer, P150): LANDED as implementation-landed-awaiting-review. The dispatch is in
   (`ForwardNemoChonkForCausalLM` switches on the queue device, the `kolibri1_registry.cpp:464`
-  shape; commits `81db8dffb` red-first, `d7ab62b55` the arm), the arm is
+  shape; commits `81db8dffb` red-first, `b98366814` the arm), the arm is
   `nemochonk_tt_forward.{h,cpp}` mirroring `NemoChonkForward` stage for stage, and the gate
   `test_nemochonk_tt` (3 cases / 50 assertions) is GREEN: greedy decode token-exact (10, 2, 3)
   through `ModelRegistry::Load`/`Prepare`/`Forward` on a TENSTORRENT queue vs the CPU queue of the same
