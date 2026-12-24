@@ -412,6 +412,84 @@ tiny config exercises every block class the pinned schedule contains except
   discovery that forces one belongs in a NEEDS_DECISION report, not a silent
   scope change.
 
+## Evidence
+
+Measured 2026-12-24 on the P150, `flock -x $HOME/gpu.lock`, `luwen reset` +
+15 s, `taskset -c 32-63`, runtime root
+`/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`, build
+`/tmp/nk-w4-build`. Logs under `/tmp/nk-w4-logs/` (`red/`, `green/`,
+`mutation/`, `full/`; NOTES.md is the lane log).
+
+Build recipe deviation, recorded: the spec's W1 recipe needed ONE extra flag -
+`-Wno-error=cpp`. `src/vt/tenstorrent/{tenstorrent_ops,residency,capture}.cpp`
+include the deprecated `<tt-metalium/{buffer,mesh_buffer,tt_metal,allocator,
+memory_reporter}.hpp>` headers (introduced by the QWEN38-DFLASH2-STAGE-C line,
+`1a565fa8b`..`505a91281`), and the pinned install `#warning`s on them, which
+the project's `-Werror` escalates. At the W3 base `4a1ad711e` those includes
+were absent (the pin lane had repaired the W1-named files); the DFLASH2 line
+reintroduced them before this wave's base. NOT repaired here (the pin lane
+owns it; this wave may not touch `src/vt/`). Every other configure flag is the
+spec's.
+
+Red-first: the dispatch landed first with the TT arm refusing BY NAME
+(commit `81db8dffb`). The gate's first form failed for the intended reason -
+2 cases / 0 passed, both on "the Tenstorrent forward arm is not implemented
+yet; refused by name" (`red/gate-red.log`) - before the arm existed.
+
+| Piece | Test | Result |
+|---|---|---|
+| 1 | `ModelRegistry::Forward` on a TENSTORRENT queue greedy-decodes the tiny synthetic config to the same tokens as the CPU queue (prompt {3,1,4,1,5}, 3 steps, both arms fed the identical grown prefix) | GREEN (`green/gate-green-final.log`): tokens 10, 2, 3 EXACT on every step; CPU argmax gaps 1.23e-2 / 3.54e-2 / 3.63e-2, TT gaps 1.21e-2 / 3.50e-2 / 3.61e-2 - no near-tie anywhere near the flip line |
+| 2 | the same comparison on the per-step last-row logits rows | GREEN at the FINAL 0.001 band: worst max_abs 5.74e-4 / 5.24e-4 / 2.51e-4 (identical values in every recorded run - the tiny-shape device path is bit-deterministic) |
+| 3 | a `*` pattern refuses BY NAME on both arms identically | GREEN: the TT arm calls the same `NemoChonkRefuseDsa`, the messages are byte-identical ("sublayer 1 is DSA (sparse MQA attention + indexer) ...") |
+| 4 | the W3 composition arm (:5813) and pinned-shape unit arm (:5647) re-run at the W4 head | GREEN inside the FULL suite (below) |
+| mutation 1 | delete the TT dispatch branch from `ForwardNemoChonkForCausalLM` (scratch copy) | RED: case 1 fails on the default by-name refusal (`mutation/mutation1-tt-branch-deleted.log`) - the production call site is load-bearing |
+| mutation 2 | swap `kClampSquareRelu` for plain `relu` in the TT arm | RED: case 1 token flip (step 2: TT 9 vs CPU 3), case 2 max_abs 1.22e-2 / 1.22e-2 / 5.84e-2 (`mutation/mutation2-relu-swap.log`) - the op's production wiring is what the gate exercises |
+| mutation 3 | feed the raw S1 projections instead of the conv outputs to `kGdpDeltaRule` | RED: case 2 max_abs 1.43e-3 / 2.41e-3 / 5.25e-3, above the band at EVERY step (`mutation/mutation3-conv-swap-band001.log`) |
+| FULL | `test_tenstorrent_backend`, P150, head `b98366814` | 146 cases / 143 passed / 3 failed (`full/full-suite.log`); 15 failing assertions |
+| canary | `test_qwen4_exp_tt` w1 / w2 / w3; `test_nemochonk`; `test_nemochonk_forward`; `test_model_registry` | w1 `55\|55`, w2 `188\|188`, w3 `48\|48`, `test_nemochonk` `223\|223`, `test_nemochonk_forward` `59094\|59094`, `test_model_registry` `1299\|1299` - all exact (`full/*.log`, `green/*.log`) |
+
+FULL-suite failures, each named against the disposition record
+(`.agents/evidence/tt-unit-reds-20261220/lane/NOTES.md`):
+
+- `kTENSTORRENT kMatmulBT M=9 bfp8 with unsynced staging temporary` (:17072,
+  6 assertions, seq=3 max_abs 1072 - the recorded 1080 class) and
+  `TT-PA-SMALL-WINDOW W1: RAC-seeded sweep, program cache disabled` (:17153,
+  8 assertions): the two intermittents this spec's gate names as allowed, both
+  flipping exactly as dispositioned.
+- `kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)` (:2634, 1
+  assertion, 4 bad K elems): OUTSIDE the named set, flagged, NOT repaired by
+  this wave. Evidence it is not this wave's regression: (a) the case's own
+  history in the disposition record is "the flaky one" (NOTES :155, :194 - it
+  flipped in earlier campaigns and passed at the W3-era measurement); (b) this
+  wave touches no `src/vt/` or paged-attention code; (c) DECISIVE - the SAME
+  case run 3x on a fresh build of the BASE `ba9d8dbf3` fails 3/3 on this host
+  today (V elems 126/128, 125/128, 125/128; `full/rac-base-runs.log`, scratch
+  base worktree since removed), so the red is base-carried host state, present
+  before this wave's first commit. The M=9 staging race is active in the same
+  FULL run at its recorded magnitude, which is the likely carrier; the case
+  belongs to the staging-race owning campaign. This is the one deviation this
+  wave reports rather than absorbs.
+
+Band provenance: loose first band 0.01 (the W3 composition envelope), tightened
+to 0.001 - the measured worst 5.7e-4 is deterministic, giving a stable 1.7x
+margin, and the mutation set moves above the band at every step (1.4e-3+).
+
+Harness deviations from the spec's TinyConfig harness, each forced by a TT op
+refusing smaller shapes by name and named at the field in the test header:
+`gdp.qk_head_dim`/`v_head_dim` 32 (kGdpDeltaRule refuses non-32-multiples; the
+W2 unit gate's tile multiples), `moe.num_experts` 16 / `num_experts_per_tok` 2
+(kSigmoidBiasTopK selects a `round_up(k,16)` bucket, so E >= 16; top-2 keeps
+the renormalize-x-scale post-processing non-trivial), `moe.expert_hidden_dim`
+64 / `expert_latent_dim` 32 (the MXFP4 loader path needs `in_dim % 32 == 0` -
+the published checkpoint's expert shape class). The hybrid pattern carries no
+separators (`-` IS the dense-FFN symbol: the gate's patterns are `MEM-` and
+`M*`). The synthetic config's mirrored constants are checked against the
+pinned fixture at gate start, so fixture drift fails the gate.
+
+One doctest-rendering note kept in the record: case 1's caught-refusal FAIL
+formats through a std::string copy (a streamed `e.what()` rendered as `1` in
+the red run).
+
 ## Substrate pin
 
 The W1 spec is the authority; restated here so this file stands alone:
@@ -455,10 +533,21 @@ again for this row.
 
 ## Now
 
-Spec authored 2026-12-24 on branch
+W4 implemented 2026-12-24 on branch
 `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w4-forward` (base `ba9d8dbf3`, worktree
-`/tmp/nk-w4`), issue `ISSUE-LOCAL-01MAK08TZ29YB9WWFA6PJFCCQP` filed, W3's
-issue carries the dated W4-scoped pointer. No product code in this commit:
-the next step is the fresh implementer working from this spec — the
-registry-driven gate harness first (red against the missing TT dispatch),
-then the arm, then the dispatch, then the mutation set and the full gate.
+`/tmp/nk-w4`): `nemochonk_tt_forward.{h,cpp}` (the TT arm, mirroring the CPU
+row stage for stage), the device dispatch in `nemochonk_registry.cpp` (the CPU
+row byte-for-byte, the TT arm, every other device refused by name), and
+`test_nemochonk_tt` (3 cases / 50 assertions) green at head `b98366814` -
+greedy decode TOKEN-EXACT vs the CPU arm through
+`ModelRegistry::Load`/`Prepare`/`Forward`, last-row logits at the final 0.001
+band, the three-mutation set RED with byte-for-byte restores. Commits:
+`81db8dffb` (the gate red-first against the missing TT arm + the dispatch's
+by-name refusal) and `b98366814` (the arm, the dispatch flip, case 3, the
+band). Implementation-landed-awaiting-review; the next step is the fresh
+scoped review of this branch, then the coordinator merge. The FIRST production
+kClampSquareRelu callers are wired (dense FFN, routed experts, shared expert);
+the host-staged carriers (wide-residual scalars, decay/beta derivation, o_norm
+group RMS, router post-processing) are the recorded default and stay Owed
+below; the loader entry stays refused (its own issue); and the FULL-suite RAC
+deviation above is reported to the coordinator, not absorbed.
