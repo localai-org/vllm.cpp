@@ -43,3 +43,11 @@ The third Tenstorrent implementation wave of the NemoChonk TT plan, taking the l
   widths; the op, its kernel and its registration are untouched. The staged
   carriers stay Owed; the issue stays OPEN until the work lands through
   merge.
+
+- 2026-12-24 (scope pointer, W4-scoped): the entry wave that consumes this
+  composition is filed as ISSUE-LOCAL-01MAK08TZ29YB9WWFA6PJFCCQP (W4: the TT
+  forward entry behind the registered NemoChonkForCausalLM factory), with its
+  spec at .agents/specs/nemochonk-nano-tt-w4-forward.md. This issue stays
+  OPEN per its Resolution: its owed carriers (the device o_norm carrier and
+  the device decay/beta arm) are owed to the W4 spec's ## Owed until they
+  land, and the issue closes when its own work lands through merge.
