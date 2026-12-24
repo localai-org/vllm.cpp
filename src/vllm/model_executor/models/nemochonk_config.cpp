@@ -599,16 +599,4 @@ bool IsNemoChonkConfig(const HfConfig& config) {
   return false;
 }
 
-std::string NemoChonkForwardRefusal() {
-  return std::string(
-      "NemoChonk (Mistral 5 Nano) is refused by name. The params.json config "
-      "parsed and the architecture is registered. This loader is not wired to "
-      "the CPU text forward, so nothing ran. That forward is implemented and is "
-      "verified on synthetic configs only. The port still refuses the 8 sparse "
-      "attention sublayers by name, and the end-to-end leg on the real "
-      "checkpoint is pending. The wiring is owed to row NEW-CANDIDATE-PORTS "
-      "under issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424. The parse and the "
-      "census are tracked as issue ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN.");
-}
-
 }  // namespace vllm

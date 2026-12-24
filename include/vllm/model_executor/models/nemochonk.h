@@ -174,11 +174,6 @@ bool IsNemoChonkParamsFile(const std::string& path);
 HfConfig NemoChonkHfConfig(const NemoChonkConfig& config);
 bool IsNemoChonkConfig(const HfConfig& config);
 
-// The message `LoadedEngine::FromModelDir` throws for a NemoChonk model
-// directory. The CPU text forward exists, but the loader is not wired to it
-// yet, and the message says so.
-std::string NemoChonkForwardRefusal();
-
 // --- tensor census --------------------------------------------------------
 enum class NemoChonkTensorClass {
   kEmbedding,

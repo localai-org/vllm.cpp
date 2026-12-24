@@ -231,13 +231,18 @@ TEST_CASE("NemoChonk FromModelDir reaches the tokenizer binding") {
   } catch (const std::exception& e) {
     thrown = e.what();
   }
-  // With a readable tokenizer the W0 forward refusal still owns the outcome.
-  CHECK(thrown == vllm::NemoChonkForwardRefusal());
+  // The binding ran and handed off to the load: the W5 lift removed the
+  // loader's unconditional throw, so a directory with a readable tokenizer
+  // proceeds PAST the binding to the shard open, which refuses a directory
+  // that ships no shards. The tokenizer's outcome ordering is proven by the
+  // mutated case below.
+  CHECK(thrown.find("no *.safetensors shards found") != std::string::npos);
+  CHECK(thrown.find("vision_encoder.image_token_id") == std::string::npos);
 
   // A [IMG] special that disagrees with vision_encoder.image_token_id is
-  // refused BY THE TOKENIZER, before the forward refusal: this is what proves
+  // refused BY THE TOKENIZER, before the shard open: this is what proves
   // the production path actually loads the binding (delete the call and the
-  // message becomes the forward refusal).
+  // message becomes the no-shards error).
   json doc = LoadJson(FixturePath("tekken-mini.json"));
   for (json& special : doc["special_tokens"]) {
     if (special["token_str"] == "[IMG]") special["rank"] = 20;
@@ -254,5 +259,5 @@ TEST_CASE("NemoChonk FromModelDir reaches the tokenizer binding") {
   std::filesystem::remove_all(dir);
   std::filesystem::remove(mutated);
   CHECK(thrown.find("vision_encoder.image_token_id") != std::string::npos);
-  CHECK(thrown != vllm::NemoChonkForwardRefusal());
+  CHECK(thrown.find("no *.safetensors shards found") == std::string::npos);
 }

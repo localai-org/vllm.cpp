@@ -3573,30 +3573,26 @@ std::unique_ptr<LoadedEngine> LoadedEngine::FromModelDir(
     throw std::runtime_error(vllm::MaxwellForwardRefusal());
   }
   const ModelRegistration& registration = ModelRegistry::Resolve(config);
-  // NemoChonk (Mistral 5 Nano, row NEW-CANDIDATE-PORTS): the params.json parsed
-  // and the architecture resolved, so this refusal is reached after the
-  // registration and BEFORE any shard is opened. W1 gave the factory behind
-  // this registration a reader for the consolidated safetensors layout and a
-  // CPU text forward, so the factory no longer refuses the layout by name. It
-  // refuses a DSA block, the MTP head and the vision tower by name, and the
-  // forward refuses the 8 DSA sublayers. Nothing above ModelRegistry::Forward
-  // reaches that forward while this throw stands. The throw stays because the
-  // real checkpoint can only refuse later: its 8 DSA sublayers are refused by
-  // name, and the end-to-end leg on real weights is pending. The wiring is
-  // owed to row NEW-CANDIDATE-PORTS, issue
-  // ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424, and is listed under `## Owed` in
-  // the W1 spec.
-  if (vllm::IsNemoChonkConfig(config)) {
-    // The Tekken v15 tokenizer binding runs BEFORE the refusal, so this
-    // production entry point reaches it: a malformed tekken.json (or a
-    // vision id that disagrees with the specials) is refused by the tokenizer
-    // instead of being discovered after the forward opens. The result is
-    // discarded until the wave that opens the forward keeps it on the engine;
-    // `## Owed` in the W0 spec records that.
-    if (nemochonk_config.has_value()) {
-      (void)vllm::LoadNemoChonkTokenizer(model_dir, *nemochonk_config);
-    }
-    throw std::runtime_error(vllm::NemoChonkForwardRefusal());
+  // NemoChonk (Mistral 5 Nano, row NEW-CANDIDATE-PORTS): the params.json
+  // parsed and the architecture resolved, and the loader no longer refuses.
+  // The W5 real-checkpoint lift (issue
+  // ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09) removed the unconditional throw
+  // that stood here, so a NemoChonk directory falls through to the generic
+  // path below: LoadShards -> ModelRegistry::Load (the registered factory
+  // reads the mmap'd consolidated shards) -> the engine ctor. The directory's
+  // user-visible terminal state is the serve boundary's BY-NAME refusal:
+  // the ctor's kv_cfg_ member initializer resolves the cache through
+  // MakeNemoChonkForCausalLMKVCache, which throws, so a NemoChonk engine is
+  // constructed but never steps. The engine serve (the paged GDP recurrence
+  // state, the prefill runner, the DSA consumer) is owed to row
+  // NEW-CANDIDATE-PORTS under issue ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424.
+  // The Tekken v15 tokenizer binding still runs BEFORE any shard is opened, so
+  // a malformed tekken.json (or a vision id that disagrees with the specials)
+  // is refused by the tokenizer instead of being discovered after the forward
+  // opens. The result is discarded until the wave that opens the forward keeps
+  // it on the engine; `## Owed` in the W0 spec records that.
+  if (vllm::IsNemoChonkConfig(config) && nemochonk_config.has_value()) {
+    (void)vllm::LoadNemoChonkTokenizer(model_dir, *nemochonk_config);
   }
   // #2314, and see the GGUF branch above for why this precedes weight I/O.
   // No `GgufFile` on this path: `--fit` refuses by name rather than resolving to
