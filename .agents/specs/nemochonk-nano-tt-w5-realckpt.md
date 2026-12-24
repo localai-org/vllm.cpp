@@ -490,7 +490,7 @@ value:
 
 | Key | Fork mapping | Pinned value | Verdict |
 |---|---|---|---|
-| `max_position_embeddings` | `max(mpe or 0, max_seq_len or 128_000)` (:480-483) | 1,048,576 (no `max_seq_len`) | parity; local refuses the `max_seq_len` spelling outright (strict) |
+| `max_position_embeddings` | `max(mpe or 0, max_seq_len or 128_000)` (:509-513) | 1,048,576 (no `max_seq_len`) | parity; local refuses the `max_seq_len` spelling outright (strict) |
 | `layer_naming_convention` | required `megatron` (:520-525) | `megatron` | parity (both refuse others) |
 | `ffn_type` | required `squared_relu` (:521) | `squared_relu` | parity (both refuse others) |
 | `nope` | required `nope` (:522) | `nope` | parity |
