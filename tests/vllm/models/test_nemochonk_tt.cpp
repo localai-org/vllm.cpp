@@ -194,8 +194,8 @@ DecodeTrace GreedyDecode(vllm::LoadedModel& model, const vllm::HfConfig& hf,
 }
 
 // Hand-built host weights for a `*` pattern (case 3): the refusal is asserted
-// at the FORWARD, and a DSA block refuses whole at LOAD, so this case cannot
-// go through the loader - it drives the two arms directly on the same weights,
+// at the FORWARD, and its hand weights dodge the loader's DSA-block skip (the
+// W5 census accounting) - it drives the two arms directly on the same weights,
 // which is exactly the parity it asserts (the refusal text identical).
 vllm::NemoChonkHostWeights DsaPatternWeights(const vllm::NemoChonkConfig& c) {
   vllm::NemoChonkHostWeights w;

@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,22 @@ struct NemoChonkBlockWeights {
   NemoChonkMoEWeights moe;
 };
 
+// The load's census accounting (the W5 real-checkpoint lift): every checkpoint
+// tensor lands in exactly one bucket, either LOADED into the host weights or
+// SKIPPED in a refused class and counted per the W0 census class
+// (`ClassifyNemoChonkTensor`). `loaded + Skipped() == the checkpoint's tensor
+// count` is enforced by the reader, so nothing is unaccounted and the skip set
+// is assertable against the W0 census table.
+struct NemoChonkLoadCensus {
+  int64_t loaded = 0;
+  // Skipped (not read) tensors by W0 census class: the DSA-block tensors, MTP
+  // and the vision tower. A class outside the owed set here is a defect, not a
+  // skip; the reader refuses those tensors by name instead.
+  std::map<NemoChonkTensorClass, int64_t> skipped;
+
+  int64_t Skipped() const;
+};
+
 struct NemoChonkHostWeights {
   NemoChonkDType dtype = NemoChonkDType::kBF16;
   std::vector<float> embed;                   // [vocab, hidden]
@@ -97,6 +114,8 @@ struct NemoChonkHostWeights {
   NemoChonkWideResidual readout;              // read-only
   std::vector<float> output;                  // [vocab, hidden] (untied)
   std::vector<NemoChonkBlockWeights> blocks;  // one per mixer block
+  // The load's census accounting; zero-unaccounted is the reader's invariant.
+  NemoChonkLoadCensus accounting;
   // False until a loader (or a test) fills every tensor. The forward refuses by
   // name on false rather than computing on zeros.
   bool materialized = false;
