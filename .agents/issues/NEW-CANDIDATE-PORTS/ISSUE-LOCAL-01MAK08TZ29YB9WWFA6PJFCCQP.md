@@ -16,4 +16,20 @@ The fourth Tenstorrent implementation wave of the NemoChonk TT plan, and the wav
 
 ## Resolution
 
--
+- 2026-12-24 (implementer, P150): LANDED as implementation-landed-awaiting-review. The dispatch is in
+  (`ForwardNemoChonkForCausalLM` switches on the queue device, the `kolibri1_registry.cpp:464`
+  shape; commits `81db8dffb` red-first, `d7ab62b55` the arm), the arm is
+  `nemochonk_tt_forward.{h,cpp}` mirroring `NemoChonkForward` stage for stage, and the gate
+  `test_nemochonk_tt` (3 cases / 50 assertions) is GREEN: greedy decode token-exact (10, 2, 3)
+  through `ModelRegistry::Load`/`Prepare`/`Forward` on a TENSTORRENT queue vs the CPU queue of the same
+  registration, last-row logits max_abs 5.7e-4 at the final 0.001 band. The three-mutation set is RED
+  with byte-for-byte restores: deleting the TT dispatch branch (case 1 falls to the by-name refusal),
+  kClampSquareRelu -> plain relu (token flip + max_abs 1.2e-2..5.8e-2), conv outputs -> raw projections
+  (max_abs 1.4e-3..5.3e-3). The FIRST production kClampSquareRelu callers are wired (dense FFN, routed
+  experts, shared expert), and a `*` pattern refuses identically on both arms (same
+  `NemoChonkRefuseDsa` call). CPU tier unchanged: `test_nemochonk` 223|223,
+  `test_nemochonk_forward` 59094|59094, `test_model_registry` 1299|1299. The loader entry stays
+  refused (`FromModelDir`, ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424) - reachability here is
+  `ModelRegistry::Forward`. Owed moved to the spec ## Owed unchanged (device o_norm and decay/beta
+  carriers, DSA on TT, pinned-scale MoE, MTP/FP8 KV/MXFP4 keep-quant/vision/GGUF). Red, green,
+  mutation and FULL values: the spec ## Evidence; logs /tmp/nk-w4-logs/.
