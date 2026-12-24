@@ -9,6 +9,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vllm {
@@ -437,6 +438,56 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
         "renormalization (nvidia/moe.py:340-363), and the NemoChonk CPU forward "
         "implements the normalized sigmoid path only "
         "(configs/mistral.py:589-596); use \"NORMALIZED_SIGMOID\"");
+  }
+  // W5 config-parity pass (fork @ 16916ca8): the fork's router bias space is a
+  // two-value domain (`RouterBiasSpace = Literal["logit", "score"]`,
+  // nvidia/moe.py:46), and the pinned checkpoint declares "score"
+  // (configs/mistral.py:588). The router below implements exactly those two;
+  // any third value fell into the logit branch silently, which is a silent
+  // widening of the fork's domain, so the parser refuses it by name.
+  if (c.moe.router_bias_space != "score" && c.moe.router_bias_space != "logit") {
+    Bad("moe.router_bias_space \"" + c.moe.router_bias_space +
+        "\" is not a router bias space: Mistral's vLLM fork defines the domain "
+        "as Literal[\"logit\", \"score\"] (nvidia/moe.py:46) and the NemoChonk "
+        "router implements exactly those two (score adds the bias to the "
+        "sigmoid score, logit adds it to the raw logit)");
+  }
+  // W5 config-parity pass: the routed-expert arm reads MXFP4 packed weights
+  // with E8M0 `weight_scale` sidecars only (DequantMxfp4ToF32, the checkpoint's
+  // own quantization), and the fork never reads this params-side key. Another
+  // declared value would still reach the MXFP4 decoder and be misread, so the
+  // parser refuses before any shard is opened.
+  if (c.moe.experts_fake_quant != "mxfp4") {
+    Bad("moe.experts_fake_quant \"" + c.moe.experts_fake_quant +
+        "\" is not an expert arm the reader reads: the routed experts are read "
+        "as MXFP4 packed weights with E8M0 weight_scale sidecars "
+        "(DequantMxfp4ToF32), which is the only routed-expert arm this row "
+        "implements");
+  }
+  // W5 config-parity pass: the fork maps the grouped-routing keys
+  // (`num_expert_groups` -> `n_group`, `num_expert_groups_per_tok` ->
+  // `topk_group`, configs/mistral.py:585-586) and the pinned checkpoint
+  // carries 1/1. The NemoChonk router implements single-group top-k only
+  // (NemoChonkRouter has no group stage), so any other value would be
+  // silently ignored here and routed differently by the fork; refuse the
+  // unimplemented arm by name.
+  {
+    const json& moe = ReqObject(params, "moe", "params");
+    const std::pair<const char*, const char*> grouped_keys[] = {
+        {"num_expert_groups", "n_group"}, {"num_expert_groups_per_tok", "topk_group"}};
+    for (const auto& [key, mapped] : grouped_keys) {
+      const auto it = moe.find(key);
+      if (it == moe.end() || it->is_null()) continue;
+      if (!it->is_number_integer()) {
+        Bad(std::string("moe.") + key + " is not an integer");
+      }
+      if (it->get<int64_t>() != 1) {
+        Bad(std::string("moe.") + key + " must be 1 for NemoChonk (got " +
+            it->dump() + "): Mistral's vLLM fork maps it to " + mapped +
+            " (configs/mistral.py:585-586) and routes the grouped top-k, which "
+            "the NemoChonk router does not implement");
+      }
+    }
   }
   if (c.moe.num_shared_experts < 0) {
     Bad("moe.num_shared_experts must be >= 0 for NemoChonk, got " +
