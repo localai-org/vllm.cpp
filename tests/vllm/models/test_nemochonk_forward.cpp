@@ -36,6 +36,7 @@ using vllm::NemoChonkBlockWeights;
 using vllm::NemoChonkConfig;
 using vllm::NemoChonkDType;
 using vllm::NemoChonkHostWeights;
+using vllm::NemoChonkTensorClass;
 using vllm::NemoChonkWideResidual;
 
 constexpr double kTol = 1e-5;
@@ -1305,9 +1306,15 @@ TEST_CASE("NemoChonk loader admits every text tensor the W0 census records") {
   CHECK_FALSE(weights.blocks[static_cast<size_t>(moe_block)].moe.experts[0].w1.empty());
 }
 
-TEST_CASE("NemoChonk loader refuses DSA, MTP and the vision tower by name") {
+TEST_CASE("NemoChonk loader skips and counts DSA, MTP and the vision tower; "
+          "an unknown name still refuses") {
+  // The W5 census accounting (issue ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09):
+  // a tensor of an OWED class (a DSA-block tensor, MTP, the vision tower) is
+  // classified, COUNTED and not read, so the real checkpoint loads; the
+  // mechanism refusal stays at the forward (NemoChonkRefuseDsa) and the serve
+  // boundary. A name the classifier does not know still refuses BY NAME.
   const NemoChonkConfig config = vllm::ParseNemoChonkParamsFile(FixturePath("params.json"));
-  auto refuse = [&](const std::string& name) {
+  auto read_one = [&](const std::string& name) {
     const TempSafetensors shard({CensusStub(name, {name})});
     std::vector<SafetensorsFile> shards;
     shards.push_back(shard.Open());
@@ -1315,17 +1322,23 @@ TEST_CASE("NemoChonk loader refuses DSA, MTP and the vision tower by name") {
   };
   auto refusal = [&](const std::string& name) {
     try {
-      (void)refuse(name);
+      (void)read_one(name);
     } catch (const std::exception& e) {
       return std::string(e.what());
     }
     return std::string();
   };
-  const std::string dsa = refusal("layers.5.attention.wq.weight");
-  CHECK(Contains(dsa, "DSA"));
-  CHECK(Contains(dsa, "sublayer 5"));
-  CHECK_THROWS_WITH_AS(refuse("mtp_layers.0.attention.indexer.k_norm.bias"),
-                       doctest::Contains("MTP head"), std::runtime_error);
-  CHECK_THROWS_WITH_AS(refuse("vision_encoder.0.attention.wq.weight"),
-                       doctest::Contains("vision tower"), std::runtime_error);
+  // A DSA-block tensor: skipped (no throw), counted under its W0 class.
+  const NemoChonkHostWeights dsa = read_one("layers.5.attention.wq.weight");
+  CHECK(dsa.accounting.loaded == 0);
+  CHECK(dsa.accounting.Skipped() == 1);
+  CHECK(dsa.accounting.skipped.at(NemoChonkTensorClass::kAttentionWeight) == 1);
+  // MTP and the vision tower: skipped and counted the same way.
+  const NemoChonkHostWeights mtp = read_one("mtp_layers.0.attention.indexer.k_norm.bias");
+  CHECK(mtp.accounting.skipped.at(NemoChonkTensorClass::kMtpOther) == 1);
+  const NemoChonkHostWeights vision = read_one("vision_encoder.0.attention.wq.weight");
+  CHECK(vision.accounting.skipped.at(NemoChonkTensorClass::kVisionEncoder) == 1);
+  // An unknown name refuses BY NAME, unchanged (the stop condition).
+  const std::string unknown = refusal("layers.0.wibble.weight");
+  CHECK(Contains(unknown, "is not a known tensor"));
 }

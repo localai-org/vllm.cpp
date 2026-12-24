@@ -20,7 +20,8 @@ namespace vllm {
 class SafetensorsFile;
 
 // What a checkpoint tensor name is, before the config decides whether the arm
-// can run. kMtp / kVision / kDsaIndexer are REFUSED by name in W1.
+// can run. kMtp / kVision / the tensors of a DSA block are SKIPPED and counted
+// (the W5 census accounting); an unknown tensor is refused by name.
 enum class NemoChonkNameKind : uint8_t {
   kGlobal,
   kAttentionNorm,
@@ -40,9 +41,11 @@ enum class NemoChonkNameKind : uint8_t {
 NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name);
 
 // Load the consolidated shards into host weights for the W1 CPU forward.
-// Refuses BY NAME for DSA, MTP, the vision tower, an unknown tensor, and an
-// unconfirmed dtype/quant arm. MXFP4 experts use DequantMxfp4ToF32; FP8
-// weights with a `qscale_weight` sidecar use DequantFp8BlockToF32 at the
+// Refuses BY NAME for an unknown tensor and an unconfirmed dtype/quant arm;
+// SKIPS AND COUNTS the owed classes (the DSA-block tensors, MTP, the vision
+// tower) against the W0 census - `loaded + skipped == the tensor count` is the
+// reader's zero-unaccounted invariant. MXFP4 experts use DequantMxfp4ToF32;
+// FP8 weights with a `qscale_weight` sidecar use DequantFp8BlockToF32 at the
 // checkpoint's 1x32 MXFP8 block.
 NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
                                               const std::vector<SafetensorsFile>& shards);

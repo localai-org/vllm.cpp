@@ -1,5 +1,8 @@
-// vllm.cpp ORIGINAL - NemoChonk (Mistral 5 Nano) W1 weight name map and loader.
-// Owning row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1.
+// vllm.cpp ORIGINAL - NemoChonk (Mistral 5 Nano) W1 weight name map and loader
+// (the W5 census-accounting lift: the owed classes SKIP and COUNT instead of
+// refusing whole).
+// Owning row NEW-CANDIDATE-PORTS, issues ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1
+// (W1) and ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09 (W5 accounting).
 // Spec: .agents/specs/nemochonk-nano-w1-cpu-text-forward.md.
 //
 // The consolidated Mistral safetensors names are the ones the W0 census
@@ -155,10 +158,17 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
     if (!EndsWith(weight_name, ".weight")) return nullptr;
     return find(weight_name.substr(0, weight_name.size() - 7) + ".qscale_weight");
   };
-
+  // The W5 census accounting: a skipped tensor is COUNTED per its W0 census
+  // class and its value is never read. The classifier cannot answer kUnknown
+  // here - the reader refused every unknown name above - so a skip is always
+  // one of the owed classes, and `loaded + skipped == the tensor count` below
+  // is the zero-unaccounted invariant the real-index gate asserts.
   NemoChonkHostWeights weights;
   weights.dtype = NemoChonkDType::kBF16;
   weights.blocks.resize(static_cast<size_t>(config.schedule.num_blocks));
+  auto skip = [&](const std::string& name) {
+    ++weights.accounting.skipped[vllm::ClassifyNemoChonkTensor(name)];
+  };
 
   int64_t consumed = 0;
   for (const auto& [name, tensor] : tensors) {
@@ -177,12 +187,17 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
       continue;
     }
     if (kind == NemoChonkNameKind::kMtp) {
-      Refuse(name, "belongs to the MTP head, which W1 does not implement");
+      // The MTP head is owed, not read: skipped and COUNTED (the W5 census
+      // accounting) instead of refusing the load. The class refusals stay at
+      // the boundaries that own them: the forward refuses a DSA sublayer by
+      // name, the serve boundary refuses the engine step.
+      skip(name);
+      continue;
     }
     if (kind == NemoChonkNameKind::kVision) {
-      Refuse(name,
-             "belongs to the vision tower, which the text-only W1 "
-             "forward does not implement");
+      // The vision tower is owed, not read: skipped and COUNTED.
+      skip(name);
+      continue;
     }
     if (kind == NemoChonkNameKind::kUnknown) Refuse(name, "is not a known tensor");
 
@@ -196,9 +211,14 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
     const int64_t block = config.schedule.block_of_sublayer[static_cast<size_t>(sublayer)];
     NemoChonkBlockWeights& bw = weights.blocks[static_cast<size_t>(block)];
     const std::string rest = name.substr(second + 1);
-    // A DSA block is refused whole: no tensor of it can run in W1.
+    // A DSA block is owed, not read (the W5 census accounting): every tensor
+    // under a non-linear_attention block is classified, COUNTED against the W0
+    // census, and not read. The mechanism refusal stays where it owns the
+    // behavior: the forward refuses a DSA sublayer by name
+    // (NemoChonkRefuseDsa at the first `*` mixer).
     if (config.schedule.mixer_types[static_cast<size_t>(block)] != "linear_attention") {
-      NemoChonkRefuseDsa(sublayer);
+      skip(name);
+      continue;
     }
 
     // An MXFP8 `qscale_weight` is the sidecar its `<module>.weight` companion
@@ -313,10 +333,19 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
     ++consumed;
   }
 
-  VT_CHECK(consumed == static_cast<int64_t>(tensors.size()),
-           "NemoChonk weights: not every checkpoint tensor was accounted for");
+  VT_CHECK(consumed + weights.accounting.Skipped() == static_cast<int64_t>(tensors.size()),
+           "NemoChonk weights: not every checkpoint tensor was accounted for "
+           "(loaded " + std::to_string(consumed) + " + skipped " +
+           std::to_string(weights.accounting.Skipped()) + " != " +
+           std::to_string(tensors.size()) + ")");
   weights.materialized = true;
   return weights;
+}
+
+int64_t NemoChonkLoadCensus::Skipped() const {
+  int64_t total = 0;
+  for (const auto& entry : skipped) total += entry.second;
+  return total;
 }
 
 }  // namespace vllm
