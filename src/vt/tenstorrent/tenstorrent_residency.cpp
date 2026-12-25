@@ -16,10 +16,10 @@
 #include <filesystem>
 #include <fstream>
 
-#include <tt-metalium/allocator.hpp>
-#include <tt-metalium/buffer.hpp>
-#include <tt-metalium/memory_reporter.hpp>
-#include <tt-metalium/tt_metal.hpp>
+#include <tt-metalium/mesh/allocator.hpp>
+#include <tt-metalium/memory/buffer/buffer.hpp>
+#include <tt-metalium/observability/memory_reporter.hpp>
+#include <tt-metalium/execution/slow_dispatch.hpp>
 
 #include <ttnn/async_runtime.hpp>
 #include <ttnn/operations/data_movement/copy/copy.hpp>

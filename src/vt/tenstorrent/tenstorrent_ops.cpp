@@ -20,9 +20,9 @@
 
 #include <deque>
 
-#include <tt-metalium/buffer.hpp>
-#include <tt-metalium/mesh_buffer.hpp>
-#include <tt-metalium/tt_metal.hpp>
+#include <tt-metalium/memory/buffer/buffer.hpp>
+#include <tt-metalium/memory/buffer/mesh_buffer.hpp>
+#include <tt-metalium/execution/slow_dispatch.hpp>
 
 #include <ttnn/operations/data_movement/bcast/bcast.hpp>
 #include <ttnn/operations/data_movement/repeat/repeat.hpp>

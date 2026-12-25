@@ -12,7 +12,7 @@
 
 #include "vt/tenstorrent/tenstorrent_internal.h"
 
-#include <tt-metalium/memory_reporter.hpp>
+#include <tt-metalium/observability/memory_reporter.hpp>
 
 #include <chrono>
 #include <utility>
