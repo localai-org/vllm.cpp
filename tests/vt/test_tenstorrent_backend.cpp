@@ -2642,6 +2642,9 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
   // TILE-legal decode geometry: d and bs multiples of 32 (TryRAC's arms).
   constexpr int64_t NBlocks = 2, Bsz = 32, Hkv = 2, Dh = 32, C = 2;
   const size_t cache_elems = static_cast<size_t>(NBlocks * Bsz * Hkv * Dh);
+  // One dim-1 slice of the combined store: [Bsz, Hkv, Dh] — the `half` the
+  // driver adds to the K base to reach the V slice.
+  const size_t slice_elems = static_cast<size_t>(Bsz * Hkv * Dh);
   const size_t kv_elems = static_cast<size_t>(C * Hkv * Dh);
 
   // The device-RAC lane is the default for the host-free decode path; own the
@@ -2660,8 +2663,16 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
   ::setenv("VT_TT_HOST_FREE_DECODE", "1", 1);
 
   Backend& be = backend;
-  void* mem_kc = be.Alloc(cache_elems * sizeof(uint16_t));
-  void* mem_vc = be.Alloc(cache_elems * sizeof(uint16_t));
+  // ISSUE-LOCAL-01MA9P6MM2DKR4YKQ67S9NXJ2T: WarmPagedKvShadow's contract —
+  // the production driver's (qwen3.cpp:851) — is two dim-1 unbind slices of
+  // ONE combined [NBlocks,2,Bsz,Hkv,Dh] store: K at the base, V at base+half,
+  // block stride 2*Bsz*Hkv*Dh. Handing it two standalone dense caches of
+  // NBlocks*Bsz*Hkv*Dh elements each put block 1 of each hook view one full
+  // slab past its own 8192-byte allocation: the deterministic ASan
+  // heap-buffer-overflow (READ of size 2, LoadElemF32's bf16 path) that
+  // aborted the sanitized suite. Allocate the combined store and pass
+  // base/base+half, exactly as the driver does.
+  void* mem_kv = be.Alloc(2 * cache_elems * sizeof(uint16_t));
   void* mem_k = be.Alloc(kv_elems * sizeof(uint16_t));
   void* mem_v = be.Alloc(kv_elems * sizeof(uint16_t));
   void* mem_slots = be.Alloc(C * sizeof(int64_t));
@@ -2683,15 +2694,18 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
     std::memcpy(&f, &bits, sizeof(f));
     return f;
   };
-  be.Copy(q, mem_kc, seed.data(), seed.size() * sizeof(uint16_t));
-  be.Copy(q, mem_vc, seed.data(), seed.size() * sizeof(uint16_t));
+  be.Copy(q, mem_kv, seed.data(), seed.size() * sizeof(uint16_t));
+  be.Copy(q, static_cast<char*>(mem_kv) + cache_elems * sizeof(uint16_t),
+          seed.data(), seed.size() * sizeof(uint16_t));
   be.Copy(q, mem_k, host_k.data(), host_k.size() * sizeof(uint16_t));
   be.Copy(q, mem_v, host_v.data(), host_v.size() * sizeof(uint16_t));
   be.Copy(q, mem_slots, slots.data(), slots.size() * sizeof(int64_t));
 
-  // Warm hooks exactly as the driver runs them, BEFORE capture.
-  vt::tenstorrent::WarmPagedKvShadow(mem_kc, mem_vc, NBlocks, Bsz, Hkv, Dh,
-                                     /*used_blocks=*/NBlocks);
+  // Warm hooks exactly as the driver runs them, BEFORE capture (base and
+  // base+half of the combined store).
+  vt::tenstorrent::WarmPagedKvShadow(
+      mem_kv, static_cast<char*>(mem_kv) + slice_elems * sizeof(uint16_t),
+      NBlocks, Bsz, Hkv, Dh, /*used_blocks=*/NBlocks);
   // update_idx = seq_lens-1 = 0 for both users; page-table row = {block u}.
   std::vector<int32_t> block_table{0, 1};
   std::vector<int32_t> seq_lens{1, 1};
@@ -2699,12 +2713,30 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
                               block_table.data(), /*page_table_cols=*/1,
                               seq_lens.data());
 
-  Tensor tkc = Tensor::Contiguous(mem_kc, vt::DType::kBF16,
-                                  Device{DeviceType::kTENSTORRENT, 0},
-                                  {NBlocks, Bsz, Hkv, Dh});
-  Tensor tvc = Tensor::Contiguous(mem_vc, vt::DType::kBF16,
-                                  Device{DeviceType::kTENSTORRENT, 0},
-                                  {NBlocks, Bsz, Hkv, Dh});
+  // The rank-4 unbind views the driver hands RAC (KvSlice): block stride
+  // spans K and V — the "2" is NOT collapsed. WarmPagedKvShadow builds the
+  // same view for the shadow upload (tenstorrent_paged.cpp:2244-2256), so
+  // the cache view, the shadow, and RAC's stride-driven writes agree on
+  // where every block lives.
+  auto kv_slice = [&](void* slice_base) {
+    Tensor t;
+    t.data = slice_base;
+    t.dtype = vt::DType::kBF16;
+    t.device = Device{DeviceType::kTENSTORRENT, 0};
+    t.rank = 4;
+    t.shape[0] = NBlocks;
+    t.shape[1] = Bsz;
+    t.shape[2] = Hkv;
+    t.shape[3] = Dh;
+    t.stride[0] = 2 * Bsz * Hkv * Dh;
+    t.stride[1] = Hkv * Dh;
+    t.stride[2] = Dh;
+    t.stride[3] = 1;
+    return t;
+  };
+  Tensor tkc = kv_slice(mem_kv);
+  Tensor tvc = kv_slice(static_cast<char*>(mem_kv) +
+                        slice_elems * sizeof(uint16_t));
   Tensor tsl = Tensor::Contiguous(mem_slots, vt::DType::kI64,
                                   Device{DeviceType::kTENSTORRENT, 0}, {C});
 
@@ -2735,7 +2767,7 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
     // Per-pass probe 1: the EAGER pass alone must land both users' KV.
     {
       std::vector<float> kp(cache_elems, 0.0f);
-      REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kc, kp.data(),
+      REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kv, kp.data(),
                                                         (int64_t)kp.size()));
       int bad = 0;
       for (int64_t u = 0; u < C; ++u)
@@ -2790,7 +2822,7 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
     // ops (capture executes the region once) — check before any replay.
     {
       std::vector<float> kp(cache_elems, 0.0f);
-      REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kc, kp.data(),
+      REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kv, kp.data(),
                                                         (int64_t)kp.size()));
       int bad = 0;
       for (int64_t u = 0; u < C; ++u)
@@ -2808,7 +2840,7 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
     // Per-pass probe 3: the REPLAY must reproduce the same bytes.
     {
       std::vector<float> kp(cache_elems, 0.0f);
-      REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kc, kp.data(),
+      REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kv, kp.data(),
                                                         (int64_t)kp.size()));
       int bad = 0;
       for (int64_t u = 0; u < C; ++u)
@@ -2826,10 +2858,11 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
 
   // Both users' KV must sit at their pages in the paged-KV DEVICE shadow.
   std::vector<float> kc(cache_elems, 0.0f), vc(cache_elems, 0.0f);
-  REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kc, kc.data(),
+  REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_kv, kc.data(),
                                                     (int64_t)kc.size()));
-  REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(mem_vc, vc.data(),
-                                                    (int64_t)vc.size()));
+  REQUIRE(vt::tenstorrent::ReadPagedKvShadowForTest(
+      static_cast<char*>(mem_kv) + slice_elems * sizeof(uint16_t), vc.data(),
+      (int64_t)vc.size()));
   // Host bf16->float reference for user u's token (bf16_val above).
   const size_t tok = static_cast<size_t>(Hkv * Dh);
   int k_ok = 0, v_ok = 0, k_bad = 0, v_bad = 0;
@@ -2856,8 +2889,7 @@ TEST_CASE("kTENSTORRENT batched decode RAC is capture-safe (num_slots=2)") {
   CHECK(k_ok == total);
   CHECK(v_ok == total);
 
-  be.Free(mem_kc);
-  be.Free(mem_vc);
+  be.Free(mem_kv);
   be.Free(mem_k);
   be.Free(mem_v);
   be.Free(mem_slots);
@@ -2889,6 +2921,9 @@ TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=
   constexpr int64_t NBlocks = 2, Bsz = 32, Hkv = 2, Hq = 32, Dh = 32, C = 2;
   constexpr int64_t MaxBlk = 2;  // page-table columns (block u + one padding col)
   const size_t cache_elems = static_cast<size_t>(NBlocks * Bsz * Hkv * Dh);
+  // One dim-1 slice of the combined store: [Bsz, Hkv, Dh] — the `half` the
+  // driver adds to the K base to reach the V slice.
+  const size_t slice_elems = static_cast<size_t>(Bsz * Hkv * Dh);
   const size_t kv_elems = static_cast<size_t>(C * Hkv * Dh);
   const size_t q_elems = static_cast<size_t>(C * Hq * Dh);
 
@@ -2906,8 +2941,12 @@ TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=
   ::setenv("VT_TT_HOST_FREE_DECODE", "1", 1);
 
   Backend& be = backend;
-  void* mem_kc = be.Alloc(cache_elems * sizeof(uint16_t));
-  void* mem_vc = be.Alloc(cache_elems * sizeof(uint16_t));
+  // Same combined-store geometry as the RAC case above
+  // (ISSUE-LOCAL-01MA9P6MM2DKR4YKQ67S9NXJ2T): WarmPagedKvShadow and the
+  // stride-driven RAC/PA kernels all take the KvSlice unbind views of ONE
+  // [NBlocks,2,Bsz,Hkv,Dh] store; two standalone dense caches left block 1
+  // of each hook view one slab past its own allocation.
+  void* mem_kv = be.Alloc(2 * cache_elems * sizeof(uint16_t));
   void* mem_k = be.Alloc(kv_elems * sizeof(uint16_t));
   void* mem_v = be.Alloc(kv_elems * sizeof(uint16_t));
   void* mem_q = be.Alloc(q_elems * sizeof(float));
@@ -2938,8 +2977,9 @@ TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=
   std::vector<int32_t> btab{0, 0, 1, 0};
   std::vector<int32_t> seqlens{1, 1};
   std::vector<int32_t> qsl{0, 1, 2};
-  be.Copy(q, mem_kc, seed.data(), seed.size() * sizeof(uint16_t));
-  be.Copy(q, mem_vc, seed.data(), seed.size() * sizeof(uint16_t));
+  be.Copy(q, mem_kv, seed.data(), seed.size() * sizeof(uint16_t));
+  be.Copy(q, static_cast<char*>(mem_kv) + cache_elems * sizeof(uint16_t),
+          seed.data(), seed.size() * sizeof(uint16_t));
   be.Copy(q, mem_k, host_k.data(), host_k.size() * sizeof(uint16_t));
   be.Copy(q, mem_v, host_v.data(), host_v.size() * sizeof(uint16_t));
   be.Copy(q, mem_q, host_q.data(), host_q.size() * sizeof(float));
@@ -2949,11 +2989,33 @@ TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=
   be.Copy(q, mem_qsl, qsl.data(), qsl.size() * sizeof(int32_t));
 
   // Warm the paged-KV shadow and stage this step's K/V through the (already
-  // capture-proven) RAC batched lane, exactly as the decode graph does.
-  vt::tenstorrent::WarmPagedKvShadow(mem_kc, mem_vc, NBlocks, Bsz, Hkv, Dh,
-                                     /*used_blocks=*/NBlocks);
+  // capture-proven) RAC batched lane, exactly as the decode graph does —
+  // base and base+half of the combined store.
+  vt::tenstorrent::WarmPagedKvShadow(
+      mem_kv, static_cast<char*>(mem_kv) + slice_elems * sizeof(uint16_t),
+      NBlocks, Bsz, Hkv, Dh, /*used_blocks=*/NBlocks);
   vt::tenstorrent::WarmRacIdx(mem_slots, slots.data(), C, Bsz,
                               btab.data(), MaxBlk, seqlens.data());
+  // KvSlice unbind views (block stride spans K and V) — the production
+  // driver's cache arguments to RAC and PA. Every kernel path is
+  // stride-driven, and the warm hook primed the shadows at these exact
+  // base pointers.
+  auto kv_slice = [&](void* slice_base) {
+    Tensor t;
+    t.data = slice_base;
+    t.dtype = vt::DType::kBF16;
+    t.device = Device{DeviceType::kTENSTORRENT, 0};
+    t.rank = 4;
+    t.shape[0] = NBlocks;
+    t.shape[1] = Bsz;
+    t.shape[2] = Hkv;
+    t.shape[3] = Dh;
+    t.stride[0] = 2 * Bsz * Hkv * Dh;
+    t.stride[1] = Hkv * Dh;
+    t.stride[2] = Dh;
+    t.stride[3] = 1;
+    return t;
+  };
   {
     auto rk3 = [&](void* mem, int64_t rows, int64_t cols) {
       Tensor t2d = Tensor::Contiguous(mem, vt::DType::kBF16,
@@ -2966,12 +3028,9 @@ TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=
     };
     Tensor tk = rk3(mem_k, C * Hkv, Dh);
     Tensor tv = rk3(mem_v, C * Hkv, Dh);
-    Tensor tkc = Tensor::Contiguous(mem_kc, vt::DType::kBF16,
-                                    Device{DeviceType::kTENSTORRENT, 0},
-                                    {NBlocks, Bsz, Hkv, Dh});
-    Tensor tvc = Tensor::Contiguous(mem_vc, vt::DType::kBF16,
-                                    Device{DeviceType::kTENSTORRENT, 0},
-                                    {NBlocks, Bsz, Hkv, Dh});
+    Tensor tkc = kv_slice(mem_kv);
+    Tensor tvc = kv_slice(static_cast<char*>(mem_kv) +
+                          slice_elems * sizeof(uint16_t));
     Tensor tsl = Tensor::Contiguous(mem_slots, vt::DType::kI64,
                                     Device{DeviceType::kTENSTORRENT, 0}, {C});
     auto rac = reinterpret_cast<vt::ReshapeAndCacheFn>(
@@ -2996,8 +3055,9 @@ TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=
   Tensor tbt = Tensor::Contiguous(mem_bt, vt::DType::kI32, tt, {C, MaxBlk});
   Tensor tsl = Tensor::Contiguous(mem_sl, vt::DType::kI32, tt, {C});
   Tensor tqsl = Tensor::Contiguous(mem_qsl, vt::DType::kI32, tt, {C + 1});
-  Tensor tkc = Tensor::Contiguous(mem_kc, vt::DType::kBF16, tt, {NBlocks, Bsz, Hkv, Dh});
-  Tensor tvc = Tensor::Contiguous(mem_vc, vt::DType::kBF16, tt, {NBlocks, Bsz, Hkv, Dh});
+  Tensor tkc = kv_slice(mem_kv);
+  Tensor tvc = kv_slice(static_cast<char*>(mem_kv) +
+                        slice_elems * sizeof(uint16_t));
 
   // Stage a K/V generation through the (already capture-proven) RAC batched
   // lane, exactly as the decode graph does: host patterns -> rank-3 committed
@@ -3105,8 +3165,7 @@ TEST_CASE("kTENSTORRENT batched decode PagedAttention is capture-safe (num_reqs=
   MESSAGE("replay-vs-eagerB mismatched elems: ", bad, "/", out_eager_b.size());
   CHECK(bad == 0);
 
-  be.Free(mem_kc);
-  be.Free(mem_vc);
+  be.Free(mem_kv);
   be.Free(mem_k);
   be.Free(mem_v);
   be.Free(mem_q);
