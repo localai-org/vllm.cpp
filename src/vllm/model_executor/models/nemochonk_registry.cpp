@@ -74,7 +74,21 @@ std::unique_ptr<LoadedModel> LoadNemoChonkForCausalLM(const ModelRegistration& r
         "ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1).");
   }
   NemoChonkConfig parsed = ParseNemoChonkParamsJson(config.raw);
-  NemoChonkHostWeights weights = LoadNemoChonkSafetensors(parsed, *source.safetensors);
+  // The W6 residency split (issue ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ): a
+  // load whose engine-selected queue is TENSTORRENT and whose shards are
+  // OWNED defers the routed experts - the returned weights carry the
+  // `load_layer_experts` closure (holding the shard keepalive) and
+  // ForwardNemoChonkTT streams one block's experts per layer, so the real
+  // 95B checkpoint's ~361 GB of f32 experts never coexist on this host. The
+  // borrowed form cannot defer (nothing keeps the mmap alive past this
+  // call), and every other shape - the CPU arm's policy first - materializes
+  // eagerly, byte-identical to W5. This mirrors the Qwen3.5
+  // `shards_owner`-gated deferral (qwen3_5_weights.h:1473).
+  const bool tt_load_queue = source.load_queue != nullptr &&
+                             source.load_queue->device.type == vt::DeviceType::kTENSTORRENT;
+  NemoChonkHostWeights weights =
+      LoadNemoChonkSafetensors(parsed, *source.safetensors,
+                               tt_load_queue ? source.safetensors_owned : nullptr);
   return std::make_unique<NemoChonkLoadedModel>(registration, std::move(parsed),
                                                 std::move(weights));
 }
