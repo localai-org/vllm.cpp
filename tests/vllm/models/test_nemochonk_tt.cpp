@@ -104,16 +104,28 @@ struct Fixture {
   vllm::NemoChonkConfig config;
   vllm::HfConfig hf;
   std::unique_ptr<StTempFile> st;
-  std::vector<vllm::SafetensorsFile> shards;
+  std::shared_ptr<std::vector<vllm::SafetensorsFile>> shards;
 
   explicit Fixture(const std::string& pattern)
       : config(TinyConfig(pattern)), hf(vllm::NemoChonkHfConfig(config)) {
     st = std::make_unique<StTempFile>(BuildSt(TinyCheckpoint(config)));
-    shards.push_back(vllm::SafetensorsFile::Open(st->path()));
+    shards = std::make_shared<std::vector<vllm::SafetensorsFile>>();
+    shards->push_back(vllm::SafetensorsFile::Open(st->path()));
   }
 
+  // The eager (CPU-policy) load: no keepalive, no deferral.
   std::unique_ptr<vllm::LoadedModel> Load() const {
-    return vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(shards));
+    return vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(*shards));
+  }
+
+  // The W6 deferred load: OWNED shards plus a TT load queue is the registry's
+  // deferral contract, so the returned model's routed experts live in the
+  // shard mmap and its forward streams them per layer. `load_queue` is a
+  // device-type carrier for the load decision; Prepare still runs on the
+  // real backend queue.
+  std::unique_ptr<vllm::LoadedModel> LoadDeferredOn(vt::Queue* load_queue) const {
+    return vllm::ModelRegistry::Load(hf,
+                                     vllm::ModelSource::FromSafetensorsOwned(shards, load_queue));
   }
 };
 
@@ -266,7 +278,15 @@ TEST_CASE("nemochonk tt W4: ModelRegistry::Forward on a TENSTORRENT queue greedy
   Fixture fx("MEM-");  // 4 sublayers, 2 blocks: M + E (MoE), then M + - (dense;
   //                      `-` is itself the dense-FFN symbol, not a separator)
   std::unique_ptr<vllm::LoadedModel> cpu_model = fx.Load();
-  std::unique_ptr<vllm::LoadedModel> tt_model = fx.Load();
+  // The W6 deferred arm: the TT model loads with OWNED shards on a TT load
+  // queue, so its routed experts live in the shard mmap and every forward
+  // streams the MoE block's experts in and out (the reader's keepalive
+  // contract). The CPU model stays eager - the byte-parity below is exactly
+  // the deferred-plumbing regression detector: a wrong per-layer
+  // materialization moves these tokens, and the tolerance checks in case 2
+  // move with it.
+  Queue tt_load_q{Device{kTT, 0}, nullptr};
+  std::unique_ptr<vllm::LoadedModel> tt_model = fx.LoadDeferredOn(&tt_load_q);
   REQUIRE(cpu_model != nullptr);
   REQUIRE(tt_model != nullptr);
   Queue cpu_q = CpuQ();
@@ -306,7 +326,11 @@ TEST_CASE("nemochonk tt W4: the CPU-vs-TT per-step last-row logits stay inside t
   }
   Fixture fx("MEM-");
   std::unique_ptr<vllm::LoadedModel> cpu_model = fx.Load();
-  std::unique_ptr<vllm::LoadedModel> tt_model = fx.Load();
+  // The W6 deferred arm (case 1's contract): the TT model streams its experts
+  // per layer during every forward step, so this band is asserted across a
+  // materialize/free cycle per step, not over resident weights.
+  Queue tt_load_q{Device{kTT, 0}, nullptr};
+  std::unique_ptr<vllm::LoadedModel> tt_model = fx.LoadDeferredOn(&tt_load_q);
   REQUIRE(cpu_model != nullptr);
   REQUIRE(tt_model != nullptr);
   Queue cpu_q = CpuQ();
