@@ -151,11 +151,6 @@ NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name) {
 NemoChonkHostWeights LoadNemoChonkSafetensors(
     const NemoChonkConfig& config, const std::vector<SafetensorsFile>& shards,
     const std::shared_ptr<const std::vector<SafetensorsFile>>& shards_owner) {
-  // RED CAPTURE (the W6 deferred gate, ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ):
-  // the keepalive is accepted but the deferred branch is not implemented yet -
-  // every load materializes eagerly. The next commit replaces this with the
-  // per-layer expert streaming and the deferred census ledger.
-  (void)shards_owner;
   std::map<std::string, const StTensor*> tensors;
   for (const SafetensorsFile& shard : shards) {
     for (const std::string& name : shard.Names()) {
@@ -321,16 +316,44 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(
         const std::string leaf = rest.substr(e0 + 1);
         VT_CHECK(expert >= 0 && expert < config.moe.num_experts,
                  "NemoChonk weights: '" + name + "' names an expert out of range");
-        if (bw.moe.experts.size() != static_cast<size_t>(config.moe.num_experts)) {
+        // The W6 deferred branch: with the shard keepalive the packed expert
+        // bytes are NOT materialized here - the ledger counts them `deferred`
+        // (a W0 census class like any other) and the packed bytes stay in the
+        // shard mmap; `load_layer_experts` materializes one block's experts to
+        // f32 per call (NemoChonkLoadLayerExperts below), the same packed
+        // bytes through the same Mxfp4ToF32, so the produced bytes are
+        // byte-identical to this branch's. The scale sidecar is verified
+        // present here so a broken checkpoint refuses at LOAD, not at the
+        // first forward. Without the keepalive (the CPU arm's policy) this
+        // branch materializes eagerly, unchanged from W5.
+        if (shards_owner != nullptr) {
+          // Only the PACKED weights defer; a `_scale` sidecar falls through to
+          // the consumed-by-the-packed-branch leaf below, as in the eager path.
+          if (leaf == "w1.weight" || leaf == "w2.weight") {
+            VT_CHECK(find(name + "_scale") != nullptr,
+                     "NemoChonk weights: MXFP4 '" + name + "' has no weight_scale sidecar");
+            ++weights.accounting.deferred[ClassifyNemoChonkTensor(name)];
+            continue;
+          }
+        }
+        // The eager materialization's store. A deferred load creates NO store
+        // here - it belongs to `load_layer_experts` (a `_scale` sidecar of a
+        // deferred load falls through to the consumed leaf below without
+        // resizing anything).
+        if (shards_owner == nullptr &&
+            bw.moe.experts.size() != static_cast<size_t>(config.moe.num_experts)) {
           bw.moe.experts.resize(static_cast<size_t>(config.moe.num_experts));
         }
-        NemoChonkExpertWeights& ew = bw.moe.experts[static_cast<size_t>(expert)];
         if (leaf == "w1.weight") {
+          // The slot exists only on the eager path (the resize above); a
+          // deferred load never reaches these arms.
+          NemoChonkExpertWeights& ew = bw.moe.experts[static_cast<size_t>(expert)];
           const StTensor* scale = find(name + "_scale");
           VT_CHECK(scale != nullptr,
                    "NemoChonk weights: MXFP4 '" + name + "' has no weight_scale sidecar");
           ew.w1 = Mxfp4ToF32(name, *tensor, *scale);
         } else if (leaf == "w2.weight") {
+          NemoChonkExpertWeights& ew = bw.moe.experts[static_cast<size_t>(expert)];
           const StTensor* scale = find(name + "_scale");
           VT_CHECK(scale != nullptr,
                    "NemoChonk weights: MXFP4 '" + name + "' has no weight_scale sidecar");
@@ -347,13 +370,30 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(
     ++consumed;
   }
 
+  // The ledger's LOADED bucket: the tensors this call read into the host
+  // weights. The W6 deferred gate is the first reader of this field - it
+  // existed without a writer (the W5 opt-in leg that asserts it had never
+  // run on a host that could hold the eager load).
   weights.accounting.loaded = consumed;
-  (void)0; // red: the deferred ledger + closure land with the next commit
-  VT_CHECK(consumed + weights.accounting.Skipped() == static_cast<int64_t>(tensors.size()),
+
+  VT_CHECK(consumed + weights.accounting.Deferred() + weights.accounting.Skipped() ==
+               static_cast<int64_t>(tensors.size()),
            "NemoChonk weights: not every checkpoint tensor was accounted for "
-           "(loaded " + std::to_string(consumed) + " + skipped " +
+           "(loaded " + std::to_string(consumed) + " + deferred " +
+           std::to_string(weights.accounting.Deferred()) + " + skipped " +
            std::to_string(weights.accounting.Skipped()) + " != " +
            std::to_string(tensors.size()) + ")");
+  // The deferred closure: the keepalive IS the request (the Qwen3.5
+  // `shards_owner` contract). It captures its own config copy and holds the
+  // shard shared_ptr as its keepalive, so the mmap'd packed bytes outlive
+  // this call exactly as long as the weights do.
+  if (shards_owner != nullptr) {
+    auto deferred_config = std::make_shared<NemoChonkConfig>(config);
+    weights.load_layer_experts = [deferred_config, shards_owner](
+                                     int64_t block, NemoChonkMoEWeights& moe) {
+      NemoChonkLoadLayerExperts(*deferred_config, *shards_owner, block, &moe);
+    };
+  }
   weights.materialized = true;
   return weights;
 }
@@ -382,11 +422,73 @@ void NemoChonkFreeLayerExperts(NemoChonkMoEWeights* moe) {
 void NemoChonkLoadLayerExperts(const NemoChonkConfig& config,
                                const std::vector<SafetensorsFile>& shards,
                                int64_t block, NemoChonkMoEWeights* moe) {
-  // RED CAPTURE: no deferred materialization yet.
-  (void)config;
-  (void)shards;
-  (void)block;
-  (void)moe;
+  VT_CHECK(moe != nullptr,
+           "NemoChonk weights: materializing a block's experts needs a MoE store");
+  VT_CHECK(block >= 0 && block < static_cast<int64_t>(config.schedule.num_blocks),
+           "NemoChonk weights: expert block index out of range");
+  // A block whose FFN is not MoE has no routed experts to stream (dense and
+  // GDP-only blocks loaded eagerly; the forward never calls for them).
+  if (config.schedule.ffn_types[static_cast<size_t>(block)] != "moe") return;
+  // The block's expert names live under its own sublayers
+  // (`layers.<s>.experts.<E>.<leaf>`, one FFN sublayer per block).
+  std::vector<std::string> prefixes;
+  for (size_t s = 0; s < config.schedule.block_of_sublayer.size(); ++s) {
+    if (config.schedule.block_of_sublayer[s] == block) {
+      prefixes.push_back("layers." + std::to_string(s) + ".experts.");
+    }
+  }
+  if (moe->experts.size() != static_cast<size_t>(config.moe.num_experts)) {
+    moe->experts.resize(static_cast<size_t>(config.moe.num_experts));
+  }
+  // The dequant is the eager branch's own: the same packed mmap bytes through
+  // the same Mxfp4ToF32 (with its packed/scale shape checks), so a
+  // materialized block is byte-identical to the same block of an eager load,
+  // and a REPEATED materialization of the same block reproduces the same
+  // bytes (the dequant is a pure function of the bytes). Assignment replaces
+  // any previous fill, so a call without an intervening free cannot
+  // accumulate.
+  int64_t materialized = 0;
+  for (const SafetensorsFile& shard : shards) {
+    for (const std::string& name : shard.Names()) {
+      bool in_block = false;
+      size_t prefix_len = 0;
+      for (const std::string& prefix : prefixes) {
+        if (StartsWith(name, prefix)) {
+          in_block = true;
+          prefix_len = prefix.size();
+          break;
+        }
+      }
+      if (!in_block) continue;
+      // `layers.<s>.experts.<E>.<leaf>`: the leaf is what the eager branch
+      // reads, the expert index is its store slot.
+      const size_t e0 = name.find('.', prefix_len);
+      const int64_t expert = std::stoll(name.substr(prefix_len, e0 - prefix_len));
+      const std::string leaf = name.substr(e0 + 1);
+      VT_CHECK(expert >= 0 && expert < config.moe.num_experts,
+               "NemoChonk weights: '" + name + "' names an expert out of range");
+      NemoChonkExpertWeights& ew = moe->experts[static_cast<size_t>(expert)];
+      const StTensor& tensor = shard.Get(name);
+      if (leaf == "w1.weight" || leaf == "w2.weight") {
+        const StTensor& scale = shard.Get(name + "_scale");
+        std::vector<float> filled = Mxfp4ToF32(name, tensor, scale);
+        if (leaf == "w1.weight") {
+          ew.w1 = std::move(filled);
+        } else {
+          ew.w2 = std::move(filled);
+        }
+        ++materialized;
+      } else if (leaf == "w1.weight_scale" || leaf == "w2.weight_scale") {
+        // Consumed by the packed weight's branch above.
+      } else {
+        Refuse(name, "is an expert tensor the routed experts do not read");
+      }
+    }
+  }
+  VT_CHECK(materialized == config.moe.num_experts * 2,
+           "NemoChonk weights: block " + std::to_string(block) + " materialized " +
+               std::to_string(materialized) + " packed expert tensors, expected " +
+               std::to_string(config.moe.num_experts * 2));
 }
 
 }  // namespace vllm
