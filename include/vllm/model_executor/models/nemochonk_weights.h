@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -47,7 +48,23 @@ NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name);
 // reader's zero-unaccounted invariant. MXFP4 experts use DequantMxfp4ToF32;
 // FP8 weights with a `qscale_weight` sidecar use DequantFp8BlockToF32 at the
 // checkpoint's 1x32 MXFP8 block.
-NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
-                                              const std::vector<SafetensorsFile>& shards);
+//
+// `shards_owner` (optional): when non-null it SHARES ownership of `shards`
+// and the reader DEFERS the routed experts - the returned weights count them
+// in `accounting.deferred` and carry a `load_layer_experts` closure (holding
+// `shards_owner` as its keepalive) that materializes one block's experts per
+// call, the W6 streaming shape (the Qwen3.5 `LoadQwen3_5Moe` `shards_owner`
+// contract). When null the experts materialize EAGERLY as before - the CPU
+// arm's policy, and every caller that drops the shards after the load.
+NemoChonkHostWeights LoadNemoChonkSafetensors(
+    const NemoChonkConfig& config, const std::vector<SafetensorsFile>& shards,
+    const std::shared_ptr<const std::vector<SafetensorsFile>>& shards_owner =
+        nullptr);
+
+// Free one block's DEFERRED routed experts (the W6 forward's after-GEMM half:
+// materialize before the expert GEMMs, free after, at most one block resident).
+// A no-op on eagerly loaded weights is the caller's bug, not this function's:
+// only the deferred path calls it.
+void NemoChonkFreeLayerExperts(NemoChonkMoEWeights* moe);
 
 }  // namespace vllm

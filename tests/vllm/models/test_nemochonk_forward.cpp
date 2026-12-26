@@ -14,9 +14,11 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <stdexcept>
@@ -24,6 +26,7 @@
 #include <vector>
 
 #include "support/process_id.h"  // vllm_test::ProcessId, for a unique temp file
+#include "nemochonk_tiny_ckpt.h"  // nemochonk_test::{TinyConfig,TinyCheckpoint,BuildSt,StTempFile}
 #include "vllm/model_executor/model_loader/safetensors_reader.h"
 #include "vllm/model_executor/models/nemochonk.h"
 #include "vllm/model_executor/models/nemochonk_forward.h"
@@ -1341,4 +1344,205 @@ TEST_CASE("NemoChonk loader skips and counts DSA, MTP and the vision tower; "
   // An unknown name refuses BY NAME, unchanged (the stop condition).
   const std::string unknown = refusal("layers.0.wibble.weight");
   CHECK(Contains(unknown, "is not a known tensor"));
+}
+
+TEST_CASE("NemoChonk W6 deferred reader: per-layer expert materialization is "
+          "byte-identical to the eager path, deterministic on repeat, and the "
+          "census ledger moves the experts without losing one") {
+  // The W6 per-layer deferred expert streaming
+  // (issue ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ): a TT-queued owned-shard
+  // load defers the routed experts - the packed MXFP4 bytes stay in the shard
+  // mmap, the ledger counts them `deferred` (zero-unaccounted, the counted
+  // classes keep their counts), and `load_layer_experts` materializes one
+  // block's experts to f32 per call. The dequant math is the eager branch's
+  // own (same packed bytes, same Mxfp4ToF32), so the produced bytes must be
+  // BYTE-IDENTICAL to an eager load of the same shard - only the residency
+  // and the timing differ.
+  const NemoChonkConfig config = vllm::ParseNemoChonkParamsFile(FixturePath("params.json"));
+  const std::vector<std::string> names = CensusTextNames();
+  std::set<std::string> name_set(names.begin(), names.end());
+  std::vector<FixtureTensor> tensors;
+  tensors.reserve(names.size());
+  for (const std::string& name : names) tensors.push_back(CensusStub(name, name_set));
+  const TempSafetensors shard(tensors);
+
+  // The eager reference load (the CPU arm's unchanged policy) is the oracle
+  // for every deferred byte below.
+  std::vector<SafetensorsFile> eager_shards;
+  eager_shards.push_back(shard.Open());
+  const NemoChonkHostWeights eager = vllm::LoadNemoChonkSafetensors(config, eager_shards);
+  REQUIRE(eager.load_layer_experts == nullptr);
+  REQUIRE(eager.accounting.Deferred() == 0);
+
+  // The deferred load: the keepalive IS the request (the Qwen3.5
+  // `shards_owner` contract).
+  auto owned = std::make_shared<std::vector<SafetensorsFile>>();
+  owned->push_back(shard.Open());
+  NemoChonkHostWeights deferred = vllm::LoadNemoChonkSafetensors(config, *owned, owned);
+
+  // The MoE blocks the SHARD carries: the census fixture leaves the dsa_moe
+  // group out, so the config schedules 28 `moe` FFN blocks but the shard
+  // holds expert tensors for 20 (the gdp_moe indices). Derive the block set
+  // from the expert names themselves - the deferred ledger counts what the
+  // shard carries, not what the schedule promises.
+  std::set<int64_t> moe_block_set;
+  for (const std::string& n : names) {
+    const size_t experts_mark = n.find(".experts.");
+    if (experts_mark == std::string::npos || !EndsWith(n, ".weight")) continue;
+    const size_t first = n.find('.');
+    moe_block_set.insert(
+        config.schedule.block_of_sublayer[static_cast<size_t>(
+            std::stoll(n.substr(first + 1, experts_mark - first - 1)))]);
+  }
+  const std::vector<int64_t> moe_blocks(moe_block_set.begin(), moe_block_set.end());
+  REQUIRE(moe_blocks.size() >= 3);
+  const int64_t experts = config.moe.num_experts;
+  // Two packed names per expert (w1 + w2); the `_scale` sidecars stay consumed.
+  const int64_t expected_deferred = static_cast<int64_t>(moe_blocks.size()) * experts * 2;
+
+  // The ledger moves the experts eager -> deferred without losing one:
+  // zero-unaccounted holds, the counted classes keep their counts, and the
+  // loaded delta equals the deferred total.
+  REQUIRE(deferred.load_layer_experts != nullptr);
+  CHECK(deferred.accounting.Deferred() == expected_deferred);
+  CHECK(deferred.accounting.Deferred() ==
+        deferred.accounting.deferred.at(NemoChonkTensorClass::kMoeExperts));
+  CHECK(eager.accounting.loaded - deferred.accounting.loaded == expected_deferred);
+  CHECK(deferred.accounting.skipped == eager.accounting.skipped);
+  CHECK(deferred.accounting.loaded + deferred.accounting.Deferred() +
+            deferred.accounting.Skipped() == static_cast<int64_t>(names.size()));
+
+  // Deferred state: no expert materialized yet, everything else loaded.
+  for (int64_t b : moe_blocks) {
+    CHECK(deferred.blocks[static_cast<size_t>(b)].moe.experts.empty());
+  }
+  CHECK(deferred.materialized);
+
+  // The deferred-contract tolerance of NemoChonkValidateWeights is pinned on
+  // the tiny fixture below (this census fixture gates NAMES and the ledger;
+  // its stub bytes are not dimensionally valid for the real config's shape
+  // checks, by design).
+
+  auto same_bytes = [](const std::vector<float>& a, const std::vector<float>& b) {
+    return a.size() == b.size() &&
+           std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+  };
+
+  // l = 0, mid, last of the fixture-backed MoE blocks: materialize, compare
+  // expert 0 against the eager bytes (the full-store identity is pinned on the
+  // tiny fixture below), free, REPEAT - the repeated materialization must
+  // reproduce the same bytes (the dequant is a pure function of the mmap
+  // bytes), and the free must actually release (the next call refills from
+  // empty). At this scale one block is 512 experts x 6.29 M params x 4 B -
+  // the real checkpoint's ~13 GB per-layer streaming window, exercised.
+  const std::vector<int64_t> picks{moe_blocks.front(),
+                                   moe_blocks[moe_blocks.size() / 2],
+                                   moe_blocks.back()};
+  for (int64_t l : picks) {
+    NemoChonkMoEWeights& moe = deferred.blocks[static_cast<size_t>(l)].moe;
+    const auto& eager_experts = eager.blocks[static_cast<size_t>(l)].moe.experts;
+    deferred.load_layer_experts(l, moe);
+    REQUIRE(moe.experts.size() == eager_experts.size());
+    CHECK(same_bytes(moe.experts[0].w1, eager_experts[0].w1));
+    CHECK(same_bytes(moe.experts[0].w2, eager_experts[0].w2));
+
+    vllm::NemoChonkFreeLayerExperts(&moe);
+    CHECK(moe.experts.empty());
+
+    deferred.load_layer_experts(l, moe);
+    CHECK(same_bytes(moe.experts[0].w1, eager_experts[0].w1));
+    CHECK(same_bytes(moe.experts[0].w2, eager_experts[0].w2));
+    vllm::NemoChonkFreeLayerExperts(&moe);
+    CHECK(moe.experts.empty());
+  }
+
+  // A non-MoE block has nothing to stream: materializing one must not
+  // fabricate an expert store.
+  int64_t dense_block = -1;
+  for (int64_t b = 0; b < config.schedule.num_blocks; ++b) {
+    if (config.schedule.ffn_types[static_cast<size_t>(b)] != "moe") {
+      dense_block = b;
+      break;
+    }
+  }
+  REQUIRE(dense_block >= 0);
+  deferred.load_layer_experts(dense_block, deferred.blocks[static_cast<size_t>(dense_block)].moe);
+  CHECK(deferred.blocks[static_cast<size_t>(dense_block)].moe.experts.empty());
+}
+
+TEST_CASE("NemoChonk W6 deferred reader on the tiny fixture: the whole expert "
+          "store is byte-identical to the eager load, ValidateWeights honours "
+          "the deferred contract, and repeated per-layer streaming is "
+          "deterministic") {
+  // The tiny fixture is dimensionally valid for its config (every tensor the
+  // builder writes has the shape the config implies), so this is where the
+  // shape-level contracts pin: ValidateWeights accepts a deferred load (the
+  // experts are the closure's) and still refuses everything else, and the
+  // FULL expert store of blocks 0, mid and last matches the eager load byte
+  // for byte across materialize / free / materialize.
+  const NemoChonkConfig config = nemochonk_test::TinyConfig("MEMEMEM");
+  // Four blocks: three M+E (the MoE blocks 0, 1, 2) and one M-only.
+  REQUIRE(config.schedule.num_blocks == 4);
+  std::vector<int64_t> moe_blocks;
+  for (int64_t b = 0; b < config.schedule.num_blocks; ++b) {
+    if (config.schedule.ffn_types[static_cast<size_t>(b)] == "moe")
+      moe_blocks.push_back(b);
+  }
+  REQUIRE(moe_blocks.size() == 3);
+
+  nemochonk_test::StTempFile st(nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+
+  std::vector<SafetensorsFile> eager_shards;
+  eager_shards.push_back(SafetensorsFile::Open(st.path()));
+  const NemoChonkHostWeights eager = vllm::LoadNemoChonkSafetensors(config, eager_shards);
+  REQUIRE_NOTHROW(vllm::NemoChonkValidateWeights(config, eager));
+
+  auto owned = std::make_shared<std::vector<SafetensorsFile>>();
+  owned->push_back(SafetensorsFile::Open(st.path()));
+  NemoChonkHostWeights deferred = vllm::LoadNemoChonkSafetensors(config, *owned, owned);
+  REQUIRE(deferred.load_layer_experts != nullptr);
+  CHECK(deferred.accounting.Deferred() ==
+        static_cast<int64_t>(moe_blocks.size()) * config.moe.num_experts * 2);
+
+  // The deferred contract: ValidateWeights accepts it (the experts are the
+  // closure's, shape-checked per materialization) and still refuses what it
+  // always refused.
+  REQUIRE_NOTHROW(vllm::NemoChonkValidateWeights(config, deferred));
+  {
+    NemoChonkHostWeights broken = deferred;  // a copy shares the closure; the
+    broken.embed.clear();                    // embed check must still fire
+    CHECK_THROWS_AS(vllm::NemoChonkValidateWeights(config, broken), std::runtime_error);
+  }
+
+  auto same_bytes = [](const std::vector<float>& a, const std::vector<float>& b) {
+    return a.size() == b.size() &&
+           std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+  };
+  for (int64_t l : moe_blocks) {
+    NemoChonkMoEWeights& moe = deferred.blocks[static_cast<size_t>(l)].moe;
+    const auto& eager_experts = eager.blocks[static_cast<size_t>(l)].moe.experts;
+    REQUIRE(eager_experts.size() == static_cast<size_t>(config.moe.num_experts));
+
+    deferred.load_layer_experts(l, moe);
+    REQUIRE(moe.experts.size() == eager_experts.size());
+    for (size_t e = 0; e < moe.experts.size(); ++e) {
+      CHECK(same_bytes(moe.experts[e].w1, eager_experts[e].w1));
+      CHECK(same_bytes(moe.experts[e].w2, eager_experts[e].w2));
+    }
+
+    vllm::NemoChonkFreeLayerExperts(&moe);
+    CHECK(moe.experts.empty());
+
+    deferred.load_layer_experts(l, moe);
+    for (size_t e = 0; e < moe.experts.size(); ++e) {
+      CHECK(same_bytes(moe.experts[e].w1, eager_experts[e].w1));
+      CHECK(same_bytes(moe.experts[e].w2, eager_experts[e].w2));
+    }
+    vllm::NemoChonkFreeLayerExperts(&moe);
+    CHECK(moe.experts.empty());
+  }
+
+  // The GDP-only block (no MoE FFN) has nothing to stream.
+  deferred.load_layer_experts(3, deferred.blocks[3].moe);
+  CHECK(deferred.blocks[3].moe.experts.empty());
 }

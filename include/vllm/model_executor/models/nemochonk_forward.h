@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -99,12 +100,21 @@ struct NemoChonkBlockWeights {
 // is assertable against the W0 census table.
 struct NemoChonkLoadCensus {
   int64_t loaded = 0;
+  // The W6 deferred ledger (issue ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ):
+  // tensors whose packed bytes were verified but NOT materialized at load -
+  // the routed experts of a deferred (TT-queued owned-shard) load, which
+  // `load_layer_experts` materializes per layer from the shard mmap on call.
+  // A deferred tensor is a W0 census class like the others; `loaded +
+  // Deferred() + Skipped() == the checkpoint's tensor count` is the same
+  // zero-unaccounted invariant, and the counted classes keep their W5 counts.
+  std::map<NemoChonkTensorClass, int64_t> deferred;
   // Skipped (not read) tensors by W0 census class: the DSA-block tensors, MTP
   // and the vision tower. A class outside the owed set here is a defect, not a
   // skip; the reader refuses those tensors by name instead.
   std::map<NemoChonkTensorClass, int64_t> skipped;
 
   int64_t Skipped() const;
+  int64_t Deferred() const;
 };
 
 struct NemoChonkHostWeights {
@@ -116,8 +126,22 @@ struct NemoChonkHostWeights {
   std::vector<NemoChonkBlockWeights> blocks;  // one per mixer block
   // The load's census accounting; zero-unaccounted is the reader's invariant.
   NemoChonkLoadCensus accounting;
+  // The W6 deferred routed-expert residency (the Qwen3.5 load_layer_experts
+  // shape, qwen3_5_weights.h): when set, the loader DEFERRED the routed
+  // experts (a TT-queued owned-shard load) and this materializes ONE block's
+  // experts to f32 from the packed shard mmap bytes on call - the packed bytes
+  // never leave the mmap region, so at most one block's ~13 GB coexists on the
+  // host instead of all 28 MoE blocks (~361 GB). The TT forward calls it
+  // immediately before the block's expert GEMMs and frees after. Null on the
+  // eager path (the CPU arm's materialization policy is unchanged). The
+  // closure owns the mmap'd shards as its keepalive. `mutable`: residency is a
+  // logically const op, like the lazy device-upload handles above.
+  mutable std::function<void(int64_t /*block*/, NemoChonkMoEWeights& /*moe*/)>
+      load_layer_experts;
   // False until a loader (or a test) fills every tensor. The forward refuses by
-  // name on false rather than computing on zeros.
+  // name on false rather than computing on zeros. True on the deferred path
+  // too: every tensor the forward reads without the closure is filled; the
+  // deferred experts are the closure's contract, validated per layer on call.
   bool materialized = false;
 };
 
