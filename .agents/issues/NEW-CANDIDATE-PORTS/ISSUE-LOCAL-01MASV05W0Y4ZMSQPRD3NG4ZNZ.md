@@ -16,4 +16,21 @@ The W5 lift landed with the real-weights LOAD leg capacity-blocked: the all-at-o
 
 ## Resolution
 
+- 2026-12-26: LANDED on `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w6-stream`
+  (red-first: the deferred unit gate failed on the missing mode at
+  `4947f69b8`, then the reader/interleave/registry landed). The
+  load-through leg runs on this host: duration 59.8 s, peak RSS 26.57 GB
+  (asserted < 200 GB), census identical to W5 (deferred bucket 20,480
+  packed expert names, skipped classes byte-equal, zero unaccounted over
+  60,861), streaming window byte-identical to the eager primitive on
+  repeat, both-arms DSA refusal byte-identical at sublayer 5.
+  `test_nemochonk_tt` 3|50 token-exact with the TT arm deferred;
+  `test_nemochonk` 238|238 and `test_model_registry` 1299|1299 (CPU arm
+  untouched). sha256 step 0 re-verified (all six). Two real-bytes reader
+  gaps fixed on the way (the BF16 + F32-qscale dense arm; the DSA block
+  read-before-refuse ordering) plus one latent ledger bug
+  (`accounting.loaded` had no writer). One NEW Owed item recorded in the
+  spec: the fork-faithful mxfp8-requant of the BF16 + F32-qscale pairs
+  (model.py:915), owed before or with the real-weights token gate.
+  Full evidence: spec nemochonk-nano-tt-w6-stream.md ## Evidence.
 -
