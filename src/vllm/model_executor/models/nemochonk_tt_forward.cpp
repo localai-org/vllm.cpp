@@ -12,6 +12,7 @@
 // decay/beta, host wide-residual scalars) are the recorded default, not a
 // defect.
 #include "vllm/model_executor/models/nemochonk_tt_forward.h"
+#include "vllm/model_executor/models/nemochonk_weights.h"  // the W6 deferred residency ops
 
 #include <algorithm>
 #include <cmath>
@@ -541,6 +542,19 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
       // Routed down projection, then the per-expert clamped squared-ReLU MLPs.
       const std::vector<float> routed_x =
           LinearTT(be, queue, shortcut, tokens, bw.moe.down, hidden, latent, dtype);
+      // The W6 deferred residency interleave (the Qwen3.5 per-layer shape,
+      // qwen3_5.cpp:9506-9518): materialize this block's routed experts to f32
+      // from the packed shard mmap immediately before its expert GEMMs, free
+      // after, so at most one block's ~13 GB coexists on the host instead of
+      // all MoE blocks (~361 GB). The dequant is the eager branch's own - the
+      // same packed bytes through Mxfp4ToF32 - so the device residents are
+      // byte-identical to the W5 eager load and the token-exact synthetic
+      // gate cannot move unless this plumbing is wrong. `bw` is a const view;
+      // the materialization is a residency op (the qwen3_5 const_cast shape).
+      const bool streaming = weights.load_layer_experts != nullptr;
+      if (streaming) {
+        weights.load_layer_experts(b, const_cast<NemoChonkMoEWeights&>(bw.moe));
+      }
       std::vector<float> routed(static_cast<size_t>(tokens * latent), 0.0F);
       std::vector<float> row, h, expert_out;
       for (int64_t t = 0; t < tokens; ++t) {
@@ -558,6 +572,13 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
                 weight * expert_out[static_cast<size_t>(d)];
           }
         }
+      }
+      // The after-GEMM half of the interleave: the block's expert copies are
+      // dead the moment the routed loop ends (the latent norm, up projection
+      // and shared expert below read only eagerly-loaded weights), so free
+      // them here rather than carrying them to the next block.
+      if (streaming) {
+        NemoChonkFreeLayerExperts(&const_cast<NemoChonkMoEWeights&>(bw.moe));
       }
       // The latent RMSNorm (whole-row: kRmsNorm's job) and the up projection;
       // no rounding after the norm - the next Linear rounds, exactly the CPU
