@@ -15,6 +15,7 @@
 
 #include <cstring>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -109,6 +110,13 @@ void AssignConnection(NemoChonkWideResidual* connection, const std::string& name
 
 }  // namespace
 
+// The deferred closure's body: one block's routed experts, from the packed
+// shard mmap bytes to f32. Defined with the other residency ops below; it
+// shares the reader's helpers, so it stays in this file.
+void NemoChonkLoadLayerExperts(const NemoChonkConfig& config,
+                               const std::vector<SafetensorsFile>& shards,
+                               int64_t block, NemoChonkMoEWeights* moe);
+
 NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name) {
   if (name == "tok_embeddings.weight" || name == "output.weight" || name == "norm.weight" ||
       name == "wide_residual_readout.read_logit") {
@@ -140,8 +148,14 @@ NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name) {
   return NemoChonkNameKind::kUnknown;
 }
 
-NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
-                                              const std::vector<SafetensorsFile>& shards) {
+NemoChonkHostWeights LoadNemoChonkSafetensors(
+    const NemoChonkConfig& config, const std::vector<SafetensorsFile>& shards,
+    const std::shared_ptr<const std::vector<SafetensorsFile>>& shards_owner) {
+  // RED CAPTURE (the W6 deferred gate, ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ):
+  // the keepalive is accepted but the deferred branch is not implemented yet -
+  // every load materializes eagerly. The next commit replaces this with the
+  // per-layer expert streaming and the deferred census ledger.
+  (void)shards_owner;
   std::map<std::string, const StTensor*> tensors;
   for (const SafetensorsFile& shard : shards) {
     for (const std::string& name : shard.Names()) {
@@ -333,6 +347,8 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(const NemoChonkConfig& config,
     ++consumed;
   }
 
+  weights.accounting.loaded = consumed;
+  (void)0; // red: the deferred ledger + closure land with the next commit
   VT_CHECK(consumed + weights.accounting.Skipped() == static_cast<int64_t>(tensors.size()),
            "NemoChonk weights: not every checkpoint tensor was accounted for "
            "(loaded " + std::to_string(consumed) + " + skipped " +
@@ -346,6 +362,31 @@ int64_t NemoChonkLoadCensus::Skipped() const {
   int64_t total = 0;
   for (const auto& entry : skipped) total += entry.second;
   return total;
+}
+
+int64_t NemoChonkLoadCensus::Deferred() const {
+  int64_t total = 0;
+  for (const auto& entry : deferred) total += entry.second;
+  return total;
+}
+
+void NemoChonkFreeLayerExperts(NemoChonkMoEWeights* moe) {
+  if (moe == nullptr) return;
+  // Destroying the vector destroys every expert's w1/w2 f32 buffers - the
+  // block's ~13 GB on the real checkpoint - and leaves the store empty for
+  // the next materialization (which refills it from the shard mmap).
+  moe->experts.clear();
+  moe->experts.shrink_to_fit();
+}
+
+void NemoChonkLoadLayerExperts(const NemoChonkConfig& config,
+                               const std::vector<SafetensorsFile>& shards,
+                               int64_t block, NemoChonkMoEWeights* moe) {
+  // RED CAPTURE: no deferred materialization yet.
+  (void)config;
+  (void)shards;
+  (void)block;
+  (void)moe;
 }
 
 }  // namespace vllm
