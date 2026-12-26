@@ -512,11 +512,19 @@ void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHost
       if (config.moe.use_load_balancing_bias) {
         need(bw.moe.router_bias, config.moe.num_experts, "router_biases");
       }
-      VT_CHECK(static_cast<int64_t>(bw.moe.experts.size()) == config.moe.num_experts,
-               "NemoChonk weights: expert count does not match the config");
-      for (const NemoChonkExpertWeights& e : bw.moe.experts) {
-        need(e.w1, config.moe.expert_hidden_dim * config.moe.expert_latent_dim, "experts.w1");
-        need(e.w2, config.moe.expert_latent_dim * config.moe.expert_hidden_dim, "experts.w2");
+      // The W6 deferred contract (issue ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ):
+      // when the load deferred the routed experts they are the closure's -
+      // empty here BY CONTRACT, materialized (and shape-checked,
+      // NemoChonkLoadLayerExperts) per layer on call. Everything the reader
+      // fills without the closure keeps its shape check either way, so a
+      // deferred load missing, say, the router still refuses here.
+      if (weights.load_layer_experts == nullptr) {
+        VT_CHECK(static_cast<int64_t>(bw.moe.experts.size()) == config.moe.num_experts,
+                 "NemoChonk weights: expert count does not match the config");
+        for (const NemoChonkExpertWeights& e : bw.moe.experts) {
+          need(e.w1, config.moe.expert_hidden_dim * config.moe.expert_latent_dim, "experts.w1");
+          need(e.w2, config.moe.expert_latent_dim * config.moe.expert_hidden_dim, "experts.w2");
+        }
       }
       need(bw.moe.down, config.moe.expert_latent_dim * hidden, "routed_expert_down_proj");
       need(bw.moe.norm, config.moe.expert_latent_dim, "routed_expert_norm");
