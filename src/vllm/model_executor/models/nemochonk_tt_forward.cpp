@@ -443,6 +443,22 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
     const bool gdp = config.schedule.mixer_types[static_cast<size_t>(b)] == "linear_attention";
     const std::string& ffn = config.schedule.ffn_types[static_cast<size_t>(b)];
 
+    if (!gdp) {
+      // The DSA refusal BEFORE the block's own weights are read - the reader
+      // skip-accounts a DSA block whole, so on a real checkpoint this block's
+      // host store is empty. The sublayer scan is the CPU arm's
+      // (nemochonk_forward.cpp), the SAME refusal call, so a `*` refuses
+      // identically on both arms.
+      int64_t sublayer = -1;
+      int64_t seen = 0;
+      for (size_t i = 0; i < config.schedule.block_of_sublayer.size(); ++i) {
+        if (config.schedule.block_of_sublayer[i] == b) {
+          if (seen++ == 0) sublayer = static_cast<int64_t>(i);
+        }
+      }
+      NemoChonkRefuseDsa(sublayer);
+    }
+
     std::vector<float> mixer_input;
     NemoChonkWideRead(residual, tokens, hidden, bw.attn_conn.read_logit, &mixer_input);
     const std::vector<float> mixer_norm =
@@ -455,19 +471,6 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
                            config.norm_eps, dtype);  // nemochonk_forward.cpp:583
     }
 
-    if (!gdp) {
-      // The sublayer index of this mixer in the pattern - the CPU arm's scan
-      // (nemochonk_forward.cpp:589-597), the SAME refusal call, so a `*`
-      // refuses identically on both arms.
-      int64_t sublayer = -1;
-      int64_t seen = 0;
-      for (size_t i = 0; i < config.schedule.block_of_sublayer.size(); ++i) {
-        if (config.schedule.block_of_sublayer[i] == b) {
-          if (seen++ == 0) sublayer = static_cast<int64_t>(i);
-        }
-      }
-      NemoChonkRefuseDsa(sublayer);
-    }
     const std::vector<float> mixer_out = GdpTT(be, queue, config, bw.gdp, mixer_norm, tokens, dtype);
 
     std::vector<float> written;

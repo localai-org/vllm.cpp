@@ -473,9 +473,16 @@ void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHost
   for (int64_t b = 0; b < config.schedule.num_blocks; ++b) {
     const NemoChonkBlockWeights& bw = weights.blocks[static_cast<size_t>(b)];
     const bool dsa = config.schedule.mixer_types[static_cast<size_t>(b)] != "linear_attention";
+    if (dsa) {
+      // A DSA block is skip-accounted WHOLE by the reader (the W5 census:
+      // every tensor classified, counted, not read), so its host store is
+      // legitimately empty and the forward refuses it BY NAME before reading
+      // any of it (the loop body below). Nothing to shape-check here.
+      continue;
+    }
     need(bw.attn_norm, hidden, "attention_norm");
     need_logits(bw.attn_conn, true, "attention_connection");
-    if (!dsa) {
+    {
       const int64_t heads = config.gdp.n_v_heads;
       const int64_t qk = config.gdp.qk_head_dim;
       const int64_t vd = config.gdp.v_head_dim;
@@ -573,6 +580,23 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
     const bool gdp = config.schedule.mixer_types[static_cast<size_t>(b)] == "linear_attention";
     const std::string& ffn = config.schedule.ffn_types[static_cast<size_t>(b)];
 
+    if (!gdp) {
+      // The DSA refusal fires BEFORE this block's own weights are read: the
+      // reader skip-accounts a DSA block whole (the W5 census), so on a real
+      // checkpoint the block's host store is empty and a read before the
+      // refusal would be a read of nothing. On synthetic full weights the
+      // order is immaterial - the refusal condition and message are the
+      // same either way (the same NemoChonkRefuseDsa, the same sublayer).
+      int64_t sublayer = -1;
+      int64_t seen = 0;
+      for (size_t i = 0; i < config.schedule.block_of_sublayer.size(); ++i) {
+        if (config.schedule.block_of_sublayer[i] == b) {
+          if (seen++ == 0) sublayer = static_cast<int64_t>(i);
+        }
+      }
+      NemoChonkRefuseDsa(sublayer);
+    }
+
     // The pre-attention streams feed BOTH the attention read and, for a MoE
     // block, the shortcut read (model.py:415-445).
     std::vector<float> mixer_input;
@@ -592,19 +616,7 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
       shortcut = std::move(normed);
     }
 
-    std::vector<float> mixer_out;
-    if (!gdp) {
-      // The sublayer index of this mixer in the 72-character pattern.
-      int64_t sublayer = -1;
-      int64_t seen = 0;
-      for (size_t i = 0; i < config.schedule.block_of_sublayer.size(); ++i) {
-        if (config.schedule.block_of_sublayer[i] == b) {
-          if (seen++ == 0) sublayer = static_cast<int64_t>(i);
-        }
-      }
-      NemoChonkRefuseDsa(sublayer);
-    }
-    mixer_out = NemoChonkGdpForward(config, bw.gdp, mixer_norm, tokens, dtype);
+    std::vector<float> mixer_out = NemoChonkGdpForward(config, bw.gdp, mixer_norm, tokens, dtype);
 
     // Not `&residual`: NemoChonkWideWrite zeroes its output before it reads the
     // streams, so writing in place would drop the retention term.
