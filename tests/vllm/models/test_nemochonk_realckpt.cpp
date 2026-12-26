@@ -1,22 +1,30 @@
-// NemoChonk (Mistral 5 Nano) W5 real-checkpoint gate: the staged 95B artifact
+// NemoChonk (Mistral 5 Nano) W5 real-checkpoint gate, extended by the W6
+// deferred-streaming wave: the staged 95B artifact
 // (mistralai/NemoChonk-Nano-95B-A7B-Preview @ 9cd610c3) driven through the
 // registered entry as far as the landed mechanisms reach.
 //
-// Row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09.
-// Spec: .agents/specs/nemochonk-nano-tt-w5-realckpt.md. The target is
-// env-gated on NEMOCHONK_REALCKPT_DIR so CI never needs the 63 GB asset.
+// Row NEW-CANDIDATE-PORTS, issues ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09 (W5)
+// and ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ (W6). Specs:
+// .agents/specs/nemochonk-nano-tt-w5-realckpt.md and
+// .agents/specs/nemochonk-nano-tt-w6-stream.md. The target is env-gated on
+// NEMOCHONK_REALCKPT_DIR so CI never needs the 63 GB asset.
 //
-// MEASURED ENVIRONMENT REQUIREMENT for the load leg (case 2/3, 2026-12-24,
-// this host): the reader materializes every routed expert as f32
-// (DequantMxfp4ToF32), so a full load is ~381 GB resident anon (90.2 G expert
-// params x 4 B, from the real shard headers: w1 packed [4096, 384] = 4096 x
-// 768 params, 512 experts x 28 MoE layers) plus the 63 GB reclaimable shard
-// mmap. This host reports 224 GB available / 187 GB free swap, so the load
-// leg is BLOCKED here and stays opt-in: set NEMOCHONK_REALCKPT_LOAD=1 only on
-// a host that holds ~440 GB. Case 1 (identity + census) reads only the
-// params.json, the 4.9 MB index and the shard headers and runs anywhere the
-// artifact is staged.
+// THE LOAD LEG (case 2, env-gated on NEMOCHONK_REALCKPT_LOAD) IS THE W6
+// DEFERRED-STREAMING LEG: the registered load-through runs with OWNED shards
+// on a TT queue, so the routed experts stay in the shard mmap and the reader
+// materializes only what the forward streams (one block at a time, freed
+// after). The W5 all-at-once f32 materialization needed ~381 GB resident and
+// could not run here; the deferred load's measured budget is ~2 x 20 GB anon
+// (the registered model + the census re-read) + the touched shard-mmap pages,
+// and the gate asserts the measured peak RSS under the ~200 GB target and
+// records it. Both arms refuse at the first DSA sublayer (5) BEFORE any MoE
+// block - the first `E` of the published schedule attaches to the first `*`
+// block - so the refusals are the load-through's forward terminus this wave;
+// the token gate beyond that refusal stays Owed (DSA is the next wave).
+// Case 1 (identity + census) reads only the params.json, the 4.9 MB index
+// and the shard headers and runs anywhere the artifact is staged.
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -30,6 +38,7 @@
 #include <nlohmann/json.hpp>
 
 #include "nemochonk_tiny_ckpt.h"  // NEMOCHONK_FIXTURE_DIR guard + PinnedParams
+#include "vllm/model_executor/model_loader/mxfp4_dequant.h"
 #include "vllm/model_executor/model_loader/safetensors_reader.h"
 #include "vllm/model_executor/models/model_registry.h"
 #include "vllm/model_executor/models/nemochonk.h"
@@ -70,11 +79,14 @@ std::vector<std::string> IndexNames(const std::string& dir, json* index_out) {
 }
 
 // The expected reader accounting, derived independently of the reader: for
-// every index name, the W0 census class and the skip decision (MTP, vision, or
-// a tensor under a non-linear_attention block) from the parsed schedule. This
-// is the oracle the reader's accounting is asserted against.
+// every index name, the W0 census class and the bucket decision (MTP, vision,
+// a non-linear_attention block -> SKIPPED; a routed-expert packed weight ->
+// DEFERRED by the W6 ledger; everything else -> LOADED at load) from the
+// parsed schedule. This is the oracle the reader's accounting is asserted
+// against.
 struct ExpectedAccounting {
   std::map<vllm::NemoChonkTensorClass, int64_t> skipped;
+  std::map<vllm::NemoChonkTensorClass, int64_t> deferred;
   int64_t loaded = 0;
 };
 
@@ -103,11 +115,30 @@ ExpectedAccounting DeriveExpected(const vllm::NemoChonkConfig& config,
     }
     if (skip) {
       ++expected.skipped[tensor_class];
+    } else if (tensor_class == vllm::NemoChonkTensorClass::kMoeExperts &&
+               name.size() > 7 && name.compare(name.size() - 7, 7, ".weight") == 0 &&
+               name.find(".experts.") != std::string::npos) {
+      // The W6 ledger: a routed-expert PACKED weight defers (the `_scale`
+      // sidecars are consumed at load as before).
+      ++expected.deferred[tensor_class];
     } else {
       ++expected.loaded;
     }
   }
   return expected;
+}
+
+// Peak resident set, from /proc/self/status VmHWM (kB). Observes only - the
+// gate's instrument must not itself allocate (the spec's risk list).
+int64_t PeakRssKb() {
+  std::ifstream in("/proc/self/status");
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.rfind("VmHWM:", 0) == 0) {
+      return std::stoll(line.substr(6));
+    }
+  }
+  return -1;
 }
 
 }  // namespace nemochonk_realckpt
@@ -216,24 +247,16 @@ TEST_CASE("NemoChonk real checkpoint: artifact identity and the W0 census" *
   CHECK(first_dsa == 5);
 }
 
-TEST_CASE("NemoChonk real checkpoint: registered load-through and census "
-          "accounting" *
+TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
+          "W6 census ledger, the streaming window, and the both-arms DSA "
+          "refusal" *
           doctest::skip(RealCkptDir() == nullptr || !LoadLegRequested())) {
   const std::string dir = RealCkptDir();
-  INFO("the load leg needs ~440 GB resident (see the file header): set "
-       "NEMOCHONK_REALCKPT_LOAD=1 only on a host that holds it");
+  INFO("the W6 deferred load-through runs on this host: OWNED shards on a TT "
+       "queue stream the experts per layer; peak RSS is asserted under ~200 GB");
 
   const vllm::NemoChonkConfig config = vllm::ParseNemoChonkParamsFile(dir + "/params.json");
   const vllm::HfConfig hf = vllm::NemoChonkHfConfig(config);
-  const json pinned = [&] {
-    std::ifstream in(std::filesystem::path(NEMOCHONK_FIXTURE_DIR) /
-                     "nemochonk-index-census.json");
-    REQUIRE(in);
-    json document;
-    in >> document;
-    return document;
-  }();
-  (void)pinned;
 
   // The census-derived expectation, from the index alone (cheap).
   json index;
@@ -251,26 +274,51 @@ TEST_CASE("NemoChonk real checkpoint: registered load-through and census "
       CHECK(count > 0);
     }
   }
-  CHECK(expected.loaded + expected_skipped == kPinnedTensorCount);
+  CHECK(expected.loaded + expected_skipped +
+            expected.deferred.at(vllm::NemoChonkTensorClass::kMoeExperts) ==
+        kPinnedTensorCount);
 
-  // The registered entry: mmap the shards and load through ModelRegistry::Load
-  // (the CPU-destined source), the same call the production loader makes.
-  std::vector<vllm::SafetensorsFile> shards;
+  // THE REGISTERED LOAD-THROUGH (the W6 deferred arm): OWNED shards on a TT
+  // load queue - the production loader's own shape (FromSafetensorsOwned at
+  // model_loader.cpp:3734) - so the registry defers the routed experts. The
+  // packed bytes stay in the shard mmap; the reader materializes only the
+  // ~20 GB of eagerly-read weights. The gate records the peak RSS (the
+  // instrument observes; it does not allocate) and the duration.
+  auto owned = std::make_shared<std::vector<vllm::SafetensorsFile>>();
   for (const auto& entry : std::filesystem::directory_iterator(dir)) {
     if (entry.is_regular_file() && entry.path().extension() == ".safetensors") {
-      shards.push_back(vllm::SafetensorsFile::Open(entry.path().string()));
+      owned->push_back(vllm::SafetensorsFile::Open(entry.path().string()));
     }
   }
-  REQUIRE(shards.size() == 4);
-  std::unique_ptr<vllm::LoadedModel> model =
-      vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(shards));
-  CHECK(model->registration().architecture == "NemoChonkForCausalLM");
+  REQUIRE(owned->size() == 4);
+  vt::Queue tt{vt::Device{vt::DeviceType::kTENSTORRENT, 0}, nullptr};
+  const int64_t rss_before = PeakRssKb();
+  const auto load_begin = std::chrono::steady_clock::now();
+  std::unique_ptr<vllm::LoadedModel> tt_model =
+      vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensorsOwned(owned, &tt));
+  const auto load_end = std::chrono::steady_clock::now();
+  const int64_t peak_kb = PeakRssKb();
+  const double load_seconds =
+      std::chrono::duration<double>(load_end - load_begin).count();
+  CHECK(tt_model->registration().architecture == "NemoChonkForCausalLM");
+  constexpr int64_t kRssTargetKb = 200LL * 1024 * 1024;  // the spec's ~200 GB
+  MESSAGE("W6 load-through: duration " << load_seconds << " s, peak RSS "
+          << (peak_kb / (1024.0 * 1024.0)) << " GB (VmHWM; before "
+          << (rss_before / (1024.0 * 1024.0)) << " GB), target < "
+          << (kRssTargetKb / (1024.0 * 1024.0)) << " GB");
+  CHECK_MESSAGE(peak_kb < kRssTargetKb,
+                "the deferred load-through peak RSS exceeded the ~200 GB target: ",
+                peak_kb, " kB");
 
-  // The reader's accounting, observed through the public reader (the same
-  // function the registry's loader calls), asserted against the census
-  // expectation: zero unaccounted, every skipped class exact.
-  vllm::NemoChonkHostWeights weights = vllm::LoadNemoChonkSafetensors(config, shards);
+  // The census ledger, asserted against the index-derived oracle: zero
+  // unaccounted over all 60,861 names, every skipped class exact (the W5
+  // counts, unchanged), the deferred bucket exactly the packed expert names.
+  vllm::NemoChonkHostWeights weights =
+      vllm::LoadNemoChonkSafetensors(config, *owned, owned);
+  CHECK(weights.load_layer_experts != nullptr);
   CHECK(weights.accounting.loaded == expected.loaded);
+  CHECK(weights.accounting.Deferred() ==
+        expected.deferred.at(vllm::NemoChonkTensorClass::kMoeExperts));
   CHECK(weights.accounting.Skipped() == expected_skipped);
   REQUIRE(weights.accounting.skipped.size() == expected.skipped.size());
   for (const auto& [tensor_class, count] : expected.skipped) {
@@ -278,79 +326,161 @@ TEST_CASE("NemoChonk real checkpoint: registered load-through and census "
     REQUIRE(it != weights.accounting.skipped.end());
     CHECK(it->second == count);
   }
+  CHECK(weights.accounting.loaded + weights.accounting.Deferred() +
+            weights.accounting.Skipped() == kPinnedTensorCount);
   CHECK(weights.materialized);
 
-  // Host-weight identity: the reader is the ONE host reader both destinies
-  // run (a TT-destined source differs only in the queue pointer the loader
-  // ignores), so a second read must be byte-identical. A full second copy
-  // would double the ~381 GB resident; compare the full metadata and a fixed
-  // stride sample of every large buffer instead.
-  vllm::NemoChonkHostWeights again = vllm::LoadNemoChonkSafetensors(config, shards);
-  CHECK(again.accounting.loaded == weights.accounting.loaded);
-  CHECK(again.accounting.skipped == weights.accounting.skipped);
-  CHECK(again.dtype == weights.dtype);
-  CHECK(again.blocks.size() == weights.blocks.size());
-  auto same = [](const std::vector<float>& a, const std::vector<float>& b) {
-    if (a.size() != b.size()) return false;
-    size_t stride = std::max<size_t>(1, a.size() / 4096);
-    for (size_t i = 0; i < a.size(); i += stride) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  };
-  CHECK(same(weights.embed, again.embed));
-  CHECK(same(weights.output, again.output));
-  CHECK(same(weights.final_norm, again.final_norm));
-  for (size_t b = 0; b < weights.blocks.size(); ++b) {
-    // Spot the block's routed experts (the MXFP4-dequantized buffers) and the
-    // GDP mixer: the classes the real bytes exercise.
-    const auto& w = weights.blocks[b].moe.experts;
-    const auto& g = again.blocks[b].moe.experts;
-    REQUIRE(w.size() == g.size());
-    for (size_t e = 0; e < w.size(); e += 64) {
-      CHECK(same(w[e].w1, g[e].w1));
-      CHECK(same(w[e].w2, g[e].w2));
-    }
-    CHECK(same(weights.blocks[b].gdp.wq, again.blocks[b].gdp.wq));
-  }
+  // ValidateWeights accepts the deferred contract on the real weights.
+  REQUIRE_NOTHROW(vllm::NemoChonkValidateWeights(config, weights));
 
-  // The TT-destined source (a constructed TT queue in the source) loads
-  // identically - the queue pointer is ignored by this host-only arm.
-  if (vt::TryGetBackend(vt::DeviceType::kTENSTORRENT) != nullptr) {
-    vt::Queue tt{vt::Device{vt::DeviceType::kTENSTORRENT, 0}, nullptr};
-    vllm::ModelSource tt_source = vllm::ModelSource::FromSafetensors(shards, &tt);
-    std::unique_ptr<vllm::LoadedModel> tt_model = vllm::ModelRegistry::Load(hf, tt_source);
-    CHECK(tt_model->registration().architecture == "NemoChonkForCausalLM");
-
-    // The real model's first Forward refuses at the first DSA sublayer with
-    // the BYTE-IDENTICAL message on a CPU queue and a TENSTORRENT queue.
-    vllm::v1::CommonAttentionMetadata attn_meta{};
-    vllm::v1::GDNAttentionMetadata gdn_meta{};
-    const std::vector<int32_t> tokens{1, 2, 3};
-    std::vector<int32_t> positions(tokens.size());
-    for (size_t i = 0; i < positions.size(); ++i) positions[i] = static_cast<int32_t>(i);
-    std::vector<vllm::PagedKvCache> no_kv;
-    std::vector<vllm::GdnStateCache> no_gdn;
-    std::vector<int32_t> no_indices;
-    std::string cpu_thrown, tt_thrown;
-    try {
-      vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
-      const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
-                                       no_kv,  no_gdn,    hf,         cpu, no_indices};
-      (void)vllm::ModelRegistry::Forward(*model, in);
-    } catch (const std::exception& e) {
-      cpu_thrown = e.what();
+  // THE STREAMING WINDOW at the real scale: the first MoE storage sublayer,
+  // derived from the INDEX itself - the fork stores a block's MoE tensors
+  // under its MIXER's sublayer (map_ml5_weight_name), so the first `E` of the
+  // pattern (6, attached to the first `*` block) is skip-accounted with that
+  // block and the first streamed block is block_of_sublayer[7], the first
+  // GDP-MoE block. Materialize it (512 experts, ~13 GB f32), compare expert
+  // 0's bytes against the eager primitive DequantMxfp4ToF32 on the SAME
+  // packed mmap bytes (the eager path's own dequant - the identity oracle a
+  // full eager load cannot be on this host), free, REPEAT, compare again
+  // (determinism at the real checkpoint), free.
+  std::string moe_prefix;
+  for (const std::string& n : names) {
+    const size_t experts_mark = n.find(".experts.");
+    if (experts_mark == std::string::npos || !n.size() ||
+        n.compare(n.size() - 7, 7, ".weight") != 0) {
+      continue;
     }
-    try {
-      const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
-                                       no_kv,  no_gdn,    hf,         tt,  no_indices};
-      (void)vllm::ModelRegistry::Forward(*tt_model, in);
-    } catch (const std::exception& e) {
-      tt_thrown = e.what();
+    // A DSA block's own MoE (the `E` attached to a `*`) is skip-accounted
+    // whole with its block; the first STREAMED block is a GDP-MoE one.
+    const size_t dot1 = n.find('.');
+    const int64_t sub =
+        std::stoll(n.substr(dot1 + 1, n.find('.', dot1 + 1) - dot1 - 1));
+    const int64_t blk = config.schedule.block_of_sublayer[static_cast<size_t>(sub)];
+    if (config.schedule.mixer_types[static_cast<size_t>(blk)] != "linear_attention") {
+      continue;
     }
-    REQUIRE_FALSE(cpu_thrown.empty());
-    CHECK(cpu_thrown == tt_thrown);
-    CHECK(cpu_thrown.find("sublayer 5") != std::string::npos);
-    CHECK(cpu_thrown.find("DSA") != std::string::npos);
+    moe_prefix = n.substr(0, experts_mark) + ".experts.0.";  // e.g. layers.7.experts.0.
+    break;
   }
+  REQUIRE_MESSAGE(!moe_prefix.empty(), "the real index carries no routed expert");
+  const size_t first_dot = moe_prefix.find('.');
+  const int64_t moe_sublayer =
+      std::stoll(moe_prefix.substr(first_dot + 1, moe_prefix.find('.', first_dot + 1) - first_dot - 1));
+  const int64_t moe_block = config.schedule.block_of_sublayer[static_cast<size_t>(moe_sublayer)];
+  REQUIRE(config.schedule.ffn_types[static_cast<size_t>(moe_block)] == "moe");
+  REQUIRE(config.schedule.mixer_types[static_cast<size_t>(moe_block)] == "linear_attention");
+  vllm::NemoChonkMoEWeights& moe = weights.blocks[static_cast<size_t>(moe_block)].moe;
+  REQUIRE(moe.experts.empty());
+  weights.load_layer_experts(moe_block, moe);
+  REQUIRE(moe.experts.size() == static_cast<size_t>(config.moe.num_experts));
+  {
+    // The same name map walk the reader's own branches do.
+    const std::string& prefix = moe_prefix;
+    const vllm::SafetensorsFile* packed_shard = nullptr;
+    std::string packed_name;
+    for (const auto& shard : *owned) {
+      for (const std::string& n : shard.Names()) {
+        if (n.rfind(prefix, 0) == 0 && n.size() > prefix.size() &&
+            n.compare(prefix.size(), std::string::npos, "w1.weight") == 0) {
+          packed_shard = &shard;
+          packed_name = n;
+          break;
+        }
+      }
+      if (packed_shard != nullptr) break;
+    }
+    REQUIRE_MESSAGE(packed_shard != nullptr, "no packed expert under " << prefix);
+    const vllm::StTensor& packed = packed_shard->Get(packed_name);
+    const vllm::StTensor& scale = packed_shard->Get(packed_name + "_scale");
+    REQUIRE(packed.shape.size() == 2);
+    const int64_t out_dim = packed.shape[0];
+    const int64_t in_dim = packed.shape[1] * 2;
+    std::vector<float> reference(static_cast<size_t>(out_dim * in_dim));
+    vllm::DequantMxfp4ToF32(packed.data, scale.data, out_dim, in_dim, reference.data());
+    CHECK(moe.experts[0].w1.size() == reference.size());
+    size_t stride = std::max<size_t>(1, reference.size() / 4096);
+    size_t mismatches = 0;
+    for (size_t i = 0; i < reference.size(); i += stride) {
+      if (std::memcmp(&moe.experts[0].w1[i], &reference[i], sizeof(float)) != 0) ++mismatches;
+    }
+    CHECK(mismatches == 0);
+    MESSAGE("W6 streaming window: block " << moe_block << " materialized, expert 0 ("
+            << moe.experts[0].w1.size() << " floats) byte-matches the eager primitive");
+  }
+  vllm::NemoChonkFreeLayerExperts(&moe);
+  CHECK(moe.experts.empty());
+  weights.load_layer_experts(moe_block, moe);
+  REQUIRE(moe.experts.size() == static_cast<size_t>(config.moe.num_experts));
+  {
+    // The REPEAT materialization must reproduce the same bytes (a stride
+    // sample - the dequant is a pure function of the mmap bytes).
+    const std::string& prefix = moe_prefix;
+    const vllm::SafetensorsFile* packed_shard = nullptr;
+    std::string packed_name;
+    for (const auto& shard : *owned) {
+      for (const std::string& n : shard.Names()) {
+        if (n.rfind(prefix, 0) == 0 && n.size() > prefix.size() &&
+            n.compare(prefix.size(), std::string::npos, "w1.weight") == 0) {
+          packed_shard = &shard;
+          packed_name = n;
+          break;
+        }
+      }
+      if (packed_shard != nullptr) break;
+    }
+    REQUIRE_MESSAGE(packed_shard != nullptr, "no packed expert under " << prefix);
+    const vllm::StTensor& packed = packed_shard->Get(packed_name);
+    const vllm::StTensor& scale = packed_shard->Get(packed_name + "_scale");
+    const int64_t out_dim = packed.shape[0];
+    const int64_t in_dim = packed.shape[1] * 2;
+    std::vector<float> reference(static_cast<size_t>(out_dim * in_dim));
+    vllm::DequantMxfp4ToF32(packed.data, scale.data, out_dim, in_dim, reference.data());
+    size_t stride = std::max<size_t>(1, reference.size() / 4096);
+    size_t mismatches = 0;
+    for (size_t i = 0; i < reference.size(); i += stride) {
+      if (std::memcmp(&moe.experts[0].w1[i], &reference[i], sizeof(float)) != 0) ++mismatches;
+    }
+    CHECK(mismatches == 0);
+  }
+  vllm::NemoChonkFreeLayerExperts(&moe);
+  CHECK(moe.experts.empty());
+
+  // THE BOTH-ARMS DSA REFUSAL on the real weights, through the registered
+  // entry: the SAME deferred model forwarded on a CPU queue input dispatches
+  // the CPU arm (NemoChonkForward - the CPU row's own forward, unchanged),
+  // and on the TT queue input dispatches the TT arm. Both refuse at the
+  // first DSA sublayer BEFORE any MoE block (the first `E` attaches to the
+  // first `*` block), so neither touches a streamed expert, and the refusal
+  // messages are byte-identical.
+  vllm::v1::CommonAttentionMetadata attn_meta{};
+  vllm::v1::GDNAttentionMetadata gdn_meta{};
+  const std::vector<int32_t> tokens{1, 2, 3};
+  std::vector<int32_t> positions(tokens.size());
+  for (size_t i = 0; i < positions.size(); ++i) positions[i] = static_cast<int32_t>(i);
+  std::vector<vllm::PagedKvCache> no_kv;
+  std::vector<vllm::GdnStateCache> no_gdn;
+  std::vector<int32_t> no_indices;
+  vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  std::string cpu_thrown, tt_thrown;
+  try {
+    const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
+                                     no_kv,  no_gdn,    hf,         cpu, no_indices};
+    (void)vllm::ModelRegistry::Forward(*tt_model, in);
+  } catch (const std::exception& e) {
+    cpu_thrown = e.what();
+  }
+  try {
+    const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
+                                     no_kv,  no_gdn,    hf,         tt,  no_indices};
+    (void)vllm::ModelRegistry::Forward(*tt_model, in);
+  } catch (const std::exception& e) {
+    tt_thrown = e.what();
+  }
+  REQUIRE_FALSE(cpu_thrown.empty());
+  REQUIRE_FALSE(tt_thrown.empty());
+  CHECK(cpu_thrown == tt_thrown);
+  CHECK(cpu_thrown.find("sublayer 5") != std::string::npos);
+  CHECK(cpu_thrown.find("DSA") != std::string::npos);
+  MESSAGE("W6 both-arms refusal: byte-identical at sublayer 5 (", cpu_thrown.size(),
+          " bytes); peak RSS after the forwards ", (PeakRssKb() / (1024.0 * 1024.0)), " GB");
 }
