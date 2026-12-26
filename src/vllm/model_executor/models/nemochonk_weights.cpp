@@ -64,15 +64,30 @@ std::vector<float> DenseToF32(const std::string& name, const StTensor& t) {
 }
 
 // A 2-D weight as f32, dequantized when an MXFP8 `qscale_weight` sidecar exists.
+// Two published arms exist (the W6 real-checkpoint load is the first reader of
+// the second):
+//  - F8_E4M3 packed + E8M0 `qscale_weight` at [out, in/32]: the fp8 block
+//    decode (the W1 spec's MXFP8 arm).
+//  - BF16 + F32 `qscale_weight` at [out, in/32]: the REAL consolidated
+//    checkpoint's dense/shared/GDP linears publish bf16 weights beside F32
+//    (ue8m0-valued) scales. The fork's `prepare_ml5_weights`
+//    (mistral_large5/nvidia/model.py:915) quantizes such pairs to MXFP8 on
+//    the fly for its GPU-serving arm; the host reference reads the bf16
+//    values AS THEY STAND and consumes the sidecar (shape-verified, never
+//    applied). Quantizing here to mirror the fork's served numerics is the
+//    mxfp8-requant Owed item (ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ wave
+//    records), not this reader's behavior.
 std::vector<float> LinearToF32(const std::string& name, const StTensor& w, const StTensor* qscale) {
   VT_CHECK(w.shape.size() == 2, "NemoChonk weights: '" + name + "' is not a 2-D linear weight");
   const int64_t n = w.shape[0];
   const int64_t k = w.shape[1];
   if (qscale == nullptr) return DenseToF32(name, w);
-  VT_CHECK(w.dtype == "F8_E4M3",
-           "NemoChonk weights: '" + name + "' carries a qscale_weight but is not F8_E4M3");
   VT_CHECK(qscale->shape.size() == 2 && qscale->shape[0] == n && qscale->shape[1] == (k + 31) / 32,
            "NemoChonk weights: '" + name + "' qscale_weight is not [out, in/32]");
+  if (w.dtype == "BF16") return DenseToF32(name, w);
+  VT_CHECK(w.dtype == "F8_E4M3",
+           "NemoChonk weights: '" + name + "' carries a qscale_weight but is neither the "
+           "published BF16 nor the F8_E4M3 arm");
   std::vector<float> out(static_cast<size_t>(n * k));
   // The checkpoint's quantization block is 1 out x 32 in with ue8m0 scales
   // (params.json). Reuses the tree's block-fp8 decoder.

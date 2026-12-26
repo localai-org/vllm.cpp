@@ -31,6 +31,7 @@
 #include "vllm/model_executor/models/nemochonk.h"
 #include "vllm/model_executor/models/nemochonk_forward.h"
 #include "vllm/model_executor/models/nemochonk_weights.h"
+#include "vt/dtype.h"  // F32ToBF16 / BF16ToF32 (the real BF16 dense arm's bytes)
 
 namespace {
 
@@ -1545,4 +1546,45 @@ TEST_CASE("NemoChonk W6 deferred reader on the tiny fixture: the whole expert "
   // The GDP-only block (no MoE FFN) has nothing to stream.
   deferred.load_layer_experts(3, deferred.blocks[3].moe);
   CHECK(deferred.blocks[3].moe.experts.empty());
+}
+
+TEST_CASE("NemoChonk W6 reader: the real checkpoint's BF16 + F32-qscale "
+          "dense arm reads the bf16 values and consumes the sidecar") {
+  // The real consolidated checkpoint publishes its dense/shared/GDP linears
+  // as BF16 weights beside F32 (ue8m0-valued) `qscale_weight` sidecars -
+  // the fork quantizes such pairs to MXFP8 on the fly for its GPU-serving
+  // arm (mistral_large5/nvidia/model.py:915, prepare_ml5_weights); the host
+  // reference reads the bf16 values as they stand. The W5 census stubs
+  // assumed the F8_E4M3 arm for every sidecar'd linear and the real bytes
+  // never reached the reader until the W6 load-through leg first ran.
+  const NemoChonkConfig config = vllm::ParseNemoChonkParamsFile(FixturePath("params.json"));
+  const std::vector<float> values = Fill(64, 7);
+  FixtureTensor weight;
+  weight.name = "layers.1.ffn.ffn.w1.weight";
+  weight.dtype = "BF16";
+  weight.shape = {2, 32};
+  weight.bytes.resize(128);
+  for (size_t i = 0; i < 64; ++i) {
+    const uint16_t bf16 = vt::F32ToBF16(values[i]);
+    weight.bytes[2 * i] = static_cast<uint8_t>(bf16 & 0xff);
+    weight.bytes[2 * i + 1] = static_cast<uint8_t>(bf16 >> 8);
+  }
+  FixtureTensor scale;
+  scale.name = "layers.1.ffn.ffn.w1.qscale_weight";
+  scale.dtype = "F32";
+  scale.shape = {2, 1};  // [out, in/32]: the pairing the reader verifies
+  scale.bytes.assign(8, 0x7f);  // ue8m0-valued floats; consumed, never applied
+  const TempSafetensors shard({weight, scale});
+  std::vector<SafetensorsFile> shards;
+  shards.push_back(shard.Open());
+  const NemoChonkHostWeights w = vllm::LoadNemoChonkSafetensors(config, shards);
+  REQUIRE(w.blocks[static_cast<size_t>(config.schedule.block_of_sublayer[1])].dense_w1.size() == 64);
+  const NemoChonkBlockWeights& bw =
+      w.blocks[static_cast<size_t>(config.schedule.block_of_sublayer[1])];
+  for (size_t i = 0; i < 64; ++i) {
+    CHECK(bw.dense_w1[i] == vt::BF16ToF32(vt::F32ToBF16(values[i])));
+  }
+  CHECK(w.accounting.loaded == 2);  // the weight AND its consumed sidecar
+  CHECK(w.accounting.Deferred() == 0);
+  CHECK(w.accounting.Skipped() == 0);
 }
