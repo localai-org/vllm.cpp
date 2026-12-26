@@ -152,15 +152,92 @@ the recorded default in `.agents/developer-preferences.md`.
 
 ## Owed
 
+- NEW this wave: the mxfp8-requant arm — the fork's `prepare_ml5_weights`
+  (`mistral_large5/nvidia/model.py:915`) quantizes the published BF16 +
+  F32-qscale linear pairs to MXFP8 on the fly and SERVES those fp8
+  weights; the host reader (this wave) reads the bf16 values as they
+  stand and consumes the sidecar. Mirroring the fork's served numerics
+  means porting `quantize_weight_to_mxfp8` + `mxfp8_scale_exponents`
+  with a byte-exact gate against the fork's own function on real bytes.
+  It is the numerics surface the real-weights token gate will measure
+  against, so it lands before or with that gate, not silently.
 - Unchanged from W5 and earlier: DSA support (next wave — the refusal
   blocks the token gate beyond sublayer 5), the real-weights token
   gate (this wave unblocks its memory prerequisite), MTP, FP8 KV,
   MXFP4 keep-quant, vision, device o_norm/decay-beta carriers, the
   loader engine-serve half.
 
+## Evidence
+
+Landed 2026-12-26 on this branch (8 implementation commits, red-first).
+Gate lines, this host:
+
+- The deferred-mode unit gate: RED first (`4947f69b8`,
+  `REQUIRE(load_layer_experts != nullptr)` failing in both cases for the
+  one intended reason — no deferred mode), GREEN after the reader
+  (`7839f609c`): 2 cases 270|270. The full reader binary
+  `test_nemochonk_forward` 20 cases 59434|59434 (base 59096 + exactly
+  the wave's 338 new assertions).
+- THE REAL-CHECKPOINT LOAD-THROUGH (the W5 capacity blocker, discharged):
+  `test_nemochonk_realckpt` case 1 (identity + census) 77|77 unchanged;
+  the opt-in leg (`NEMOCHONK_REALCKPT_LOAD=1`) RUNS — duration 59.8 s,
+  peak RSS 26.57 GB (VmHWM, asserted < 200 GB; the packed bytes never
+  copy — the mmap is the storage), census ledger 60,861 total with
+  deferred = 20,480 packed expert names (20 GDP-MoE sublayers x 512
+  experts x w1+w2; the 8 DSA-MoE sublayers skip-accounted whole, the
+  counted classes byte-equal to W5's), zero unaccounted; the streaming
+  window materialized block 8 (512 experts, 3,145,728 f32 values for
+  expert 0) BYTE-IDENTICAL to the eager primitive
+  `DequantMxfp4ToF32` on the same packed mmap bytes, freed, re-materialized,
+  byte-identical again; the both-arms DSA refusal at sublayer 5 through
+  `ModelRegistry::Forward` on the same registered deferred model is
+  byte-identical (271 bytes). sha256 step 0 re-run: all six match the
+  W0/W5 pin.
+- `test_nemochonk_tt` 3 cases 50|50 under the device ritual — the
+  synthetic token gate with the TT model loading DEFERRED (OWNED shards
+  + TT load queue): greedy tokens 10, 2, 3 token-exact vs the eager CPU
+  arm, so the deferred plumbing is the only thing the gate can see and
+  it did not move.
+- `test_nemochonk` 238|238, `test_model_registry` 1299|1299,
+  `test_nemochonk_forward` 59434|59434 — the CPU arm unchanged.
+- FULL `test_tenstorrent_backend` (ritual): 146 cases, 143 passed, 3
+  failed — the DISPOSITIONED family and nothing else: `kMatmulBT M=9
+  bfp8 with unsynced staging temporary` (the M=9 staging intermittent),
+  `TT-PA-SMALL-WINDOW W1: RAC-seeded sweep with the program cache` and
+  `batched decode RAC is capture-safe (num_slots=2)` (the two
+  SMALL-WINDOW / RAC capture-safe intermittents). No deviation outside
+  that family. Canaries and the sanitized FULL: measured in this wave's
+  device window and recorded with the row's final gate lines (the PR
+  body carries them; see the row records for the values).
+
+Three real-bytes discoveries the leg surfaced (each fixed in this wave,
+each gated):
+
+1. The real dense/shared/GDP linears are BF16 + F32 `qscale_weight`
+   sidecars ([out, in/32]); there is no F8_E4M3 linear in the artifact.
+   The reader decoded by the stub's F8 assumption and refused. Now it
+   verifies the pairing and decodes by the weight's own dtype; the fork's
+   on-the-fly MXFP8 requant of such pairs (model.py:915) is the NEW Owed
+   item above, not silent behavior. (`c37eac0ed`)
+2. A DSA block is skip-accounted whole, so its host store is legitimately
+   empty — and both forwards read it BEFORE refusing. The refusal now
+   fires first on both arms (identical message; every previously runnable
+   config is DSA-free, where the moved check is a no-op), and
+   `NemoChonkValidateWeights` skips a DSA block whole for the same
+   reason. (`5fbd24a20`)
+3. `NemoChonkLoadCensus::loaded` existed without a writer (the W5 leg
+   that asserts it had never run); the reader now records its consumed
+   count, and the deferred ledger completes the invariant
+   `loaded + Deferred() + Skipped() == tensor count`. (`7839f609c`)
+
 ## Now
 
-Spec authored 2026-12-26 on branch
-`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w6-stream` (base `58b2fe166`,
-origin/main tip). Implementation is the next lane; the implementer
-claims fresh.
+LANDED 2026-12-26 on this branch (the implementation is on
+`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w6-stream`, one pull request per
+the recorded default; do not open it from this lane). The W5 capacity
+blocker is discharged: the real-checkpoint load leg runs deferred on this
+host at 26.57 GB peak, census identical to W5, both arms refusing
+byte-identically at sublayer 5. The token gate beyond that refusal stays
+Owed with DSA (next wave), now with the mxfp8-requant Owed item beside it.
+The CPU arm is untouched: its materialization policy is eager, its
+forward is byte-identical, and its gate lines did not move.
