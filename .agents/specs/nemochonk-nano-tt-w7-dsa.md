@@ -1,0 +1,481 @@
+# NemoChonk TT W7: the DSA indexer and sparse MQA — CPU-first, device gates queued
+
+Row `NEW-CANDIDATE-PORTS`. This wave's issue is
+`ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T`. The W6 issue
+`ISSUE-LOCAL-01MASV05W0Y4ZMSQPRD3NG4ZNZ` carries the dated W7-scoped pointer;
+the W5 issue `ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09`, the W4 issue
+`ISSUE-LOCAL-01MAK08TZ29YB9WWFA6PJFCCQP` and the census issue
+`ISSUE-LOCAL-01MA2SPB8X8400JB2K9JQ04ZKN` are the earlier evidence; the loader
+serve half stays owned by `ISSUE-LOCAL-01MA7KVDZ02818NQF353P7S424`. Base
+`d2da6120a` (`origin/main`, which carries the landed W1-W5 waves). Branch
+`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w7-dsa`, worktree `/tmp/nk-w7`.
+
+**Device constraint governing this spec: the P150 (card 0) is held by another
+session's work for a while. Every gate below is CPU-FIRST — runnable now on a
+CPU-only host — and the device gates are QUEUED for the next card window. No
+device run is an immediate step of this wave.**
+
+## Scope
+
+W1-W6 refuse every DSA sublayer by name on both arms: the forward's
+`NemoChonkRefuseDsa` (`nemochonk_forward.cpp:442-447`, fired in the block loop
+at `:597`) and the reader's whole-block skip
+(`nemochonk_weights.cpp:214-222` — every tensor under a non-`linear_attention`
+block is classified, COUNTED against the W0 census, and never read). Both arms
+stop at sublayer 5, the first `*` in the published schedule, so the
+real-weights token gate (the W5 `## Owed` capstone) has never produced a token.
+W6's `## Owed` names DSA as the next wave.
+
+### The census verification (the wave's first work item — DONE, CPU-only, 2026-12-27)
+
+W6's records say the 8 DSA blocks are "skip-accounted EMPTY". The scan
+(`.agents/evidence/nemochonk-tt-w7-census-20261227/`, read-only safetensors
+header scan over the pinned artifact, 60,861 tensors, no values read) answers
+what that means:
+
+- **A DSA block is not empty; its emptiness is a reader policy.** Each of the
+  8 DSA sublayers (megatron indices 5, 12, 21, 30, 39, 48, 57, 64) carries 16
+  attention tensors (128 total) that `nemochonk_weights.cpp:219-222` declines,
+  so the block's HOST STORE is legitimately empty.
+- Per DSA sublayer: 8 indexer tensors — `attention.indexer.k_norm.{weight,bias}`
+  BF16 [128], `q_input_norm.{weight,bias}` BF16 [3072], `weights_proj.weight`
+  BF16 [4, 3072], `wk.weight` BF16 [128, 3072], `wq_b.weight` BF16 [512, 3072],
+  `wq_b.qscale_weight` F32 [512, 96] — the W0 census row "DSA indexer tensors
+  64 == 8 x 8"; plus 4 MQA weights + 4 F32 qscale sidecars — `wq` BF16
+  [4096, 3072] + F32 [4096, 96], `wk`/`wv` BF16 [256, 3072] + F32 [256, 96],
+  `wo` BF16 [3072, 4096] + F32 [3072, 128] — the W0 row "attention qscale
+  (DSA only) 32 == 8 x 4", with the weights joining the "160 == 40 x 4" row
+  alongside the GDP layers'. Each DSA sublayer also carries its full MoE FFN
+  inventory (2,048 expert tensors, gate, router_biases, shared/routed-latent/
+  shortcut members), all inside the whole-block skip.
+- The 8 off-census `attention.indexer.*` tensors live on `mtp_layers.0` (the
+  MTP draft's own DSA indexer, incl. one qscale). They belong to the refused
+  `kMtp` class, not the trunk DSA census; the per-class counts reconcile
+  exactly once excluded. The un-skip below must NOT absorb them.
+- **So the refusal is about compute AND data.** DSA support must LOAD the 16
+  attention tensors per DSA sublayer (plus the block's MoE inventory for its
+  FFN stage) and must COMPUTE the indexer score + top-k + the sparse MQA over
+  the selected positions. Both halves are in scope; neither exists today.
+
+IN (each gated separately):
+
+1. The reader un-skip: DSA blocks load (16 attention tensors; the MoE stage
+   rides the W6 deferred mechanism), census stays zero-unaccounted, the skip
+   counts move by exactly the un-skipped names, the W0 equality is preserved
+   class-for-class.
+2. The CPU arm's DSA mixer: indexer + top-k + sparse MQA mirroring the fork's
+   non-FP8 branch (below), in `nemochonk_forward.cpp` behind the same block
+   dispatch, replacing the `:597` refusal on the CPU row only.
+3. The TT arm's DSA composition: score/selection staged per the in-tree host
+   selection pattern, the consumer restricted reads per the gather-attention
+   pattern — the device gates for it are QUEUED, not run in this window.
+4. The refusal narrowing, staged with the arms: the CPU refusal lifts when
+   work item 2 gates green; the TT refusal narrows to the not-yet-gated parts
+   only if its queued gates have not run — a config that reaches a TT DSA
+   block before the device gates run still refuses BY NAME with the same
+   message contract.
+
+OUT (named, so they are not discovered later): the FP8-indexer arm and the
+FP8-KV-cache arm (both `true` at the pin — the fork SERVES them; owed below),
+MTP (whose draft layer carries its own DSA indexer — the `mtp_layers.0` 8
+tensors stay `kMtp`-skipped), FP8 KV, MXFP4 keep-quant, the mxfp8-requant Owed
+item (W6), the vision tower, GGUF k-quants, the engine serve half, any
+throughput claim.
+
+## Upstream chain
+
+Primary reference: the Mistral vLLM fork
+`mistral/Mistral5-NemoChonk-Preview` @
+`16916ca8d880553d3fa46e40715654c1b6d2f2c3`
+(`.agents/oracles/mistral5-vllm-fork.md`), read from `/tmp/nemochonk-fork` at
+that head (re-verified this session; head prints `16916ca8`). Every cite below
+was read in full at that head for this spec.
+
+- `vllm/models/mistral/mistral_large5/nvidia/model.py:526-529`: the mixer
+  dispatch — `MistralGDPAttention` takes `(positions, normed,
+  qkv_gate_input=linear_input)`; EVERYTHING ELSE is `MistralSparseMQAAttention`
+  taking `(linear_input, normed_hidden_states=normed)`: the pre-norm stream
+  feeds qkv, the NORMED stream feeds the indexer.
+- `nvidia/indexer.py:570-632` `MistralLarge5Indexer.__init__`:
+  `n_heads = index_n_heads` (4), `head_dim = index_head_dim` (128),
+  `topk_tokens = index_topk` (2048), `is_fp8 = dsa_fp8_indexer` defaulting
+  TRUE (`:588`), `weights_scale = head_dim**-0.5 * n_heads**-0.5` (`:625`);
+  `q_input_norm = LayerNorm(3072, eps=1e-6)` (`:608` — mean-subtracted,
+  BIASED: a LayerNorm, not the trunk RMSNorm), `wq_b` 3072 -> 4 x 128 =
+  512 (`:609-615`), `wk_weights_proj` 3072 -> [head_dim=128, n_heads=4]
+  MERGED (`:616-623`; the checkpoint consolidates it as the two tensors
+  `wk.weight` [128, 3072] and `weights_proj.weight` [4, 3072]),
+  `k_norm = LayerNorm(128, eps=1e-6)` (`:624`).
+- `indexer.py:657-704` the indexer forward: `q_input_norm` -> `wq_b` ->
+  `view(-1, n_heads, head_dim)` (`:658-660`); `wk_weights_proj` split into
+  index-k [128] and per-head weights [4] (`:661-662`); the NON-FP8 branch —
+  the branch this wave mirrors — is `k = k_norm(k)` (`:685`), `weights *=
+  weights_scale` (`:692`), `indexer_op(hidden, q, k, weights)` (`:693`); the
+  FP8 branch quantizes q per-token-group of 128 with UE8M0 scales and folds
+  the scale into the weights (`:695-704`); the fused-CUDA path additionally
+  writes LayerNormed+FP8 K rows of `head_dim + head_dim//128*4` uint8 into the
+  self-addressed cache (`:463`, `:664-683`); the cache row is bf16
+  `head_dim` wide when not fp8 (`indexer_cache_row`, `:459-464`).
+- `csrc/cpu/sgl-kernels/paged_mqa_logits.cpp:118-126` the SCORE, no activation
+  anywhere: `score_sum = Σ_h dot(q[t,h,:], k[s,:]) * weight[t,h]`, then
+  `logits[t,s] = score_sum * k_scale[s]` (the k_scale term is the FP8 K-cache
+  row's scale; in the mirrored non-FP8 branch there is no k_scale).
+- `csrc/cpu/sgl-kernels/topk.cpp:650-652,671-690`: the fork's CPU top-k is a
+  min-heap over the row tail, hardcoded `kC4Topk = 512`; ties compare
+  `lhs.index > rhs.index` on equal scores — the LOWER index survives.
+- `vllm/model_executor/layers/sparse_attn_indexer.py:1701-1703`: the fork's
+  CPU indexer path ASSERTS `topk_tokens == 512`; the k=2048 the pinned
+  checkpoint declares is served on CUDA. The CUDA path is the behavioral
+  reference for k=2048; the CPU-path 512 is a harness limit, not a model
+  constant.
+- `nvidia/sparse_mqa.py:1-19` the consumer contract: the indexer writes
+  request-relative token positions into `layer.topk_indices_buffer`
+  (`[tokens, topk]` int32, -1 padded); each token's K and V live as one
+  `[K | V]` row of an ordinary paged cache; scores use the K half of the
+  SELECTED rows and the output is the softmax-weighted sum of the V halves;
+  `fp8_ds_mla` rows are 528 bytes with per-128 power-of-two scales (the owed
+  FP8-KV arm).
+- `sparse_mqa.py:718-813` `MistralSparseMQAAttention`: `qkv_proj` (`:740-749`),
+  `scaling = head_dim**-0.5` with the top-level `head_dim` 256 (`:737, :757`),
+  `o_proj` (`:759-767`), the indexer on the normed hidden (`:803-810`), the
+  backend attention over the selected set (`:780-794`). Shapes from the
+  checkpoint: `wq` [4096, 3072] = 16 query heads x 256; `wk`/`wv` [256, 3072]
+  = ONE shared KV head x 256 (MQA); `wo` [3072, 4096] = 16 x 256.
+- `vllm/transformers_utils/configs/mistral.py:911-916` the remap:
+  `index_topk = int(dsa["topk"])` (2048), `index_n_heads` (4),
+  `index_head_dim` (128), `dsa_fp8_indexer` default true,
+  `index_kv_dtype = "fp8"`; `:618-634` the `dsa.sharing` expansion (72 entries,
+  `full` exactly at the 8 DSA positions — the W0 census relation).
+
+Prior art OUTSIDE the tree: rapidtt (`~/Sources/rapidtt`) serves this model.
+`docs/engine.md:168`: the indexer projection chain runs FP32 on the SFPU and
+the Q·K dots on the matrix engine over MXFP4 inputs (exact); matrix-engine
+projections drop the FP32-reference top-k agreement to 499/512 worst-case,
+FP32 projections hold 510+/512 (measured). `docs/engine.md:245`: the TT FPU
+truncates inputs to 11 bits and aligns-then-rounds each 8-product group, so a
+single sum drifts ~3-5e-4 — WHICH CHANGES WHICH ITEMS A TOP-K SELECTS; the
+score chain must stay on the FP32 SFPU (or the host) on this substrate.
+`engine.md:187` confirms their serving choice `topk = 512` — rapidtt's choice,
+not the checkpoint's. Numerics stay fork-mirrored; their ADR-0008 near-tie
+divergences would be defects under our bar.
+
+In-tree prior art (verified at base `d2da6120a`):
+
+- `include/vt/ops.h:146-147` `kDsaIndexerLogits` / `kDsaTopkSelect`; `:672-674`
+  the logits op computes `sum_h fold[t,h] * ReLU(dot(q[t,h,:], k[s,:]))` over a
+  one-key-head MQA cache with per-query `[win_start, win_end)` windows; `:673`
+  `kDsaTopkSelect` is all-select-below-k / ties-to-the-lower-index /
+  ASCENDING-emission. `ops.h:2239-2255` `DsaIndexerLogitsArgs` carries
+  `softmax_scale`, `n_head_scale` and the optional `q_scale`; the unquantized
+  arm is what the dots3-note arms run.
+  `src/vt/cpu/cpu_dsa_indexer.cpp:74-86` the CPU kernels, registered at
+  `:184-185`.
+- **The seam does not yet express ML5's score.** `kDsaIndexerLogits` bakes a
+  ReLU into the per-head dots (`ops.h:673`); ML5 multiplies the RAW dot by the
+  weight (`paged_mqa_logits.cpp:118-126`). Per AGENTS.md "Shared seams" the
+  wave EXTENDS the op with a score-activation mode (`relu` keeps the DSv32
+  default and every existing call site; `none` is ML5's) rather than writing a
+  NemoChonk-private scorer. The CPU reference kernel grows the same mode so
+  the two arms cannot drift.
+- `src/vt/tenstorrent/tenstorrent_ops.cpp:4020-4046` the TT `kDsaTopkSelect`
+  arm is the HOST SELECTION (the device logits are read back once and the
+  registered CPU reference decides — the only device top-k at this pin is bf16
+  and tie-unspecified; "a device selection is OWED, not silently claimed"),
+  registered at `:4476-4479`; the same pattern stages TT
+  `kDsaIndexerLogits`. `kMoeRouterTopK` takes the same host selection for the
+  same reason (`:4048-4060`) — the W5b MoE-router precedent. `kLayerNorm` IS
+  registered on TT (`:4404-4405`), which serves the indexer's two LayerNorms;
+  `ops.h:278` and `:1192` the biased LayerNorm contract.
+- `src/vt/tenstorrent/tenstorrent_ops.cpp:4077-4090` TT
+  `kQwen4ExpQsaGatherAttention`: dense attention over ONLY the gathered rows —
+  the device runs the ADDRESS GATHER (one `ttnn::embedding` over the flattened
+  cache) so D2H traffic is proportional to the attended set, never kv_len
+  (llama.cpp #27739: a sparse MASK over a dense cache costs what dense
+  attention costs). `kPagedAttention` is registered on TT at `:4484` with its
+  implementation in `src/vt/tenstorrent/tenstorrent_paged.cpp` — the KV-read
+  path the sparse MQA consumer restricts.
+- The W4 TT arm (`nemochonk_tt_forward.cpp`, the `nemochonk_registry.cpp:106`
+  dispatch) is the composition home; the W1 MQA decode arm stays a mechanism
+  arm and does not serve DSA (W4 `## Scope` OUT).
+- The W6 branch (`83da8a603`, unmerged) carries the DSA-refusal-before-read
+  ordering fix (`5fbd24a20`), the per-layer deferred experts, and the W6 issue
+  file this branch copies. Merge dependency, below.
+
+## Our baseline
+
+The W6 records (branch `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w6-stream`) are
+the starting point: `test_nemochonk_tt` 3 cases 50|50 token-exact synthetic;
+realckpt case 1 77|77 with the opt-in load-through leg RUNNING (59.8 s, peak
+26.57 GB, census 60,861 with deferred = 20,480 and the 8 DSA-MoE sublayers
+skip-accounted whole, zero unaccounted); FULL `test_tenstorrent_backend`
+146|143+3 dispositioned; canaries w1 55|55, w2 188|188, w3 48|48;
+`test_nemochonk` 238|238, `test_model_registry` 1299|1299,
+`test_nemochonk_forward` 59434|59434. Standing items inherited: the
+full-suite rule (no regression vs base, the dispositioned set is the only
+allowed failures), the W2 `kGdpDeltaRule` q/k host-normalization adaptation,
+the staged host carriers (wide-residual scalars, decay/beta, o_norm group RMS,
+router post-processing), and the CPU arm's `RoundVec` rounding points as part
+of every oracle (`nemochonk_forward.cpp:40` and its block-loop call sites).
+
+## Port map
+
+1. `src/vllm/model_executor/models/nemochonk_weights.cpp`: the un-skip. A DSA
+   block's 16 attention tensors load through the existing BF16 + F32-qscale
+   dense arm (W6 discovery 1's decode-by-own-dtype reader); its MoE inventory
+   joins the deferred bucket the W6 mechanism already carries. The census
+   invariant (`loaded + Deferred() + Skipped() == tensor count`) is preserved;
+   the DSA skip buckets move by exactly the un-skipped names.
+2. `include/vt/ops.h` + `src/vt/cpu/cpu_dsa_indexer.cpp`: the
+   `kDsaIndexerLogits` score-activation mode (`relu` default, `none` for ML5)
+   in `DsaIndexerLogitsArgs` and both kernels. NO new OpId. NO change to any
+   existing call site's behavior.
+3. `src/vllm/model_executor/models/nemochonk_forward.cpp`: the CPU DSA mixer —
+   LayerNorm(3072) -> wq_b -> per-head q; wk -> index-k -> LayerNorm(128);
+   weights_proj -> per-head weights x `weights_scale`; `kDsaIndexerLogits`
+   (`none`) over the causal window; `kDsaTopkSelect` at k=2048; gather the
+   selected positions' K|V rows; softmax at 256^-0.5 over the selected set;
+   V-weighted sum; wo. Indexer reads the NORMED stream (`model.py:526-529`);
+   the block's rounding points mirror the CPU arm's `RoundVec` table.
+4. `src/vllm/model_executor/models/nemochonk_tt_forward.cpp`: the TT DSA
+   composition — projections through `kMatmulBT`, the two LayerNorms through
+   `kLayerNorm`, the score through `kDsaIndexerLogits` (host-staged at this
+   pin), the selection through `kDsaTopkSelect` (host), the consumer through
+   the gather-attention restricted-read pattern over the `kPagedAttention`
+   cache path. Host-staged stages are named in the arm, exactly as W4 named
+   its own.
+5. `nemochonk_registry.cpp` + the arm files: the staged refusal narrowing (IN
+   item 4). `tests/vllm/models/test_nemochonk_tt.cpp`: the `*`-pattern cases.
+6. Records: `docs/USAGE.md` and `docs/FEATURES.md` rows change in the same
+   change the refusal narrows; the census evidence dir (already committed with
+   this spec); the issue chains.
+
+## Tests to port
+
+Upstream defines no NemoChonk DSA unit test and its CPU indexer path is
+512-hardcoded (`sparse_attn_indexer.py:1701-1703`), so the oracle is a
+naive-double reference written independently in the test (the W2 pattern),
+cross-checked against the fork's formulas above. Each gated separately:
+
+| Case | Test | Oracle |
+|---|---|---|
+| 1 | the indexer score: per-head raw dot x weight, head-summed, NO activation, causal window, at synthetic shapes | the naive-double loop (W2 pattern), fork formula `paged_mqa_logits.cpp:118-126` |
+| 2 | the top-k: k < T, k >= T (all-select), ties (equal scores keep the lower index), -1 padding, ascending emission | `kDsaTopkSelect`'s recorded rule (`ops.h:673`) reconciled against `topk.cpp:671-677` |
+| 3 | the sparse MQA block: softmax at 256^-0.5 over ONLY the selected rows, V-weighted sum, wo | the naive-double reference |
+| 4 | the census: the DSA-block inventory (16 per sublayer, 128 total, dtype/shape classes, `mtp_layers.0` excluded) asserted against the real index; zero-unaccounted after the un-skip | this spec's committed scan (`.agents/evidence/nemochonk-tt-w7-census-20261227/`) |
+| 5 | reachability: a `*`-pattern synthetic config through `ModelRegistry::Forward` — the CPU queue DECODES through DSA blocks; the TT queue's state matches its staged refusal contract | the CPU arm (the W4 harness shape) |
+
+## Gates
+
+Correctness first. **Stage 1 (CPU-first, runnable NOW — this is the wave's
+measured core):** cases 1-5 green on CPU; red-first for the new unit gates
+(the oracle half lands first and is mutated against, not around); the
+mutation set per W4 discipline — at minimum: delete the production DSA call
+site (case 5 must go RED), re-arm the reader's whole-block skip (case 4 must
+go RED), swap the score activation to `relu` (case 1 must go RED), shift the
+top-k tie rule (case 2 must go RED) — each with byte-for-byte restores.
+FULL CPU tier: `test_nemochonk`, `test_nemochonk_forward`,
+`test_model_registry` at their baselines; every DSA-free config's gate lines
+unchanged.
+
+**Stage 2 (QUEUED — the next card window; NOT an immediate step).** Card 0
+(the P150) is held by another session; a lift notice is expected. At window
+open: `rc devices` / the standing lease-and-ritual check, then `flock -x
+"$HOME/gpu.lock"`; `luwen reset` + 15 s settle; `/dev/shm/TT_UMD_LOCK.*` +
+`tt_device_*_memory` cleanup; `~/.cache/tt-metal-cache/*` wipe; source-root
+CWD; `TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/libexec/
+tt-metalium`; `taskset -c 32-63`. Logs under `/tmp/nemochonk-tt-w7-logs/`.
+Queued device gates at the recorded baselines: `test_nemochonk_tt` (the
+`*`-pattern case token-exact vs the CPU arm, bands per the W4 policy — loose
+first, tightened to the measured table; baseline 3 cases 50|50 grows by the
+new cases), FULL `test_tenstorrent_backend` (the dispositioned set is the only
+allowed failures; baseline 146|143+3), canaries w1 55|55, w2 188|188, w3
+48|48, `test_nemochonk` 238|238, `test_model_registry` 1299|1299,
+`test_nemochonk_forward` (59434|59434 on the W6 branch state), sanitized FULL
+re-run once at HEAD, and the realckpt leg: sha256 step 0, load-through with
+peak RSS + census identical, the DSA refusal gone on BOTH arms at sublayer 5,
+and the real-weights CPU-vs-TT token gate this wave exists to unblock (the
+W5 `## Owed` capstone). If the window does not open, stage 1 stands as the
+wave's measured result and stage 2 remains queued with this gate list — that
+is a report, not a pass.
+
+Records gates: `scripts/agent-issue-index.py --refresh`,
+`scripts/check-agent-record.py`, `scripts/check-commit-style.py --range
+origin/main..HEAD`, `scripts/check-commit-trailers.py --range
+origin/main..HEAD`, `scripts/check-pr-size.py --base origin/main --head HEAD`,
+`scripts/agent-preflight.sh --staged` (`taskset -c 32-63`; the pwsh quirk is
+known and recorded).
+
+Build (stage 1 needs NO device): the plain CPU configure
+(`-DVLLM_CPP_TENSTORRENT=OFF` is enough for the CPU tier) plus the TT
+configure for the stage-2 window: `-DVLLM_CPP_TENSTORRENT=ON
+-DCMAKE_PREFIX_PATH="/tmp/ttmetal-freshen-20261218/install/lib64/cmake;/
+tmp/ttmetal-freshen-20261218/install/share/cmake"
+-DVLLM_CPP_WITH_DIARIZATION=OFF -DCMAKE_BUILD_TYPE=Release
+-DCMAKE_CXX_FLAGS=-Wno-error=deprecated-declarations -Wno-error=cpp` (the W4
+recorded deviations; re-check at build time and drop what the pin lane
+repaired).
+
+## Checkpoint pin
+
+Unchanged from W5 (`nemochonk-nano-tt-w5-realckpt.md:333-383`):
+`mistralai/NemoChonk-Nano-95B-A7B-Preview` @
+`9cd610c3f4de49ebdaed5ca745acee74757713d6`, staged at
+`/mnt/models-3/NemoChonk-Nano/NemoChonk-Nano-95B-A7B-Preview`, sha256-pinned
+(all six verified 2026-12-24 and re-verified at the W6 load-through). The
+census scan this spec commits read the SAME artifact read-only. Step 0 of
+every real-checkpoint run re-runs the sha256 verification.
+
+## Dependencies
+
+- The W1-W5 waves are landed on `origin/main` (verified at base `d2da6120a`).
+- **The W6 branch merge is a dependency of the DSA implementation**, for three
+  reasons: the DSA-refusal ordering fix (`5fbd24a20`) that the un-skip builds
+  on, the per-layer deferred experts the DSA MoE stage rides, and the W6
+  issue file this branch carries a copy of. If W6 has not merged when
+  implementation starts, the coordinator merges or rebases first; this spec's
+  base moves with that merge and the entry-state cites are re-verified then.
+- The pinned checkpoint (above) for cases 4-5 and the stage-2 real gates.
+- The pinned TT-Metal install (Substrate pin) for stage 2 only.
+- NO download, NO new hardware authorization. The device window consumes an
+  existing fleet device under the standing lease/ritual rules.
+
+## Work breakdown
+
+1. Census evidence (DONE — committed with this spec).
+2. The `kDsaIndexerLogits` activation mode + CPU kernel (red-first unit gate).
+3. The reader un-skip + census movement (case 4).
+4. The CPU DSA mixer + the naive-double unit gates + the `*`-pattern
+   reachability case (cases 1-3, 5) + the CPU refusal lift.
+5. The TT DSA composition (code + named host-staged stages) with its refusal
+   state per IN item 4.
+6. Stage-2 device window: the queued gate list above, run when the card
+   frees; the bands tightened from the measured table.
+7. Records: spec `## Evidence`/`## Now` updates at each stage; the W7 issue's
+   resolution; the W6 pointer already appended; USAGE/FEATURES rows; index
+   refresh.
+
+## Risks / decisions
+
+- **k is 2048, not 512.** The pinned `params.json` `dsa.topk` is 2048 (the
+  local parser caps at (0, 2048]); rapidtt serves 512 and the fork's CPU
+  kernel hardcodes 512 — both are serving/harness choices. The wave mirrors
+  the PIN (2048) and gates smaller k synthetically for speed. The fork's CPU
+  512 assert is recorded as a harness limit, never mirrored as a model
+  constant.
+- **The fork SERVES FP8 here.** `dsa.fp8_indexer`/`dsa.fp8_kv_cache` are true
+  at the pin; the fork's served numerics are the FP8 branches
+  (`indexer.py:695-704`, `sparse_mqa.py:15-18`). This wave mirrors the
+  non-FP8 branches as the REFERENCE semantics (same selection contract, bf16
+  cache rows per `indexer.py:464`) and claims NO fork-numerics parity: the
+  FP8-indexer and FP8-KV arms are owed, beside the W6 mxfp8-requant item, and
+  the real-weights fork-parity anchor waits for them.
+- **The ReLU seam difference is an extension, not a fork.** Writing a
+  NemoChonk-private score kernel beside `kDsaIndexerLogits` would be the
+  parallel path AGENTS.md forbids; the activation mode is the smallest
+  extension that keeps one path (the DSv32 default unchanged).
+- **The FP32 mandate is a staging decision on TT.** rapidtt's measurement says
+  the FPU's 11-bit truncation flips top-k selections; the TT arm therefore
+  stages the score/selection chain per the recorded host-selection pattern and
+  claims no device-SFPU execution it has not gated. A device SFPU arm is the
+  owed upgrade, gated in a device window.
+- **The selection's tie/emission order is reconciled, not assumed.**
+  `ops.h:673` records ties-to-lower-index + ascending emission; the fork's
+  heap (`topk.cpp:671-677`) must be proven equivalent (or the adaptation
+  recorded) before case 2 goes green — the consumer only needs the SET plus
+  the -1-padded buffer contract, but the gate pins whatever the implementation
+  claims.
+- **The un-skip must not weaken a refusal or the census.** Zero-unaccounted
+  holds; the `mtp_layers.0` indexer tensors stay `kMtp`-skipped; every
+  DSA-free config's behavior is byte-identical (the W6 ordering caution: a
+  moved check must be a no-op on every previously runnable config).
+- **The DSA MoE stage reuses the existing MoE arm** (shared/routed/shortcut
+  exactly as the M/E blocks run them); at the pinned scale it rides the W6
+  deferred mechanism. No new MoE path.
+- **bf16 rounding points stay part of the oracle** for the new block path.
+- The pin is not this wave's; a pin-caused red is reported, never repaired
+  silently here.
+
+## Stop conditions
+
+- A semantic difference the naive-double oracle cannot explain is a named
+  defect of the first run, not a scope change. Numerics are never faked.
+- A mutation that stays GREEN is a coverage hole, not a pass — including the
+  production-call-site mutation on the reachability case.
+- The census asserts fail on the real index (counts, dtypes, shapes, the
+  `mtp_layers.0` exclusion) — STOP at a named gap; the classifier grows only
+  with a W0-census-cited anchor.
+- This wave does not grow into MTP, the FP8 arms, MXFP4 keep-quant, the
+  vision tower, GGUF, or the engine serve; a discovery that forces one is a
+  NEEDS_DECISION report, not a silent scope change.
+- Fork-materiality (checked, resolved): the fork's DSA implementation is NOT
+  materially different from the W4-era assumption — `indexer.py` and
+  `sparse_mqa.py` exist at the cited lines with the cited roles. The two
+  scope-shaping facts this verification surfaced (k=2048; FP8-served) are
+  recorded above rather than hidden. Had the census shown DSA blocks carry NO
+  tensors, the wave would have been specced compute-only; it does not — both
+  halves are real.
+
+## Substrate pin
+
+The W1 spec is the authority; restated: advance target
+`9cca6a3e893c625085ba2b51efc9691eda72841e` (2026-12-18), source head built
+`6d4d8323dc5`, install `/tmp/ttmetal-freshen-20261218/install`, runtime root
+`TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/libexec/
+tt-metalium`, tree pin `src/vt/tenstorrent/tenstorrent_internal.h:138` still
+names `bfd2468bf19` (the advance lane owns the reconciliation). Stage 1 does
+not touch the substrate.
+
+## Git integration
+
+ONE pull request carrying this spec, the issues, the census evidence, the
+implementation and the records — the recorded default in
+`.agents/developer-preferences.md`. The coordinator may override before the
+PR opens; do not ask again for this row.
+
+## Owed
+
+- The FP8-indexer arm: per-token-group-of-128 E4M3 + UE8M0 scales
+  (`indexer.py:695-704`, `:92-105`) with a byte-exact gate against the fork's
+  own quant on real bytes — the pinned checkpoint SERVES this; it is the
+  numerics surface any real-weights fork-parity claim needs.
+- The FP8-KV-cache arm: the `fp8_ds_mla` 528-byte `[K | V]` rows with per-128
+  power-of-two scales (`sparse_mqa.py:15-18`) and the decode/prefill split the
+  docstring records.
+- The device (TT) indexer score/selection arm: SFPU-FP32 execution replacing
+  the host-staged default, gated in a device window (the rapidtt FP32 mandate
+  is the bar to beat, `engine.md:168,245`).
+- The real-weights fork-parity anchor for DSA numerics (rides the W6
+  mxfp8-requant Owed item and the two FP8 arms above).
+- Unchanged from W5/W6 and earlier: the engine serve half (the loader-wiring
+  issue, which the W1 CPU spec's `## Owed` owns —
+  `.agents/specs/nemochonk-nano-w1-cpu-text-forward.md`, the issue's one
+  owning spec), MTP (whose draft carries its own
+  DSA indexer), MXFP4 keep-quant, the vision tower, GGUF k-quants, EXL3/
+  NVFP4/FP8 weight arms, the device o_norm/decay-beta carriers, the
+  pinned-scale MoE carrier, the Tekken retention remainder.
+
+## Evidence
+
+The census verification, this session (2026-12-27, CPU-only, read-only):
+`.agents/evidence/nemochonk-tt-w7-census-20261227/` — `scan_dsa_headers.py`
+(the header-scan script), `scan_dsa_headers.out` (the full listing: pattern,
+the 8 DSA sublayer indices, the 16-tensor per-sublayer inventory with
+dtype/shape/bytes, the 128 total, the `mtp_layers.0` residue, the W0-census
+comparison), `NOTES.md` (the method and the conclusion). Every fork cite in
+this spec was read at head `16916ca8` this session; every in-tree cite was
+read at base `d2da6120a` this session. Gate lines are recorded here when the
+stages land: stage 1 (CPU) first, stage 2 (device window) with its ritual log.
+
+## Now
+
+SPECCED 2026-12-27 on branch
+`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w7-dsa` (base `d2da6120a`, worktree
+`/tmp/nk-w7`); implementation NOT started; this commit carries the spec, the
+W7 issue, the dated W6 pointer and the census evidence — no product code, no
+tests, no push. The census verification (the wave's first work item) is DONE
+and its result is recorded above: DSA blocks carry 16 attention tensors per
+sublayer that the reader declines; the wave un-skips the load and computes the
+indexer + sparse MQA. Stage 1 gates are CPU-first and runnable now; stage 2
+device gates are QUEUED for the next card window (card 0 held by another
+session; lift notice expected) — no device run is planned as an immediate
+step.
