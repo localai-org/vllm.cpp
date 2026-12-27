@@ -33,4 +33,13 @@ The W5 lift landed with the real-weights LOAD leg capacity-blocked: the all-at-o
   spec: the fork-faithful mxfp8-requant of the BF16 + F32-qscale pairs
   (model.py:915), owed before or with the real-weights token gate.
   Full evidence: spec nemochonk-nano-tt-w6-stream.md ## Evidence.
--
+- 2026-12-27 (spec author): W7-scoped successor filed as
+  `ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T` — the DSA indexer + sparse MQA
+  wave this issue's `## Owed` names ("DSA support (next wave — the refusal
+  blocks the token gate beyond sublayer 5)"). The W7 census verification ran
+  first (evidence `nemochonk-tt-w7-census-20261227`): a DSA block is not
+  empty in the checkpoint — 16 attention tensors per sublayer (128 total),
+  skip-accounted whole by the reader — so W7 both un-skips the load and
+  computes the indexer + sparse MQA. CPU-first gates; device gates queued for
+  the next card window. This dated pointer was re-applied on the W6 target
+  version during the W7 rebase.
