@@ -242,15 +242,15 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(
     const int64_t block = config.schedule.block_of_sublayer[static_cast<size_t>(sublayer)];
     NemoChonkBlockWeights& bw = weights.blocks[static_cast<size_t>(block)];
     const std::string rest = name.substr(second + 1);
-    // A DSA block is owed, not read (the W5 census accounting): every tensor
-    // under a non-linear_attention block is classified, COUNTED against the W0
-    // census, and not read. The mechanism refusal stays where it owns the
-    // behavior: the forward refuses a DSA sublayer by name
-    // (NemoChonkRefuseDsa at the first `*` mixer).
-    if (config.schedule.mixer_types[static_cast<size_t>(block)] != "linear_attention") {
-      skip(name);
-      continue;
-    }
+    // The W7 un-skip (issue ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T): a DSA
+    // block is no longer owed whole - its 16 attention tensors (8 indexer + 4
+    // MQA weights + 4 qscale sidecars) load through the dense arm below and
+    // its MoE inventory rides the same branches any MoE block's does, so the
+    // census's `skipped` bucket moves by exactly the un-skipped names and the
+    // MTP/vision/unknown classes stay the only skipped ones. The mechanism
+    // refusal stays where it owns the behavior: the TT arm's forward refuses
+    // a DSA sublayer by name (NemoChonkRefuseDsa) until its stage-2 gates;
+    // the CPU arm serves the block (nemochonk_forward.cpp).
 
     // An MXFP8 `qscale_weight` is the sidecar its `<module>.weight` companion
     // consumes (qscale_of above); it carries no value of its own. The census
@@ -269,8 +269,45 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(
       bw.attn_norm = DenseToF32(name, *tensor);
     } else if (kind == NemoChonkNameKind::kAttentionConnection) {
       AssignConnection(&bw.attn_conn, name, rest, *tensor);
+    } else if (kind == NemoChonkNameKind::kDsaIndexer) {
+      // The DSA indexer (indexer.py:608-625): two biased LayerNorms, the q
+      // projection, and the merged wk_weights_proj the checkpoint consolidates
+      // as `wk.weight` [128, 3072] + `weights_proj.weight` [4, 3072]. Only
+      // wq_b carries an MXFP8 qscale sidecar at the pin (the census's 8 x 1).
+      if (rest == "attention.indexer.q_input_norm.weight") {
+        bw.dsa.q_input_norm = DenseToF32(name, *tensor);
+      } else if (rest == "attention.indexer.q_input_norm.bias") {
+        bw.dsa.q_input_norm_bias = DenseToF32(name, *tensor);
+      } else if (rest == "attention.indexer.k_norm.weight") {
+        bw.dsa.k_norm = DenseToF32(name, *tensor);
+      } else if (rest == "attention.indexer.k_norm.bias") {
+        bw.dsa.k_norm_bias = DenseToF32(name, *tensor);
+      } else if (rest == "attention.indexer.wq_b.weight") {
+        bw.dsa.wq_b = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.indexer.wk.weight") {
+        bw.dsa.index_wk = LinearToF32(name, *tensor, qscale_of(name));
+      } else if (rest == "attention.indexer.weights_proj.weight") {
+        bw.dsa.weights_proj = LinearToF32(name, *tensor, qscale_of(name));
+      } else {
+        Refuse(name, "is a DSA indexer tensor the forward does not read");
+      }
     } else if (kind == NemoChonkNameKind::kAttentionMixer) {
-      if (rest == "attention.wq.weight") {
+      if (config.schedule.mixer_types[static_cast<size_t>(block)] != "linear_attention") {
+        // The DSA sparse MQA shares the GDP mixer's tensor names (wq/wk/wv/wo
+        // with qscale sidecars) but not its shapes: 16 x 256 q, ONE shared 256
+        // K and V (sparse_mqa.py:718-767), so they load into the DSA store.
+        if (rest == "attention.wq.weight") {
+          bw.dsa.wq = LinearToF32(name, *tensor, qscale_of(name));
+        } else if (rest == "attention.wk.weight") {
+          bw.dsa.wk = LinearToF32(name, *tensor, qscale_of(name));
+        } else if (rest == "attention.wv.weight") {
+          bw.dsa.wv = LinearToF32(name, *tensor, qscale_of(name));
+        } else if (rest == "attention.wo.weight") {
+          bw.dsa.wo = LinearToF32(name, *tensor, qscale_of(name));
+        } else {
+          Refuse(name, "is an attention tensor the DSA mixer does not read");
+        }
+      } else if (rest == "attention.wq.weight") {
         bw.gdp.wq = LinearToF32(name, *tensor, qscale_of(name));
       } else if (rest == "attention.wk.weight") {
         bw.gdp.wk = LinearToF32(name, *tensor, qscale_of(name));

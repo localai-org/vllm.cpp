@@ -28,9 +28,12 @@
 #include "support/process_id.h"  // vllm_test::ProcessId, for a unique temp file
 #include "nemochonk_tiny_ckpt.h"  // nemochonk_test::{TinyConfig,TinyCheckpoint,BuildSt,StTempFile}
 #include "vllm/model_executor/model_loader/safetensors_reader.h"
+#include "vllm/model_executor/models/model_registry.h"
 #include "vllm/model_executor/models/nemochonk.h"
 #include "vllm/model_executor/models/nemochonk_forward.h"
 #include "vllm/model_executor/models/nemochonk_weights.h"
+#include "vllm/model_executor/models/qwen3_5.h"  // ForwardLogits + ModelForwardInput (case 5)
+#include "vt/backend.h"  // vt::Queue / vt::Device (case 5, the CPU queue)
 #include "vt/dtype.h"  // F32ToBF16 / BF16ToF32 (the real BF16 dense arm's bytes)
 
 namespace {
@@ -38,6 +41,7 @@ namespace {
 using nlohmann::json;
 using vllm::NemoChonkBlockWeights;
 using vllm::NemoChonkConfig;
+using vllm::NemoChonkDsaWeights;
 using vllm::NemoChonkDType;
 using vllm::NemoChonkHostWeights;
 using vllm::NemoChonkTensorClass;
@@ -463,7 +467,12 @@ TEST_CASE("NemoChonk GDP recurrence mirrors the Householder gated-delta loop") {
   CHECK(differs);
 }
 
-TEST_CASE("NemoChonk DSA sublayer refuses by name") {
+TEST_CASE("NemoChonk DSA weights are required, not refused (the W7 CPU lift)") {
+  // The W7 wave: the CPU row SERVES a DSA sublayer, so the old by-name
+  // mechanism refusal is gone from this arm. What still refuses - by name - is
+  // an UNFILLED DSA store: the loader contract (NemoChonkValidateWeights
+  // names the first missing field), not a mechanism refusal. The TT arm keeps
+  // the mechanism refusal (test_nemochonk_tt.cpp, device-gated).
   const NemoChonkConfig config = TinyConfig("*");
   NemoChonkHostWeights weights;
   weights.dtype = NemoChonkDType::kF32;
@@ -478,12 +487,11 @@ TEST_CASE("NemoChonk DSA sublayer refuses by name") {
 
   try {
     (void)vllm::NemoChonkForward(config, weights, {1, 2});
-    FAIL("the DSA sublayer did not refuse");
+    FAIL("the unfilled DSA store did not refuse");
   } catch (const std::exception& e) {
     const std::string message = e.what();
-    CHECK(Contains(message, "DSA"));
-    CHECK(Contains(message, "sublayer 0"));
-    CHECK(Contains(message, "NEW-CANDIDATE-PORTS"));
+    CHECK(Contains(message, "attention.indexer.q_input_norm.weight"));
+    CHECK_FALSE(Contains(message, "sublayer"));
   }
 }
 
@@ -815,6 +823,12 @@ std::vector<double> RefGdpMixer(const NemoChonkConfig& c, const NemoChonkGdpWeig
   return RefLinear(normed, w.wo, tokens, gate_width, hidden);
 }
 
+// The W7 DSA mixer's double walk (defined in the later anonymous namespace;
+// declared here so the whole-model reference can dispatch on the mixer type).
+std::vector<double> RefDsaMixer(const NemoChonkConfig& c, const NemoChonkDsaWeights& w,
+                                const std::vector<float>& x, const std::vector<float>& x_normed,
+                                int64_t tokens);
+
 std::vector<double> RefForward(const NemoChonkConfig& c, const NemoChonkHostWeights& w,
                                const std::vector<int32_t>& ids) {
   const int64_t tokens = static_cast<int64_t>(ids.size());
@@ -848,7 +862,20 @@ std::vector<double> RefForward(const NemoChonkConfig& c, const NemoChonkHostWeig
           bw.shortcut_norm, tokens, hidden, c.norm_eps);
     }
 
-    const std::vector<double> mixer_out = RefGdpMixer(c, bw.gdp, mixer_norm, tokens);
+    // model.py:526-529: GDP takes the normed stream; every other mixer is the
+    // DSA sparse MQA (qkv on the PRE-norm stream, indexer on the normed one).
+    std::vector<double> mixer_out;
+    if (c.schedule.mixer_types[static_cast<size_t>(b)] == "linear_attention") {
+      mixer_out = RefGdpMixer(c, bw.gdp, mixer_norm, tokens);
+    } else {
+      std::vector<float> pre(mixer_input.size());
+      std::vector<float> normed_in(mixer_norm.size());
+      for (size_t i = 0; i < mixer_input.size(); ++i) pre[i] = static_cast<float>(mixer_input[i]);
+      for (size_t i = 0; i < mixer_norm.size(); ++i) {
+        normed_in[i] = static_cast<float>(mixer_norm[i]);
+      }
+      mixer_out = RefDsaMixer(c, bw.dsa, pre, normed_in, tokens);
+    }
     residual = RefWideWrite(residual, mixer_out, static_cast<int>(tokens), static_cast<int>(hidden),
                             bw.attn_conn, c.residual.max_forget);
 
@@ -936,8 +963,9 @@ bool EndsWith(const std::string& s, const std::string& p) {
   return s.size() >= p.size() && s.compare(s.size() - p.size(), p.size(), p) == 0;
 }
 
-// The census fixture as a flat name set: globals + every layer group. The
-// `dsa_moe` indices are left out - the loader refuses a DSA block whole.
+// The census fixture as a flat name set: globals + every layer group. The W7
+// un-skip admits the `dsa_moe` group (16 attention tensors + the MoE inventory
+// per DSA sublayer), so the loader gate sees the names the real index carries.
 std::vector<std::string> CensusTextNames() {
   std::ifstream in(FixturePath("nemochonk-index-census.json"));
   REQUIRE_MESSAGE(in, "cannot open the census fixture");
@@ -946,7 +974,6 @@ std::vector<std::string> CensusTextNames() {
   std::vector<std::string> names;
   for (const std::string name : fixture.at("globals")) names.push_back(name);
   for (const auto& [group, info] : fixture.at("layer_groups").items()) {
-    if (group == "dsa_moe") continue;
     for (const int64_t index : info.at("indices")) {
       for (const std::string suffix : info.at("suffixes")) {
         names.push_back("layers." + std::to_string(index) + "." + suffix);
@@ -1310,13 +1337,14 @@ TEST_CASE("NemoChonk loader admits every text tensor the W0 census records") {
   CHECK_FALSE(weights.blocks[static_cast<size_t>(moe_block)].moe.experts[0].w1.empty());
 }
 
-TEST_CASE("NemoChonk loader skips and counts DSA, MTP and the vision tower; "
-          "an unknown name still refuses") {
-  // The W5 census accounting (issue ISSUE-LOCAL-01MAMMCQYSKN9T6MZR1QKP1B09):
-  // a tensor of an OWED class (a DSA-block tensor, MTP, the vision tower) is
-  // classified, COUNTED and not read, so the real checkpoint loads; the
-  // mechanism refusal stays at the forward (NemoChonkRefuseDsa) and the serve
-  // boundary. A name the classifier does not know still refuses BY NAME.
+TEST_CASE("NemoChonk loader admits DSA-block tensors and counts MTP and the "
+          "vision tower as skipped; an unknown name still refuses") {
+  // The W7 un-skip (issue ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T): a DSA-block
+  // tensor LOADS (the 16 attention tensors through the dense arm; the MoE
+  // inventory through the branches any MoE block shares). MTP - including the
+  // draft's own attention.indexer.* tensors - and the vision tower stay
+  // skipped and COUNTED. A name the classifier does not know still refuses BY
+  // NAME.
   const NemoChonkConfig config = vllm::ParseNemoChonkParamsFile(FixturePath("params.json"));
   auto read_one = [&](const std::string& name) {
     const TempSafetensors shard({CensusStub(name, {name})});
@@ -1332,12 +1360,18 @@ TEST_CASE("NemoChonk loader skips and counts DSA, MTP and the vision tower; "
     }
     return std::string();
   };
-  // A DSA-block tensor: skipped (no throw), counted under its W0 class.
+  // A DSA-block tensor: LOADED into the block's DSA store, not skipped.
+  const int64_t dsa_block = config.schedule.block_of_sublayer.at(5);
   const NemoChonkHostWeights dsa = read_one("layers.5.attention.wq.weight");
-  CHECK(dsa.accounting.loaded == 0);
-  CHECK(dsa.accounting.Skipped() == 1);
-  CHECK(dsa.accounting.skipped.at(NemoChonkTensorClass::kAttentionWeight) == 1);
-  // MTP and the vision tower: skipped and counted the same way.
+  CHECK(dsa.accounting.loaded == 1);
+  CHECK(dsa.accounting.Skipped() == 0);
+  CHECK_FALSE(dsa.blocks.at(dsa_block).dsa.wq.empty());
+  // The indexer tensors load into the same store, per name.
+  const NemoChonkHostWeights idx = read_one("layers.5.attention.indexer.wq_b.weight");
+  CHECK(idx.accounting.loaded == 1);
+  CHECK_FALSE(idx.blocks.at(dsa_block).dsa.wq_b.empty());
+  // MTP - the draft's own DSA indexer included - and the vision tower:
+  // skipped and counted the same way as W5.
   const NemoChonkHostWeights mtp = read_one("mtp_layers.0.attention.indexer.k_norm.bias");
   CHECK(mtp.accounting.skipped.at(NemoChonkTensorClass::kMtpOther) == 1);
   const NemoChonkHostWeights vision = read_one("vision_encoder.0.attention.wq.weight");
@@ -1381,11 +1415,11 @@ TEST_CASE("NemoChonk W6 deferred reader: per-layer expert materialization is "
   owned->push_back(shard.Open());
   NemoChonkHostWeights deferred = vllm::LoadNemoChonkSafetensors(config, *owned, owned);
 
-  // The MoE blocks the SHARD carries: the census fixture leaves the dsa_moe
-  // group out, so the config schedules 28 `moe` FFN blocks but the shard
-  // holds expert tensors for 20 (the gdp_moe indices). Derive the block set
-  // from the expert names themselves - the deferred ledger counts what the
-  // shard carries, not what the schedule promises.
+  // The MoE blocks the SHARD carries: the census fixture's layer groups cover
+  // every sublayer since the W7 un-skip (the dsa_moe group included), so the
+  // config schedules 28 `moe` FFN blocks and the shard holds expert tensors
+  // for 28. Derive the block set from the expert names themselves - the
+  // deferred ledger counts what the shard carries.
   std::set<int64_t> moe_block_set;
   for (const std::string& n : names) {
     const size_t experts_mark = n.find(".experts.");
@@ -1587,4 +1621,531 @@ TEST_CASE("NemoChonk W6 reader: the real checkpoint's BF16 + F32-qscale "
   CHECK(w.accounting.loaded == 2);  // the weight AND its consumed sidecar
   CHECK(w.accounting.Deferred() == 0);
   CHECK(w.accounting.Skipped() == 0);
+}
+
+// ─── W7 DSA wave (issue ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T) ──────────────
+// The indexer + sparse MQA gates against independent double transcriptions of
+// the fork formulas (the W2 pattern): indexer.py:657-693 (the NON-FP8 branch),
+// paged_mqa_logits.cpp:118-126 (the score, INCLUDING the :121-123 per-head
+// clamp to zero - a ReLU, three independently corroborated surfaces),
+// topk.cpp:650-690 (ties to the lower index, ascending emission, -1 padding)
+// and sparse_mqa.py:718-815 (the consumer). Upstream defines no NemoChonk DSA
+// unit test and its CPU indexer path is 512-hardcoded
+// (sparse_attn_indexer.py:1701-1703), so these gates ARE the oracle pair.
+
+namespace {
+
+using vllm::NemoChonkDsaWeights;
+
+// Deterministic DSA weights for the tiny `*` config, filled per config dims.
+NemoChonkDsaWeights DsaTinyWeights(const NemoChonkConfig& c, int seed) {
+  NemoChonkDsaWeights w;
+  const int64_t hidden = c.dim;
+  const int64_t ih = c.dsa.n_heads;
+  const int64_t id = c.dsa.head_dim;
+  const int64_t mqa_q = c.n_heads * c.head_dim;
+  w.q_input_norm = Fill(static_cast<size_t>(hidden), seed++);
+  w.q_input_norm_bias = Fill(static_cast<size_t>(hidden), seed++);
+  w.k_norm = Fill(static_cast<size_t>(id), seed++);
+  w.k_norm_bias = Fill(static_cast<size_t>(id), seed++);
+  w.wq_b = Fill(static_cast<size_t>(ih * id * hidden), seed++);
+  w.index_wk = Fill(static_cast<size_t>(id * hidden), seed++);
+  w.weights_proj = Fill(static_cast<size_t>(ih * hidden), seed++);
+  w.wq = Fill(static_cast<size_t>(mqa_q * hidden), seed++);
+  w.wk = Fill(static_cast<size_t>(c.head_dim * hidden), seed++);
+  w.wv = Fill(static_cast<size_t>(c.head_dim * hidden), seed++);
+  w.wo = Fill(static_cast<size_t>(hidden * mqa_q), seed++);
+  return w;
+}
+
+// torch nn.LayerNorm (mean-subtracted, BIASED variance, weight AND bias).
+void RefLayerNorm(const std::vector<float>& x, const std::vector<float>& g,
+                  const std::vector<float>& b, int64_t rows, int64_t cols, double eps,
+                  std::vector<double>* out) {
+  out->assign(static_cast<size_t>(rows * cols), 0.0);
+  for (int64_t r = 0; r < rows; ++r) {
+    double mean = 0.0;
+    for (int64_t c = 0; c < cols; ++c) mean += x[static_cast<size_t>(r * cols + c)];
+    mean /= static_cast<double>(cols);
+    double var = 0.0;
+    for (int64_t c = 0; c < cols; ++c) {
+      const double d = x[static_cast<size_t>(r * cols + c)] - mean;
+      var += d * d;
+    }
+    var /= static_cast<double>(cols);
+    const double rstd = 1.0 / std::sqrt(var + eps);
+    for (int64_t c = 0; c < cols; ++c) {
+      (*out)[static_cast<size_t>(r * cols + c)] =
+          (x[static_cast<size_t>(r * cols + c)] - mean) * rstd *
+              static_cast<double>(g[static_cast<size_t>(c)]) +
+          static_cast<double>(b[static_cast<size_t>(c)]);
+    }
+  }
+}
+
+// x[M,K] @ w[N,K]^T in double (torch Linear orientation).
+std::vector<double> RefLinear(const std::vector<float>& x, const std::vector<float>& w, int64_t m,
+                              int64_t k, int64_t n) {
+  std::vector<double> out(static_cast<size_t>(m * n), 0.0);
+  for (int64_t mi = 0; mi < m; ++mi) {
+    for (int64_t ni = 0; ni < n; ++ni) {
+      double acc = 0.0;
+      for (int64_t ki = 0; ki < k; ++ki) {
+        acc += static_cast<double>(x[static_cast<size_t>(mi * k + ki)]) *
+               static_cast<double>(w[static_cast<size_t>(ni * k + ki)]);
+      }
+      out[static_cast<size_t>(mi * n + ni)] = acc;
+    }
+  }
+  return out;
+}
+
+// indexer.py:657-693 + paged_mqa_logits.cpp:118-126, in double. Logits are
+// -inf-guarded by the caller's window loop: only s in [0, t] is written.
+void RefDsaIndexer(const NemoChonkConfig& c, const NemoChonkDsaWeights& w,
+                   const std::vector<float>& x_normed, int64_t tokens,
+                   std::vector<double>* logits) {
+  const int64_t hidden = c.dim;
+  const int64_t ih = c.dsa.n_heads;
+  const int64_t id = c.dsa.head_dim;
+  std::vector<double> q_in;
+  RefLayerNorm(x_normed, w.q_input_norm, w.q_input_norm_bias, tokens, hidden, c.dsa.norm_eps,
+               &q_in);
+  // wq_b -> [tokens, ih*id], viewed [tokens, ih, id].
+  std::vector<float> q_in_f(q_in.size());
+  for (size_t i = 0; i < q_in.size(); ++i) q_in_f[i] = static_cast<float>(q_in[i]);
+  const std::vector<double> q = RefLinear(q_in_f, w.wq_b, tokens, hidden, ih * id);
+  const std::vector<double> kw = RefLinear(x_normed, w.index_wk, tokens, hidden, id);
+  std::vector<float> kw_f(kw.size());
+  for (size_t i = 0; i < kw.size(); ++i) kw_f[i] = static_cast<float>(kw[i]);
+  std::vector<double> k;
+  RefLayerNorm(kw_f, w.k_norm, w.k_norm_bias, tokens, id, c.dsa.norm_eps, &k);
+  const std::vector<double> wproj = RefLinear(x_normed, w.weights_proj, tokens, hidden, ih);
+  const double weights_scale = std::sqrt(1.0 / static_cast<double>(id)) *
+                               std::sqrt(1.0 / static_cast<double>(ih));  // indexer.py:625
+
+  logits->assign(static_cast<size_t>(tokens * tokens),
+                 -std::numeric_limits<double>::infinity());
+  for (int64_t t = 0; t < tokens; ++t) {
+    for (int64_t s = 0; s <= t; ++s) {
+      double acc = 0.0;
+      for (int64_t h = 0; h < ih; ++h) {
+        double dot = 0.0;
+        for (int64_t d = 0; d < id; ++d) {
+          dot += q[static_cast<size_t>((t * ih + h) * id + d)] *
+                 k[static_cast<size_t>(s * id + d)];
+        }
+        // paged_mqa_logits.cpp:121-123: the per-head clamp to zero.
+        const double relu = dot > 0.0 ? dot : 0.0;
+        acc += wproj[static_cast<size_t>(t * ih + h)] * weights_scale * relu;
+      }
+      (*logits)[static_cast<size_t>(t * tokens + s)] = acc;
+    }
+  }
+}
+
+// The selection contract, transcribed independently: all-select below k,
+// ties to the LOWER index, ascending emission, -1 padding.
+std::vector<int64_t> RefTopkSelect(const std::vector<double>& logits, int64_t tokens,
+                                   int64_t topk) {
+  std::vector<int64_t> out(static_cast<size_t>(tokens * topk), -1);
+  for (int64_t t = 0; t < tokens; ++t) {
+    const int64_t n = t + 1;  // the causal window [0, t]
+    std::vector<int64_t> cand(static_cast<size_t>(n));
+    for (int64_t i = 0; i < n; ++i) cand[static_cast<size_t>(i)] = i;
+    if (n > topk) {
+      std::stable_sort(cand.begin(), cand.end(), [&](int64_t a, int64_t b) {
+        const double la = logits[static_cast<size_t>(t * tokens + a)];
+        const double lb = logits[static_cast<size_t>(t * tokens + b)];
+        if (la != lb) return la > lb;
+        return a < b;
+      });
+      cand.resize(static_cast<size_t>(topk));
+    }
+    std::sort(cand.begin(), cand.end());
+    for (int64_t i = 0; i < static_cast<int64_t>(cand.size()); ++i) {
+      out[static_cast<size_t>(t * topk + i)] = cand[static_cast<size_t>(i)];
+    }
+  }
+  return out;
+}
+
+// sparse_mqa.py:718-815 in double: qkv on the pre-norm stream, the indexer on
+// the normed one, softmax at head_dim**-0.5 over ONLY the selected rows,
+// V-weighted sum, wo. This is the whole-model reference's DSA mixer step
+// (RefForward dispatches here) and the unit gate's oracle alike.
+std::vector<double> RefDsaMixer(const NemoChonkConfig& c, const NemoChonkDsaWeights& w,
+                                  const std::vector<float>& x,
+                                  const std::vector<float>& x_normed, int64_t tokens) {
+  const int64_t hidden = c.dim;
+  const int64_t heads = c.n_heads;
+  const int64_t hd = c.head_dim;
+  const int64_t topk = c.dsa.topk;
+  const std::vector<double> qkv = RefLinear(x, w.wq, tokens, hidden, heads * hd);
+  const std::vector<double> key = RefLinear(x, w.wk, tokens, hidden, hd);
+  const std::vector<double> value = RefLinear(x, w.wv, tokens, hidden, hd);
+  std::vector<double> logits;
+  RefDsaIndexer(c, w, x_normed, tokens, &logits);
+  const std::vector<int64_t> sel = RefTopkSelect(logits, tokens, topk);
+  const double scale = std::sqrt(1.0 / static_cast<double>(hd));
+  std::vector<double> attn(static_cast<size_t>(tokens * heads * hd), 0.0);
+  for (int64_t t = 0; t < tokens; ++t) {
+    for (int64_t h = 0; h < heads; ++h) {
+      double best = -std::numeric_limits<double>::infinity();
+      std::vector<double> scores(static_cast<size_t>(topk), 0.0);
+      int64_t n = 0;
+      for (int64_t j = 0; j < topk; ++j) {
+        const int64_t s = sel[static_cast<size_t>(t * topk + j)];
+        if (s < 0) continue;
+        double dot = 0.0;
+        for (int64_t d = 0; d < hd; ++d) {
+          dot += qkv[static_cast<size_t>((t * heads + h) * hd + d)] *
+                 key[static_cast<size_t>(s * hd + d)];
+        }
+        scores[static_cast<size_t>(n)] = dot * scale;
+        best = std::max(best, scores[static_cast<size_t>(n)]);
+        ++n;
+      }
+      double denom = 0.0;
+      for (int64_t j = 0; j < n; ++j) {
+        scores[static_cast<size_t>(j)] = std::exp(scores[static_cast<size_t>(j)] - best);
+        denom += scores[static_cast<size_t>(j)];
+      }
+      int64_t m = 0;
+      for (int64_t j = 0; j < topk; ++j) {
+        const int64_t s = sel[static_cast<size_t>(t * topk + j)];
+        if (s < 0) continue;
+        const double p = scores[static_cast<size_t>(m++)] / denom;
+        for (int64_t d = 0; d < hd; ++d) {
+          attn[static_cast<size_t>((t * heads + h) * hd + d)] +=
+              p * value[static_cast<size_t>(s * hd + d)];
+        }
+      }
+    }
+  }
+  std::vector<float> attn_f(attn.size());
+  for (size_t i = 0; i < attn.size(); ++i) attn_f[i] = static_cast<float>(attn[i]);
+  return RefLinear(attn_f, w.wo, tokens, heads * hd, hidden);
+}
+
+bool NearEnough(const std::vector<float>& got, const std::vector<double>& want, double tol) {
+  if (got.size() != want.size()) return false;
+  for (size_t i = 0; i < got.size(); ++i) {
+    if (std::fabs(static_cast<double>(got[i]) - want[i]) > tol) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST_CASE("NemoChonk DSA indexer score mirrors the fork's ReLU'd per-head form") {
+  // Case 1: norm -> project -> per-head ReLU clamp -> weight fold -> head sum,
+  // over the causal window. The ReLU is load-bearing (a strongly anti-correlated
+  // head must contribute ZERO, not a negative term), so the oracle asserts the
+  // logits BY VALUE and the selection rides on them.
+  NemoChonkConfig config = TinyConfig("*");
+  const NemoChonkDsaWeights w = DsaTinyWeights(config, 41);
+  const int64_t tokens = 6;
+  const std::vector<float> x_normed = Fill(static_cast<size_t>(tokens * config.dim), 42);
+  std::vector<float> logits;
+  std::vector<int64_t> selection;
+  vllm::NemoChonkDsaIndexer(config, w, x_normed, tokens, NemoChonkDType::kF32, &logits,
+                            &selection);
+
+  std::vector<double> want_logits;
+  RefDsaIndexer(config, w, x_normed, tokens, &want_logits);
+  REQUIRE(logits.size() == want_logits.size());
+  for (int64_t t = 0; t < tokens; ++t) {
+    for (int64_t s = 0; s < tokens; ++s) {
+      const size_t i = static_cast<size_t>(t * tokens + s);
+      if (s > t) {
+        CHECK(logits[i] < 0.0f);      // outside the causal window...
+        CHECK(std::isinf(static_cast<double>(logits[i])));  // ...it is -inf
+      } else {
+        CHECK(std::fabs(static_cast<double>(logits[i]) - want_logits[i]) <= kTol);
+      }
+    }
+  }
+  // The ReLU clamp is IN the production path and LOAD-BEARING. Crafted
+  // weights make EVERY index dot exactly -1 (q one-hot positive, k one-hot
+  // negative, via the LayerNorm biases alone): the clamped score is then
+  // EXACTLY 0 for every in-window pair, while the raw-dot form would score
+  // the negative fold - so the mutation "drop the clamp" must go red HERE,
+  // by value, and the all-zero row exercises the tie rule on real logits.
+  const int64_t ih = config.dsa.n_heads;
+  const int64_t id = config.dsa.head_dim;
+  const int64_t hidden = config.dim;
+  NemoChonkDsaWeights neg;
+  neg.q_input_norm.assign(static_cast<size_t>(hidden), 0.0f);
+  neg.q_input_norm_bias.assign(static_cast<size_t>(hidden), 0.0f);
+  neg.q_input_norm_bias[0] = 1.0f;  // q_in = e0 for every token
+  neg.k_norm.assign(static_cast<size_t>(id), 0.0f);
+  neg.k_norm_bias.assign(static_cast<size_t>(id), 0.0f);
+  neg.k_norm_bias[0] = -1.0f;  // k = -e0 for every key (wk carries zeros)
+  neg.wq_b.assign(static_cast<size_t>(ih * id * hidden), 0.0f);
+  for (int64_t h = 0; h < ih; ++h) neg.wq_b[static_cast<size_t>(h * id)] = 1.0f;
+  neg.index_wk.assign(static_cast<size_t>(id * hidden), 0.0f);
+  neg.weights_proj.assign(static_cast<size_t>(ih * hidden), 1.0f);
+  neg.wq = w.wq;
+  neg.wk = w.wk;
+  neg.wv = w.wv;
+  neg.wo = w.wo;
+  std::vector<float> neg_logits;
+  std::vector<int64_t> neg_selection;
+  vllm::NemoChonkDsaIndexer(config, neg, x_normed, tokens, NemoChonkDType::kF32, &neg_logits,
+                            &neg_selection);
+  std::vector<double> want_neg;
+  RefDsaIndexer(config, neg, x_normed, tokens, &want_neg);
+  for (int64_t t = 0; t < tokens; ++t) {
+    for (int64_t s = 0; s <= t; ++s) {
+      const size_t i = static_cast<size_t>(t * tokens + s);
+      CHECK(std::fabs(static_cast<double>(neg_logits[i]) - want_neg[i]) <= kTol);
+      CHECK(neg_logits[i] == 0.0f);  // every dot negative -> the clamp zeroes it
+    }
+  }
+}
+
+TEST_CASE("NemoChonk DSA top-k selection: full top-k, all-select, ties to the "
+          "lower index, ascending, -1 padding") {
+  // Case 2: the selection contract, asserted on the INDICES. k < window goes
+  // through the full top-k; k >= window selects everything ascending; exact
+  // ties (the ReLU's 0.0s are ordinary logits) keep the lower index.
+  NemoChonkConfig config = TinyConfig("*");
+  config.dsa.topk = 4;  // the pin's 2048 scales down; the contract is k-relative
+  const NemoChonkDsaWeights w = DsaTinyWeights(config, 43);
+  const int64_t tokens = 6;  // windows 1..6; topk 4 -> full top-k for t >= 4
+  const std::vector<float> x_normed = Fill(static_cast<size_t>(tokens * config.dim), 44);
+  std::vector<float> logits;
+  std::vector<int64_t> selection;
+  vllm::NemoChonkDsaIndexer(config, w, x_normed, tokens, NemoChonkDType::kF32, &logits,
+                            &selection);
+
+  std::vector<double> want_logits;
+  RefDsaIndexer(config, w, x_normed, tokens, &want_logits);
+  const std::vector<int64_t> want = RefTopkSelect(want_logits, tokens, config.dsa.topk);
+  REQUIRE(selection.size() == want.size());
+  for (size_t i = 0; i < want.size(); ++i) CHECK(selection[i] == want[i]);
+  // Short context (t < topk): EVERY candidate, ascending, then -1 padding
+  // through the end of the ROW (the buffer is [tokens, topk], so the pad
+  // slots are t+1 .. topk-1 within this row).
+  for (int64_t t = 0; t < config.dsa.topk && t < tokens; ++t) {
+    for (int64_t j = 0; j <= t; ++j) {
+      CHECK(selection[static_cast<size_t>(t * config.dsa.topk + j)] == j);
+    }
+    for (int64_t j = t + 1; j < config.dsa.topk; ++j) {
+      CHECK(selection[static_cast<size_t>(t * config.dsa.topk + j)] == -1);
+    }
+  }
+  // Full top-k rows are exactly topk long, ascending, causal.
+  for (int64_t t = config.dsa.topk; t < tokens; ++t) {
+    int64_t prev = -1;
+    for (int64_t j = 0; j < config.dsa.topk; ++j) {
+      const int64_t s = selection[static_cast<size_t>(t * config.dsa.topk + j)];
+      CHECK(s > prev);
+      CHECK(s <= t);
+      prev = s;
+    }
+  }
+
+  // Exact ties: a zero weights_proj row folds every logit of that token to
+  // 0.0f, and the full top-k on all-equal scores must keep the LOWER indices
+  // (the fork's heap compares lhs.index > rhs.index on equal scores,
+  // topk.cpp:671-677).
+  NemoChonkDsaWeights tied = w;
+  std::fill(tied.weights_proj.begin(), tied.weights_proj.end(), 0.0f);
+  std::vector<float> tied_logits;
+  std::vector<int64_t> tied_selection;
+  vllm::NemoChonkDsaIndexer(config, tied, x_normed, tokens, NemoChonkDType::kF32, &tied_logits,
+                            &tied_selection);
+  const int64_t t_full = tokens - 1;  // window 6 > topk 4
+  for (int64_t j = 0; j < config.dsa.topk; ++j) {
+    CHECK(tied_selection[static_cast<size_t>(t_full * config.dsa.topk + j)] == j);
+  }
+}
+
+TEST_CASE("NemoChonk DSA sparse MQA mixer mirrors the fork consumer") {
+  // Case 3: the whole mixer - qkv on the pre-norm stream, the indexer on the
+  // normed one, softmax at head_dim**-0.5 over ONLY the selected rows, the
+  // V-weighted sum, wo - against the double transcription, with a window that
+  // overflows topk so the full selection rides the same path.
+  NemoChonkConfig config = TinyConfig("*");
+  const int64_t tokens = 10;  // windows 9, 10 > topk 8
+  const NemoChonkDsaWeights w = DsaTinyWeights(config, 45);
+  const std::vector<float> x = Fill(static_cast<size_t>(tokens * config.dim), 46);
+  const std::vector<float> x_normed = Fill(static_cast<size_t>(tokens * config.dim), 47);
+  const std::vector<float> out =
+      vllm::NemoChonkDsaForward(config, w, x, x_normed, tokens, NemoChonkDType::kF32);
+  const std::vector<double> want = RefDsaMixer(config, w, x, x_normed, tokens);
+  REQUIRE(out.size() == static_cast<size_t>(tokens * config.dim));
+  CHECK(NearEnough(out, want, kTol));
+  // finite, and the mixer is not a constant map
+  for (float v : out) CHECK(std::isfinite(v));
+  const std::vector<float> other = vllm::NemoChonkDsaForward(config, w, x_normed, x, tokens,
+                                                             NemoChonkDType::kF32);
+  bool differs = false;
+  for (size_t i = 0; i < out.size(); ++i) differs = differs || out[i] != other[i];
+  CHECK(differs);
+}
+
+TEST_CASE("NemoChonk W7 un-skip: the DSA inventory loads, the ledger moves out "
+          "of skipped, and the MTP draft's indexer stays skipped") {
+  // Case 4: the census case against the committed W7 scan
+  // (.agents/evidence/nemochonk-tt-w7-census-20261227/). The ledger's skipped
+  // bucket holds ONLY the classes that stay owed (MTP, vision) - exactly the
+  // fixture's class_counts for them - and the 128 DSA attention tensors (8
+  // indexer + 4 MQA weights + 4 qscale sidecars per sublayer x 8) moved into
+  // loaded/deferred with zero-unaccounted preserved.
+  const NemoChonkConfig config = vllm::ParseNemoChonkParamsFile(FixturePath("params.json"));
+  const std::vector<std::string> names = CensusTextNames();
+  REQUIRE(names.size() > 18000);
+  std::set<std::string> name_set(names.begin(), names.end());
+  std::vector<FixtureTensor> tensors;
+  tensors.reserve(names.size());
+  for (const std::string& name : names) tensors.push_back(CensusStub(name, name_set));
+  const TempSafetensors shard(tensors);
+  std::vector<SafetensorsFile> shards;
+  shards.push_back(shard.Open());
+  NemoChonkHostWeights weights;
+  REQUIRE_NOTHROW(weights = vllm::LoadNemoChonkSafetensors(config, shards));
+
+  // Zero-unaccounted over the whole fixture name set.
+  const int64_t accounted = weights.accounting.loaded + weights.accounting.Deferred() +
+                            weights.accounting.Skipped();
+  CHECK(accounted == static_cast<int64_t>(names.size()));
+
+  // The skipped bucket is EMPTY over this name set: CensusTextNames carries
+  // only globals and the layer groups, and since the W7 un-skip no
+  // layers.* name is skipped (the fixture's mtp_* and vision_* classes -
+  // mtp_expert 2048, mtp_other 33, vision_encoder 272, vision_projector 4 -
+  // are the remaining REAL-index skips and are pinned on the single-name
+  // loader case above, whose read_one proves the MTP draft's own
+  // attention.indexer.* stays kMtp-skipped).
+  CHECK_MESSAGE(weights.accounting.skipped.empty(),
+                "the W7 un-skip left a class in the skipped bucket");
+  std::ifstream in(FixturePath("nemochonk-index-census.json"));
+  REQUIRE_MESSAGE(in, "cannot open the census fixture");
+  json fixture;
+  in >> fixture;
+
+  // The DSA store: every one of the 8 sublayers' 16 attention tensors is in
+  // the block weights, and none of their classes is in the skipped ledger.
+  const auto& dsa_info = fixture.at("layer_groups").at("dsa_moe");
+  REQUIRE(dsa_info.at("indices").size() == 8);
+  for (const int64_t sublayer : dsa_info.at("indices")) {
+    const int64_t block = config.schedule.block_of_sublayer.at(static_cast<size_t>(sublayer));
+    CHECK(config.schedule.mixer_types.at(static_cast<size_t>(block)) != "linear_attention");
+    const NemoChonkDsaWeights& d = weights.blocks.at(static_cast<size_t>(block)).dsa;
+    CHECK_FALSE(d.q_input_norm.empty());
+    CHECK_FALSE(d.q_input_norm_bias.empty());
+    CHECK_FALSE(d.k_norm.empty());
+    CHECK_FALSE(d.k_norm_bias.empty());
+    CHECK_FALSE(d.wq_b.empty());
+    CHECK_FALSE(d.index_wk.empty());
+    CHECK_FALSE(d.weights_proj.empty());
+    CHECK_FALSE(d.wq.empty());
+    CHECK_FALSE(d.wk.empty());
+    CHECK_FALSE(d.wv.empty());
+    CHECK_FALSE(d.wo.empty());
+  }
+  CHECK(weights.accounting.skipped.count(NemoChonkTensorClass::kDsaIndexer) == 0);
+  CHECK(weights.accounting.skipped.count(NemoChonkTensorClass::kAttentionWeight) == 0);
+  CHECK(weights.accounting.skipped.count(NemoChonkTensorClass::kAttentionScale) == 0);
+}
+
+TEST_CASE("NemoChonk CPU queue decodes a * pattern through the DSA blocks via "
+          "ModelRegistry") {
+  // Case 5, the reachability gate: the registered factory on a CPU queue -
+  // load, prepare, forward - decodes a `*`-pattern synthetic checkpoint. Red
+  // first this refused by name ("sublayer 0 is DSA"); the W7 CPU lift makes it
+  // produce tokens. The TT row's staged refusal contract is device-gated
+  // (test_nemochonk_tt.cpp).
+  const NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  const vllm::HfConfig hf = vllm::NemoChonkHfConfig(config);
+  nemochonk_test::StTempFile st(
+      nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+  std::shared_ptr<std::vector<vllm::SafetensorsFile>> shards;
+  shards = std::make_shared<std::vector<vllm::SafetensorsFile>>();
+  shards->push_back(vllm::SafetensorsFile::Open(st.path()));
+  std::unique_ptr<vllm::LoadedModel> model =
+      vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(*shards));
+  CHECK(model->registration().architecture == "NemoChonkForCausalLM");
+
+  vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  auto step = [&](const std::vector<int32_t>& tokens) {
+    vllm::v1::CommonAttentionMetadata attn_meta{};
+    vllm::v1::GDNAttentionMetadata gdn_meta{};
+    std::vector<vllm::PagedKvCache> no_kv;
+    std::vector<vllm::GdnStateCache> no_gdn;
+    std::vector<int32_t> positions(tokens.size());
+    for (size_t i = 0; i < positions.size(); ++i) positions[i] = static_cast<int32_t>(i);
+    const std::vector<int32_t> no_indices;
+    const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
+                                     no_kv,  no_gdn,    hf,         cpu, no_indices};
+    return vllm::ModelRegistry::Forward(*model, in);
+  };
+
+  // Shape/finite asserts alone cannot see a deleted production call site (a
+  // zeroed mixer output stays finite), so the decode is pinned against the
+  // INDEPENDENT double reference - RefForward's own DSA mixer walk (the W2
+  // pattern). This is the mutation the W7 spec's stop condition names for the
+  // reachability case. The loaded arm runs bf16 stores, so the comparison is
+  // a bf16-scale tolerance PLUS a token-exact last-row argmax pin.
+  std::vector<SafetensorsFile> direct_shards;
+  direct_shards.push_back(vllm::SafetensorsFile::Open(st.path()));
+  const NemoChonkHostWeights direct = vllm::LoadNemoChonkSafetensors(config, direct_shards);
+  auto argmax_of = [&](const std::vector<float>& logits, size_t row, size_t vocab) {
+    const size_t base = row * vocab;
+    size_t best = base;
+    for (size_t i = base + 1; i < base + vocab; ++i) {
+      if (logits[i] > logits[best]) best = i;
+    }
+    return best - base;
+  };
+  auto check_against_reference = [&](const std::vector<float>& got,
+                                     const std::vector<int32_t>& ids, const char* what) {
+    const std::vector<double> want = RefForward(config, direct, ids);
+    REQUIRE(got.size() == want.size());
+    double worst = 0.0;
+    for (size_t i = 0; i < got.size(); ++i) {
+      worst = std::max(worst, std::fabs(static_cast<double>(got[i]) - want[i]));
+      // The tolerance is MEASURED: the clean bf16-store gap on this fixture is
+      // 6.1e-4 max; the deleted-call-site mutation (a zeroed DSA mixer output)
+      // moves the logits 1.7e-2 - 27x the clean gap. 5e-3 sits 8x above the
+      // noise and 3x below the signal. The argmax pin below is the discrete
+      // half of the same detector.
+      CHECK_MESSAGE(std::fabs(static_cast<double>(got[i]) - want[i]) <= 0.005,
+                    what << ": logit " << i << " got " << got[i] << " want " << want[i]);
+    }
+    MESSAGE(what << ": max |got-want| = " << worst);
+    const size_t vocab = config.vocab_size;
+    const size_t base = (static_cast<size_t>(ids.size()) - 1) * vocab;
+    size_t best = base;
+    for (size_t i = base + 1; i < base + vocab; ++i) {
+      if (got[i] > got[best]) best = i;
+    }
+    size_t want_best = base;
+    for (size_t i = base + 1; i < base + vocab; ++i) {
+      if (want[i] > want[want_best]) want_best = i;
+    }
+    CHECK_MESSAGE(best == want_best, what << ": the last-row argmax disagrees with the reference ("
+                                          << best - base << " vs " << want_best - base << ")");
+  };
+
+  const vllm::ForwardLogits out = step({1, 2, 3});
+  REQUIRE(out.host.size() == 3 * static_cast<size_t>(out.vocab));
+  for (float v : out.host) CHECK(std::isfinite(v));
+  const std::vector<float> out_rows(out.host.begin(), out.host.end());
+  check_against_reference(out_rows, {1, 2, 3}, "prompt");
+  const size_t vocab = static_cast<size_t>(out.vocab);
+  const int32_t first_id = static_cast<int32_t>(argmax_of(out_rows, 2, vocab));
+
+  // A grown prefix re-decodes through the same DSA block with a longer causal
+  // window - the decode shape the W5 Owed token gate builds on - and the
+  // grown decode must still match the reference AND keep the greedy argmax
+  // consistent with the prompt's.
+  const vllm::ForwardLogits grown = step({1, 2, 3, first_id});
+  CHECK(grown.host.size() == 4 * static_cast<size_t>(grown.vocab));
+  for (float v : grown.host) CHECK(std::isfinite(v));
+  const std::vector<float> grown_rows(grown.host.begin(), grown.host.end());
+  check_against_reference(grown_rows, {1, 2, 3, first_id}, "grown");
 }

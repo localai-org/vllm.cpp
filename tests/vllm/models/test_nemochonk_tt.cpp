@@ -205,10 +205,10 @@ DecodeTrace GreedyDecode(vllm::LoadedModel& model, const vllm::HfConfig& hf,
   return trace;
 }
 
-// Hand-built host weights for a `*` pattern (case 3): the refusal is asserted
-// at the FORWARD, and its hand weights dodge the loader's DSA-block skip (the
-// W5 census accounting) - it drives the two arms directly on the same weights,
-// which is exactly the parity it asserts (the refusal text identical).
+// Hand-built host weights for a `*` pattern (case 3): since the W7 CPU lift
+// the CPU row DECODES the pattern, so the builder fills the DSA store too (the
+// indexer + sparse MQA tensors per the tiny config's dims) alongside the GDP
+// blocks. The TT refusal is asserted at the FORWARD on the same weights.
 vllm::NemoChonkHostWeights DsaPatternWeights(const vllm::NemoChonkConfig& c) {
   vllm::NemoChonkHostWeights w;
   w.dtype = vllm::NemoChonkDType::kF32;
@@ -243,7 +243,25 @@ vllm::NemoChonkHostWeights DsaPatternWeights(const vllm::NemoChonkConfig& c) {
     bw.attn_conn.read_logit = fill(static_cast<size_t>(streams));
     bw.attn_conn.write_logit = fill(static_cast<size_t>(streams));
     bw.attn_conn.retention_logit = fill(static_cast<size_t>(streams));
-    if (c.schedule.mixer_types[static_cast<size_t>(b)] != "linear_attention") continue;
+    if (c.schedule.mixer_types[static_cast<size_t>(b)] != "linear_attention") {
+      // The DSA store (the W7 shapes): indexer dsa.n_heads x dsa.head_dim;
+      // MQA n_heads x head_dim with ONE shared KV head.
+      const int64_t ih = c.dsa.n_heads;
+      const int64_t id = c.dsa.head_dim;
+      const int64_t mqa_q = c.n_heads * c.head_dim;
+      bw.dsa.q_input_norm = fill(static_cast<size_t>(hidden));
+      bw.dsa.q_input_norm_bias = fill(static_cast<size_t>(hidden));
+      bw.dsa.k_norm = fill(static_cast<size_t>(id));
+      bw.dsa.k_norm_bias = fill(static_cast<size_t>(id));
+      bw.dsa.wq_b = fill(static_cast<size_t>(ih * id * hidden));
+      bw.dsa.index_wk = fill(static_cast<size_t>(id * hidden));
+      bw.dsa.weights_proj = fill(static_cast<size_t>(ih * hidden));
+      bw.dsa.wq = fill(static_cast<size_t>(mqa_q * hidden));
+      bw.dsa.wk = fill(static_cast<size_t>(c.head_dim * hidden));
+      bw.dsa.wv = fill(static_cast<size_t>(c.head_dim * hidden));
+      bw.dsa.wo = fill(static_cast<size_t>(hidden * mqa_q));
+      continue;
+    }
     bw.gdp.wq = fill(static_cast<size_t>(q_width * hidden));
     bw.gdp.wk = fill(static_cast<size_t>(k_width * hidden));
     bw.gdp.wv = fill(static_cast<size_t>(v_width * hidden));
@@ -353,28 +371,36 @@ TEST_CASE("nemochonk tt W4: the CPU-vs-TT per-step last-row logits stay inside t
   }
 }
 
-// Case 3: a `*` pattern refuses BY NAME on both arms identically. The arm
-// calls the same NemoChonkRefuseDsa the CPU row calls, so the refusal text -
-// DSA named, the sublayer index named - is byte-identical by construction,
-// and this case pins that construction (a message edit on one arm only fails
-// here).
-TEST_CASE("nemochonk tt W4: a * pattern refuses BY NAME on both arms identically") {
+// Case 3, the W7 narrowing: the CPU row DECODES a `*` pattern (its DSA
+// weights ride the builder), and the TT arm still refuses BY NAME - DSA
+// named, the sublayer index named, the message contract unchanged from W4.
+// The arms no longer share the refusal text because the CPU arm no longer
+// refuses.
+TEST_CASE("nemochonk tt W7: a * pattern decodes on the CPU arm and refuses BY "
+          "NAME on the TT arm") {
+  // The refusal narrowing (the W7 stage-1 CPU lift, issue
+  // ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T): the CPU row SERVES a DSA sublayer
+  // (its DSA weights are in the builder below), so the arms no longer agree on
+  // the refusal. The TT arm keeps the by-name refusal - the same message
+  // contract, now naming its own stage - until the stage-2 device gates run;
+  // the CPU decode here is the oracle those gates will token-match.
   const vllm::NemoChonkConfig config = TinyConfig("M*");  // block 1 is DSA
   // (`-` is the dense-FFN symbol, so the DSA pattern is literally "M*").
   const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
   const std::vector<int32_t> ids{3, 1, 4};
-  std::string cpu_message;
+  std::string cpu_error;
+  std::vector<float> cpu_logits;
   try {
-    (void)vllm::NemoChonkForward(config, w, ids);
+    cpu_logits = vllm::NemoChonkForward(config, w, ids);
   } catch (const std::exception& e) {
-    cpu_message = e.what();
+    cpu_error = e.what();
   }
-  REQUIRE_MESSAGE(!cpu_message.empty(), "the CPU arm did not refuse the DSA sublayer");
-  MESSAGE("cpu refusal: ", cpu_message);
-  CHECK(cpu_message.find("DSA") != std::string::npos);
-  CHECK(cpu_message.find("sublayer 1") != std::string::npos);
+  REQUIRE_MESSAGE(cpu_error.empty(), "the CPU arm refused a DSA sublayer after the W7 lift: "
+                                         << cpu_error);
+  REQUIRE(cpu_logits.size() == ids.size() * static_cast<size_t>(config.vocab_size));
+  for (float v : cpu_logits) CHECK(std::isfinite(v));
   if (!TenstorrentPresent()) {
-    MESSAGE("SKIPPED: no Tenstorrent device on this box (the CPU refusal checked)");
+    MESSAGE("SKIPPED: no Tenstorrent device on this box (the CPU decode checked)");
     return;
   }
   Queue tt_q = vt::GetBackend(kTT).CreateQueue();
@@ -385,7 +411,8 @@ TEST_CASE("nemochonk tt W4: a * pattern refuses BY NAME on both arms identically
     tt_message = e.what();
   }
   REQUIRE_MESSAGE(!tt_message.empty(), "the TT arm did not refuse the DSA sublayer");
-  CHECK(tt_message == cpu_message);
+  CHECK(tt_message.find("DSA") != std::string::npos);
+  CHECK(tt_message.find("sublayer 1") != std::string::npos);
 }
 
 }  // namespace nemochonk_tt_w4

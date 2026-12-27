@@ -609,13 +609,14 @@ TEST_CASE("NemoChonk FromModelDir on a DSA-free synthetic directory loads and "
   CHECK(thrown == kServeRefusal);
 }
 
-TEST_CASE("NemoChonk FromModelDir on a DSA pattern skips the DSA block and "
-          "refuses at the serve boundary") {
-  // The census-accounting arm of the W5 lift: a `*` block's tensors are
-  // SKIPPED AND COUNTED by the reader (zero-unaccounted holds - the load
-  // completes), and the directory still terminates at the serve boundary.
-  // Re-arming the reader's old whole-block DSA refusal turns this load into a
-  // throw, which is exactly what the real-checkpoint gate exercises.
+TEST_CASE("NemoChonk FromModelDir on a DSA pattern loads the block and refuses "
+          "at the serve boundary") {
+  // The W7 un-skip: a `*` block's tensors LOAD through the reader (zero-
+  // unaccounted holds), and the directory still terminates at the serve
+  // boundary (the kv-cache spec remains owed). Re-arming the reader's old
+  // whole-block DSA skip turns this load's ledger red, which is exactly what
+  // the W7 census gate exercises; re-arming the old pre-read refusal makes
+  // the load throw.
   const vllm::NemoChonkConfig tiny = nemochonk_test::TinyConfig("M*");
   const std::filesystem::path dir =
       std::filesystem::temp_directory_path() /

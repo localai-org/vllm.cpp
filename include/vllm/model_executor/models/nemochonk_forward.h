@@ -10,8 +10,10 @@
 // WHAT THIS IS. The host (CPU) arm: a real forward over plain f32 buffers so
 // every mechanism is gateable before any GPU or the real checkpoint is
 // involved. It reads the W0 NemoChonkConfig. It is NOT the weight loader
-// (nemochonk_weights.h), NOT paged/decode, NOT DSA (refused by name), NOT MTP
-// or the vision tower (refused by name), and it makes no speed claim.
+// (nemochonk_weights.h), NOT paged/decode, NOT MTP or the vision tower
+// (refused by name), and it makes no speed claim. DSA (`*`) mixers are served
+// since the W7 wave (the indexer + sparse MQA, nemochonk_forward.h's DSA
+// section); the TT arm refuses them until its stage-2 gates.
 //
 // DTYPE POLARITY. vLLM resolves ONE model dtype and every layer inherits it;
 // the released checkpoint is bf16. `NemoChonkDType` carries that explicitly.
@@ -78,6 +80,27 @@ struct NemoChonkGdpWeights {
   std::vector<float> o_norm;   // [v_heads*v_dim]
 };
 
+struct NemoChonkDsaWeights {
+  // The indexer (indexer.py:570-632): two biased LayerNorms, the q projection
+  // into index_n_heads x index_head_dim heads, the merged wk_weights_proj the
+  // checkpoint splits into `indexer.wk.weight` [index_head_dim, hidden] and
+  // `weights_proj.weight` [index_n_heads, hidden]. F32 upstream: wq_b.qscale_weight.
+  std::vector<float> q_input_norm;       // [hidden] (indexer.q_input_norm.weight)
+  std::vector<float> q_input_norm_bias;  // [hidden]
+  std::vector<float> k_norm;             // [index_head_dim] (indexer.k_norm.weight)
+  std::vector<float> k_norm_bias;        // [index_head_dim]
+  std::vector<float> wq_b;           // [index_n_heads*index_head_dim, hidden]
+  std::vector<float> index_wk;       // [index_head_dim, hidden]
+  std::vector<float> weights_proj;   // [index_n_heads, hidden]
+  // The sparse MQA consumer (sparse_mqa.py:718-813): qkv_proj on the pre-norm
+  // stream - 16 query heads x 256, ONE shared KV head x 256 at the pin - and
+  // o_proj. F32 upstream: wq/wk/wv/wo .qscale_weight sidecars.
+  std::vector<float> wq;  // [n_heads*head_dim, hidden]
+  std::vector<float> wk;  // [head_dim, hidden] (one shared KV head)
+  std::vector<float> wv;  // [head_dim, hidden] (v_head_dim == head_dim here)
+  std::vector<float> wo;  // [hidden, n_heads*head_dim]
+};
+
 // One MIXER block: a GDP or DSA mixer plus its optional FFN (- dense / E MoE).
 struct NemoChonkBlockWeights {
   std::vector<float> attn_norm;  // [hidden]
@@ -85,6 +108,7 @@ struct NemoChonkBlockWeights {
   NemoChonkWideResidual shortcut_reader;  // read-only; MoE only
   std::vector<float> shortcut_norm;       // [hidden]; MoE only
   NemoChonkGdpWeights gdp;                // M mixer
+  NemoChonkDsaWeights dsa;                // * mixer (the W7 wave)
   std::vector<float> ffn_norm;            // [hidden]
   NemoChonkWideResidual ffn_conn;
   std::vector<float> dense_w1;  // [dense_hidden, hidden]
@@ -108,9 +132,11 @@ struct NemoChonkLoadCensus {
   // Deferred() + Skipped() == the checkpoint's tensor count` is the same
   // zero-unaccounted invariant, and the counted classes keep their W5 counts.
   std::map<NemoChonkTensorClass, int64_t> deferred;
-  // Skipped (not read) tensors by W0 census class: the DSA-block tensors, MTP
-  // and the vision tower. A class outside the owed set here is a defect, not a
-  // skip; the reader refuses those tensors by name instead.
+  // Skipped (not read) tensors by W0 census class: MTP - including the draft's
+  // own attention.indexer.* tensors - and the vision tower. The DSA-block
+  // tensors joined the loaded/deferred buckets in the W7 un-skip. A class
+  // outside the owed set here is a defect, not a skip; the reader refuses
+  // those tensors by name instead.
   std::map<NemoChonkTensorClass, int64_t> skipped;
 
   int64_t Skipped() const;
@@ -229,7 +255,9 @@ void NemoChonkGdpRecurrence(const std::vector<float>& q, const std::vector<float
                             std::vector<float>* state, std::vector<float>* out);
 
 // Refuse one DSA (`*`) sublayer BY NAME. The message names the sublayer, the
-// mechanism, the row and the issue.
+// mechanism, the row and the issue. The CPU arm NO LONGER calls this (the W7
+// wave serves DSA there); the TT arm refuses with it until its DSA composition
+// gates (the W7 stage-2 device window).
 [[noreturn]] void NemoChonkRefuseDsa(int64_t sublayer_index);
 
 // Checks every weight the forward will touch against the config-derived shape
@@ -238,10 +266,48 @@ void NemoChonkGdpRecurrence(const std::vector<float>& q, const std::vector<float
 void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHostWeights& weights);
 
 // The text forward for one sequence. Returns [tokens, vocab] f32 logits.
-// A `*` sublayer refuses by name (NemoChonkRefuseDsa).
+// The CPU row serves DSA (`*`) sublayers (the W7 wave); the TT row refuses
+// them BY NAME until its stage-2 gates.
 std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
                                     const NemoChonkHostWeights& weights,
                                     const std::vector<int32_t>& token_ids);
+
+// ─── DSA mixer mechanisms (the W7 wave) ───────────────────────────────────
+
+// One biased LayerNorm (torch nn.LayerNorm: mean-subtracted, BIASED variance,
+// weight AND bias) - the indexer's q_input_norm (3072, eps=1e-6) and k_norm
+// (128, eps=1e-6), indexer.py:608,:624. Rounded per the activation store.
+void NemoChonkLayerNorm(const float* x, const float* weight, const float* bias, float* out,
+                        int64_t rows, int64_t cols, double eps, NemoChonkDType dtype);
+
+// The DSA indexer through its selection (indexer.py:657-693, the NON-FP8 branch
+// this wave mirrors): q_input_norm -> wq_b -> [tokens, index_heads, index_dim]
+// q; wk -> index-k -> k_norm; weights_proj -> per-head weights folded by
+// index_head_dim**-0.5 * index_n_heads**-0.5 (indexer.py:692, the fork's
+// weights_scale); then `deepseek_v4::DsaIndexerLogits` - whose baked per-head
+// ReLU IS the fork's score (paged_mqa_logits.cpp:121-123 `dot =
+// std::max(dot, 0.0f)`) - over the causal window [0, t+1), and
+// `deepseek_v4::DsaTopkSelect` at `dsa.topk` (2048 at the pin; the fork's CPU
+// 512 is a harness limit, never a model constant).
+//   logits    [tokens, tokens] f32, -inf outside the window
+//   selection [tokens, topk] int64, ascending, -1 padded
+void NemoChonkDsaIndexer(const NemoChonkConfig& config, const NemoChonkDsaWeights& weights,
+                         const std::vector<float>& x_normed, int64_t tokens, NemoChonkDType dtype,
+                         std::vector<float>* logits, std::vector<int64_t>* selection);
+
+// One DSA mixer (sparse_mqa.py:718-815 + model.py:526-529): qkv_proj on the
+// PRE-NORM stream (16 heads x 256 q, ONE shared 256 K and V at the pin), the
+// indexer on the NORMED stream, then per query token a softmax at
+// head_dim**-0.5 over ONLY the selected positions' K rows and the
+// softmax-weighted sum of their V halves (the topk_indices_buffer contract,
+// sparse_mqa.py:1-11 - ascending, -1 padded, no sink), then o_proj. NoPE on
+// both arms (rope_head_dim 0). `x` is the pre-norm stream, `x_normed` the
+// block's RMSNorm output the indexer reads.
+std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
+                                       const NemoChonkDsaWeights& weights,
+                                       const std::vector<float>& x,
+                                       const std::vector<float>& x_normed, int64_t tokens,
+                                       NemoChonkDType dtype);
 
 // ─── shared numeric helpers the components and the gate both use ───────────
 float NemoChonkBf16Round(float x);
