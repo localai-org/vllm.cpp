@@ -445,8 +445,9 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
 
     if (!gdp) {
       // The DSA refusal BEFORE the block's own weights are read - the reader
-      // skip-accounts a DSA block whole, so on a real checkpoint this block's
-      // host store is empty. The sublayer scan is the CPU arm's
+      // now LOADS DSA weights (the W7 census un-skip; the CPU arm serves
+      // them), but the TT arm's forward does not serve DSA until its stage-2
+      // wave, so the refusal keeps the unread state honest here. The sublayer scan is the CPU arm's
       // (nemochonk_forward.cpp), the SAME refusal call, so a `*` refuses
       // identically on both arms.
       int64_t sublayer = -1;

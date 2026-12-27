@@ -48,6 +48,6 @@ Result (full listing in `scan_dsa_headers.out`):
 
 Conclusion for the spec: DSA support must LOAD 16 attention tensors per DSA
 sublayer (plus un-skip the block's MoE inventory for its FFN stage) and must
-COMPUTE the indexer (score, no activation) + top-k (2048) + sparse MQA over the
+COMPUTE the indexer (score: per-head dot ReLU-clamped, per the amended spec — fork paged_mqa_logits.cpp:121-123) + top-k (2048) + sparse MQA over the
 selected positions. The refusal is about compute AND data: both halves are
 missing today, and both are in scope for W7.
