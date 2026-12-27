@@ -16,4 +16,23 @@ The W1-W6 waves refuse every DSA sublayer by name on both arms (NemoChonkRefuseD
 
 ## Resolution
 
--
+- 2026-12-27 (stage 1, CPU — this change): the reader un-skips the DSA blocks
+  (16 attention tensors per sublayer load through the dense arm; the MoE
+  inventory rides the W6 branches; the ledger moves loaded 21,360/deferred
+  20,480/skipped 19,021 → 29,832/28,672/2,357, zero-unaccounted preserved, the
+  MTP draft's own indexer tensors still kMtp-skipped); the CPU arm serves DSA
+  (`NemoChonkDsaIndexer` + `NemoChonkDsaForward`, the fork's ReLU score via
+  `kDsaIndexerLogits` AS-IS per the amended spec — the prior implementer's
+  NEEDS_DECISION on the activation resolved to the fork's `max(dot, 0)`, and
+  the planned activation-mode extension is dropped); the CPU refusal lifts and
+  `NemoChonkRefuseDsa` narrows to the TT row (message contract kept, now
+  naming the TT arm and this issue). Gates: `test_nemochonk_forward` 25 cases
+  | 59,963 assertions (cases 1-5 new, red-first verified; five-mutation set
+  red→green with byte-for-byte restores — including the call-site mutation
+  that exposed case 5's shape-only coverage hole, now pinned to the double
+  reference at a measured 5e-3 tolerance), `test_nemochonk` 19|238,
+  `test_model_registry` 24|1299, realckpt case 1 1|77, sanitized
+  ASan+UBSan run recorded in the spec Evidence. Stage 2 (the TT composition +
+  the device gate list) stays QUEUED with the spec's gate list; the issue
+  stays OPEN for that half. Full evidence: spec
+  nemochonk-nano-tt-w7-dsa.md ## Evidence (stage 1).

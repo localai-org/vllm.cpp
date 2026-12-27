@@ -178,8 +178,10 @@ In-tree prior art (verified at base `d2da6120a`):
   clamps to zero (ReLU) at paged_mqa_logits.cpp:121-123 — NemoChonk's
   score IS the ReLU form, so the in-tree op needs NO extension and the
   extension is DROPPED (correction 2026-12-27).
-  NemoChonk-private scorer. The CPU reference kernel grows the same mode so
-  the two arms cannot drift.
+  NemoChonk-private scorer would be the parallel path AGENTS.md forbids; the
+  fork's own code clamps to zero (ReLU) at paged_mqa_logits.cpp:121-123 —
+  NemoChonk's score IS the ReLU form, so the in-tree op needs NO extension and
+  the extension is DROPPED (correction 2026-12-27).
 - `src/vt/tenstorrent/tenstorrent_ops.cpp:4020-4046` the TT `kDsaTopkSelect`
   arm is the HOST SELECTION (the device logits are read back once and the
   registered CPU reference decides — the only device top-k at this pin is bf16
@@ -345,8 +347,11 @@ every real-checkpoint run re-runs the sha256 verification.
 ## Work breakdown
 
 1. Census evidence (DONE — committed with this spec).
-2. The `kDsaIndexerLogits` CPU kernel (red-first unit gate; the baked ReLU
-   already matches the fork — verified against paged_mqa_logits.cpp:121-123).
+2. The `kDsaIndexerLogits` op AS-IS (the baked ReLU already matches the fork —
+   verified against paged_mqa_logits.cpp:121-123): NO new OpId, NO kernel
+   change; the CPU forward composes `deepseek_v4::DsaIndexerWeightFold` /
+   `DsaIndexerLogits` / `DsaTopkSelect` (the same upstream lines the op wraps —
+   the dots3-note composition precedent).
 3. The reader un-skip + census movement (case 4).
 4. The CPU DSA mixer + the naive-double unit gates + the `*`-pattern
    reachability case (cases 1-3, 5) + the CPU refusal lift.
@@ -373,10 +378,15 @@ every real-checkpoint run re-runs the sha256 verification.
   cache rows per `indexer.py:464`) and claims NO fork-numerics parity: the
   FP8-indexer and FP8-KV arms are owed, beside the W6 mxfp8-requant item, and
   the real-weights fork-parity anchor waits for them.
-- **The ReLU seam difference is an extension, not a fork.** Writing a
-  NemoChonk-private score kernel beside `kDsaIndexerLogits` would be the
-  parallel path AGENTS.md forbids; the activation mode is the smallest
-  extension that keeps one path (the DSv32 default unchanged).
+- **~~The ReLU seam difference is an extension, not a fork.~~ RESOLVED
+  2026-12-27: the fork's score IS the ReLU form** (paged_mqa_logits.cpp:121-123
+  `dot = std::max(dot, 0.0f)`, corroborated by DSv3.2's fp8_index kernel, the
+  fork's SM100 fused port `s + |s|` == 2·relu, and the fork's deep_gemm.py
+  "exact since relu commutes with a positive scale"), so `kDsaIndexerLogits`'s
+  baked ReLU needs NO mode extension and the op-extension work item is DROPPED.
+  The first draft of this bullet denied the activation; the correction is the
+  prior implementer's NEEDS_DECISION finding, re-verified at fork head
+  `16916ca8` before implementation.
 - **The FP32 mandate is a staging decision on TT.** rapidtt's measurement says
   the FPU's 11-bit truncation flips top-k selections; the TT arm therefore
   stages the score/selection chain per the recorded host-selection pattern and
@@ -466,20 +476,94 @@ The census verification, this session (2026-12-27, CPU-only, read-only):
 the 8 DSA sublayer indices, the 16-tensor per-sublayer inventory with
 dtype/shape/bytes, the 128 total, the `mtp_layers.0` residue, the W0-census
 comparison), `NOTES.md` (the method and the conclusion). Every fork cite in
-this spec was read at head `16916ca8` this session; every in-tree cite was
-read at base `d2da6120a` this session. Gate lines are recorded here when the
-stages land: stage 1 (CPU) first, stage 2 (device window) with its ritual log.
+this spec was read at head `16916ca8` this session; every in-tree cite was read
+at base `d2da6120a` this session.
+
+### Stage 1 (CPU) — DONE 2026-12-27
+
+The fork's score-activation question (the prior implementer's NEEDS_DECISION,
+recorded in `/tmp/nk-w7-logs/NOTES.md`) resolved as the amendment above: the
+fork's score IS the ReLU form; `kDsaIndexerLogits` is used AS-IS; no op
+surface changed. Stage-1 results:
+
+- **Census ledger, before → after (the real index's 60,861 names; the W6
+  deferred load's buckets).** Before: loaded 21,360 / deferred 20,480 (20
+  GDP-MoE blocks x 512 experts x 2 packed weights) / skipped 19,021 (2,357
+  MTP+vision + 16,664 DSA-block tensors = 8 sublayers x 2,083). After: loaded
+  29,832 / deferred 28,672 (all 28 MoE blocks) / skipped 2,357 (kMtpExpert
+  2,048, kMtpOther 33 — the draft's own `attention.indexer.*` stay here —
+  kVisionEncoder 272, kVisionProjector 4). Delta: skipped −16,664 = −(8 x
+  2,083) exactly the un-skipped names; zero-unaccounted preserved
+  (`loaded + Deferred() + Skipped() == 60,861`). The eager CPU policy (closure
+  null) reads the same set with deferred = 0 and loaded 58,504. The static W0
+  census class counts are name-based and UNCHANGED — realckpt case 1 stays
+  77|77.
+- **Red-first evidence.** RED-1: with the implementation stashed, the new
+  gates do not compile (no `NemoChonkDsaWeights`, no `NemoChonkDsaIndexer`,
+  no `bw.dsa`) — the cannot-run state. RED-2 (scratch mutation, restored):
+  the pre-W7 reader skip + refusal re-armed — case 4 RED (117 failed ledger
+  assertions: the DSA classes counted in `skipped`, the DSA stores empty) and
+  case 5 RED (the load refuses the unfilled DSA store: `attention.indexer.
+  q_input_norm.weight has 0 values`).
+- **Gates (stage 1, CPU-only, at the implementation head).**
+  `test_nemochonk_forward` 25 cases | 59,963 assertions, 0 failed (W6 branch
+  state: 59,434; +529, all in the W7 cases 1-5 and the strengthened
+  loader/registry cases). `test_nemochonk` 19|238, `test_model_registry`
+  24|1299, realckpt case 1 1|77 (env `NEMOCHONK_REALCKPT_DIR=/mnt/models-3/
+  NemoChonk-Nano/NemoChonk-Nano-95B-A7B-Preview`) — all unchanged, 0 failed.
+  Sanitized (ASan+UBSan, `VLLM_CPP_SANITIZE='address,undefined'`,
+  `VT_POOL_BYPASS=1`, the CI job's own env): recorded below when the run
+  completes.
+- **Mutations (each byte-for-byte restored, each verified RED then GREEN).**
+  1. Drop the ReLU clamp (`deepseek_v4_dsa.cpp`, the production score) → case
+     1 RED by value (the crafted all-negative-dot fixture scores exactly 0
+     under the clamp; the raw-dot form does not) and case 3 RED. The fixture
+     needed strengthening: the original random fill produced no
+     negative-dot-dominated rows, so the first M1 run red only through case 3.
+  2. Top-k ties-to-upper (`deepseek_v4_dsa.cpp` `return a < b` → `a > b`) →
+     case 2 RED on the all-tied row (selection indices) and the by-reference
+     comparison.
+  3. Drop the softmax head_dim**-0.5 (`nemochonk_forward.cpp`) → case 3 RED
+     (the consumer output moves; the tolerance is 1e-5 on the kF32 arm).
+  4. Delete the production DSA call site (the block loop's mixer ternary → a
+     zero vector) → case 5 RED. The FIRST form of this mutation stayed GREEN:
+     case 5 originally pinned only shape/finiteness, and a zeroed mixer output
+     is finite — exactly the coverage hole the spec's stop condition names. The
+     case now pins the registry decode against `RefForward`'s independent DSA
+     walk with a MEASURED tolerance (the clean bf16-store gap on the fixture is
+     6.1e-4 max; the zeroed-mixer mutation moves the logits 1.7e-2 — 27x — so
+     the tolerance is 5e-3) plus a last-row argmax-vs-reference pin.
+  5. Re-arm the reader's whole-block DSA skip (`nemochonk_weights.cpp`) → case
+     4 RED (the skipped bucket non-empty; the DSA stores empty).
+- **Refusal narrowing statement.** On CPU the DSA refusal is GONE: a `*`
+  sublayer is loaded, shape-checked (`NemoChonkValidateWeights` names the
+  first missing DSA field — the loader contract), and SERVED by
+  `NemoChonkForward`; the by-name mechanism refusal (`NemoChonkRefuseDsa`,
+  message unchanged, now naming the TT arm and the W7 issue) survives on the
+  TT row only and fires before any DSA weight read there (the W6 ordering
+  fix). The CPU arm's MoE stage gained the W6 streaming interleave (materialize
+  this block's experts before its GEMMs, free after) — required once a
+  deferred model's CPU forward walks past the lifted DSA mixer into its MoE
+  FFN; the eager policy is byte-identical to W5/W6. The TT refusal narrows to
+  "not yet gated on the device" and stays until stage 2. MTP, the vision
+  tower, the FP8 arms, MXFP4 keep-quant, GGUF, the engine serve and the
+  real-weights token gate stay Owed, unchanged.
+- Stage 2 (device window) runs the queued gate list in `## Gates` — QUEUED,
+  not run in this window; that is a report, not a pass.
 
 ## Now
 
-SPECCED 2026-12-27 on branch
-`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w7-dsa` (base `d2da6120a`, worktree
-`/tmp/nk-w7`); implementation NOT started; this commit carries the spec, the
-W7 issue, the dated W6 pointer and the census evidence — no product code, no
-tests, no push. The census verification (the wave's first work item) is DONE
-and its result is recorded above: DSA blocks carry 16 attention tensors per
-sublayer that the reader declines; the wave un-skips the load and computes the
-indexer + sparse MQA. Stage 1 gates are CPU-first and runnable now; stage 2
-device gates are QUEUED for the next card window (card 0 held by another
-session; lift notice expected) — no device run is planned as an immediate
-step.
+STAGE 1 (CPU) DONE 2026-12-27 on branch
+`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w7-dsa` (worktree `/tmp/nk-w7`, stacked
+on the W6 streaming head `ece4ca707`, unmerged PR #3656 — W7 merges after
+W6). The reader un-skips the DSA blocks (the census ledger moves per
+`## Evidence`; the `mtp_layers.0` indexer tensors stay kMtp-skipped), the CPU
+arm serves DSA (`NemoChonkDsaIndexer` + `NemoChonkDsaForward` composing the
+deepseek_v4 host references — `kDsaIndexerLogits` used AS-IS, the amendment's
+ReLU form), and the CPU refusal is lifted; the TT refusal narrows to the
+not-yet-device-gated state. Cases 1-5 green, the five-mutation set
+red-verified and restored. Stage 2 device gates are QUEUED for the next card
+window (card 0 held by another session; lift notice expected) — no device run
+is planned as an immediate step; if the window does not open, stage 1 stands
+as the wave's measured result and stage 2 remains queued with the gate list in
+`## Gates`. No push from this session.
