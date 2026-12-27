@@ -116,7 +116,7 @@ was read in full at that head for this spec.
   writes LayerNormed+FP8 K rows of `head_dim + head_dim//128*4` uint8 into the
   self-addressed cache (`:463`, `:664-683`); the cache row is bf16
   `head_dim` wide when not fp8 (`indexer_cache_row`, `:459-464`).
-- `csrc/cpu/sgl-kernels/paged_mqa_logits.cpp:118-126` the SCORE, no activation
+- `csrc/cpu/sgl-kernels/paged_mqa_logits.cpp:118-126` the SCORE: per-head dot CLAMPED TO ZERO before the weight multiply (`dot = std::max(dot, 0.0f)`, :121-123) — a ReLU, corrected 2026-12-27 (the first draft of this spec denied it; three independent surfaces corroborate: DSv3.2's official fp8_index kernel `T.max(logits,0) * q_scale`, the fork's SM100 fused port `s + |s|` == 2*relu at fused_mqa_topk/common.cuh:112-120, and the fork's deep_gemm.py:707-708 "exact since relu commutes with a positive scale")
   anywhere: `score_sum = Σ_h dot(q[t,h,:], k[s,:]) * weight[t,h]`, then
   `logits[t,s] = score_sum * k_scale[s]` (the k_scale term is the FP8 K-cache
   row's scale; in the mirrored non-FP8 branch there is no k_scale).
@@ -173,8 +173,11 @@ In-tree prior art (verified at base `d2da6120a`):
 - **The seam does not yet express ML5's score.** `kDsaIndexerLogits` bakes a
   ReLU into the per-head dots (`ops.h:673`); ML5 multiplies the RAW dot by the
   weight (`paged_mqa_logits.cpp:118-126`). Per AGENTS.md "Shared seams" the
-  wave EXTENDS the op with a score-activation mode (`relu` keeps the DSv32
-  default and every existing call site; `none` is ML5's) rather than writing a
+  wave's first draft EXTENDED the op with a score-activation mode, on the
+  mistaken reading that ML5 multiplies the raw dot. The fork's own code
+  clamps to zero (ReLU) at paged_mqa_logits.cpp:121-123 — NemoChonk's
+  score IS the ReLU form, so the in-tree op needs NO extension and the
+  extension is DROPPED (correction 2026-12-27).
   NemoChonk-private scorer. The CPU reference kernel grows the same mode so
   the two arms cannot drift.
 - `src/vt/tenstorrent/tenstorrent_ops.cpp:4020-4046` the TT `kDsaTopkSelect`
@@ -226,13 +229,13 @@ of every oracle (`nemochonk_forward.cpp:40` and its block-loop call sites).
    invariant (`loaded + Deferred() + Skipped() == tensor count`) is preserved;
    the DSA skip buckets move by exactly the un-skipped names.
 2. `include/vt/ops.h` + `src/vt/cpu/cpu_dsa_indexer.cpp`: the
-   `kDsaIndexerLogits` score-activation mode (`relu` default, `none` for ML5)
+   `kDsaIndexerLogits` as-is (the baked ReLU is NemoChonk's form)
    in `DsaIndexerLogitsArgs` and both kernels. NO new OpId. NO change to any
    existing call site's behavior.
 3. `src/vllm/model_executor/models/nemochonk_forward.cpp`: the CPU DSA mixer —
    LayerNorm(3072) -> wq_b -> per-head q; wk -> index-k -> LayerNorm(128);
    weights_proj -> per-head weights x `weights_scale`; `kDsaIndexerLogits`
-   (`none`) over the causal window; `kDsaTopkSelect` at k=2048; gather the
+   over the causal window; `kDsaTopkSelect` at k=2048; gather the
    selected positions' K|V rows; softmax at 256^-0.5 over the selected set;
    V-weighted sum; wo. Indexer reads the NORMED stream (`model.py:526-529`);
    the block's rounding points mirror the CPU arm's `RoundVec` table.
@@ -258,7 +261,7 @@ cross-checked against the fork's formulas above. Each gated separately:
 
 | Case | Test | Oracle |
 |---|---|---|
-| 1 | the indexer score: per-head raw dot x weight, head-summed, NO activation, causal window, at synthetic shapes | the naive-double loop (W2 pattern), fork formula `paged_mqa_logits.cpp:118-126` |
+| 1 | the indexer score: per-head dot clamped to zero x weight (ReLU), head-summed, causal window, at synthetic shapes | the naive-double loop (W2 pattern), fork formula `paged_mqa_logits.cpp:118-126` incl. the :121-123 clamp |
 | 2 | the top-k: k < T, k >= T (all-select), ties (equal scores keep the lower index), -1 padding, ascending emission | `kDsaTopkSelect`'s recorded rule (`ops.h:673`) reconciled against `topk.cpp:671-677` |
 | 3 | the sparse MQA block: softmax at 256^-0.5 over ONLY the selected rows, V-weighted sum, wo | the naive-double reference |
 | 4 | the census: the DSA-block inventory (16 per sublayer, 128 total, dtype/shape classes, `mtp_layers.0` excluded) asserted against the real index; zero-unaccounted after the un-skip | this spec's committed scan (`.agents/evidence/nemochonk-tt-w7-census-20261227/`) |
@@ -271,7 +274,7 @@ measured core):** cases 1-5 green on CPU; red-first for the new unit gates
 (the oracle half lands first and is mutated against, not around); the
 mutation set per W4 discipline — at minimum: delete the production DSA call
 site (case 5 must go RED), re-arm the reader's whole-block skip (case 4 must
-go RED), swap the score activation to `relu` (case 1 must go RED), shift the
+go RED), drop the ReLU clamp (case 1 must go RED), shift the
 top-k tie rule (case 2 must go RED) — each with byte-for-byte restores.
 FULL CPU tier: `test_nemochonk`, `test_nemochonk_forward`,
 `test_model_registry` at their baselines; every DSA-free config's gate lines
@@ -342,7 +345,8 @@ every real-checkpoint run re-runs the sha256 verification.
 ## Work breakdown
 
 1. Census evidence (DONE — committed with this spec).
-2. The `kDsaIndexerLogits` activation mode + CPU kernel (red-first unit gate).
+2. The `kDsaIndexerLogits` CPU kernel (red-first unit gate; the baked ReLU
+   already matches the fork — verified against paged_mqa_logits.cpp:121-123).
 3. The reader un-skip + census movement (case 4).
 4. The CPU DSA mixer + the naive-double unit gates + the `*`-pattern
    reachability case (cases 1-3, 5) + the CPU refusal lift.
