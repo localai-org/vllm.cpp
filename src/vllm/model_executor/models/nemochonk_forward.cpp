@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "vllm/model_executor/models/deepseek_v4_dsa.h"  // DsaIndexerLogits/TopkSelect (the W7 indexer seam)
+#include "vllm/model_executor/models/nemochonk_weights.h"  // NemoChonkFreeLayerExperts (the W6 streaming interleave)
 #include "vt/dtype.h"  // VT_CHECK, F32ToBF16/ BF16ToF32
 
 namespace vllm {
@@ -441,13 +443,150 @@ void NemoChonkGdpRecurrence(const std::vector<float>& q, const std::vector<float
 
 void NemoChonkRefuseDsa(int64_t sublayer_index) {
   VT_CHECK(false, "NemoChonk (Mistral 5 Nano): sublayer " + std::to_string(sublayer_index) +
-                      " is DSA (sparse MQA attention + indexer), which W1 does not "
-                      "implement. Refused by name; owed to row NEW-CANDIDATE-PORTS "
-                      "(issue ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1).");
+                      " is DSA (sparse MQA attention + indexer), which the Tenstorrent "
+                      "arm does not serve yet. Refused by name; owed to row "
+                      "NEW-CANDIDATE-PORTS (issue ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T).");
+}
+
+// One DSA mixer (sparse_mqa.py:718-815; model.py:526-529 dispatch).
+void NemoChonkLayerNorm(const float* x, const float* weight, const float* bias, float* out,
+                        int64_t rows, int64_t cols, double eps, NemoChonkDType dtype) {
+  for (int64_t r = 0; r < rows; ++r) {
+    const float* row = x + r * cols;
+    float mean = 0.0F;
+    for (int64_t c = 0; c < cols; ++c) mean += row[c];
+    mean /= static_cast<float>(cols);
+    float var = 0.0F;
+    for (int64_t c = 0; c < cols; ++c) {
+      const float d = row[c] - mean;
+      var += d * d;
+    }
+    var /= static_cast<float>(cols);
+    const float rstd = 1.0F / std::sqrt(var + static_cast<float>(eps));
+    float* dst = out + r * cols;
+    for (int64_t c = 0; c < cols; ++c) {
+      dst[c] = RoundStore((row[c] - mean) * rstd * weight[c] + bias[c], dtype);
+    }
+  }
+}
+
+void NemoChonkDsaIndexer(const NemoChonkConfig& config, const NemoChonkDsaWeights& w,
+                         const std::vector<float>& x_normed, int64_t tokens, NemoChonkDType dtype,
+                         std::vector<float>* logits, std::vector<int64_t>* selection) {
+  const int64_t hidden = config.dim;
+  const int64_t ih = config.dsa.n_heads;
+  const int64_t id = config.dsa.head_dim;
+  const int64_t topk = config.dsa.topk;
+  VT_CHECK(topk > 0, "NemoChonk DSA indexer: dsa.topk must be positive");
+
+  // indexer.py:657-660: q_input_norm -> wq_b -> view(-1, n_heads, head_dim).
+  std::vector<float> q_in(static_cast<size_t>(tokens * hidden));
+  NemoChonkLayerNorm(x_normed.data(), w.q_input_norm.data(), w.q_input_norm_bias.data(),
+                     q_in.data(), tokens, hidden, config.dsa.norm_eps, dtype);
+  const std::vector<float> q = Linear(q_in, w.wq_b, tokens, hidden, ih * id, dtype);
+
+  // indexer.py:661-662: wk_weights_proj split into index-k [head_dim] and
+  // per-head weights [n_heads]; :685 the k LayerNorm; :692 the weights fold.
+  const std::vector<float> kw = Linear(x_normed, w.index_wk, tokens, hidden, id, dtype);
+  const std::vector<float> wproj = Linear(x_normed, w.weights_proj, tokens, hidden, ih, dtype);
+  std::vector<float> k(static_cast<size_t>(tokens * id));
+  NemoChonkLayerNorm(kw.data(), w.k_norm.data(), w.k_norm_bias.data(), k.data(), tokens, id,
+                     config.dsa.norm_eps, dtype);
+  const std::vector<float> folded = deepseek_v4::DsaIndexerWeightFold(wproj, tokens, ih, id);
+
+  // The causal prefill window [0, t+1); the indexer scores ONLY in-window keys
+  // (-inf outside), so the selection needs no second mask.
+  std::vector<int64_t> win_start(static_cast<size_t>(tokens), 0);
+  std::vector<int64_t> win_end(static_cast<size_t>(tokens));
+  for (int64_t t = 0; t < tokens; ++t) win_end[static_cast<size_t>(t)] = t + 1;
+  *logits = deepseek_v4::DsaIndexerLogits(q, k, folded, win_start, win_end, tokens, tokens, ih, id);
+  *selection = deepseek_v4::DsaTopkSelect(*logits, win_start, win_end, tokens, tokens, topk);
+}
+
+std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
+                                       const NemoChonkDsaWeights& w,
+                                       const std::vector<float>& x,
+                                       const std::vector<float>& x_normed, int64_t tokens,
+                                       NemoChonkDType dtype) {
+  const int64_t hidden = config.dim;
+  const int64_t heads = config.n_heads;
+  const int64_t hd = config.head_dim;
+  VT_CHECK(static_cast<int64_t>(x.size()) == tokens * hidden &&
+               static_cast<int64_t>(x_normed.size()) == tokens * hidden,
+           "NemoChonk DSA mixer: stream size does not match the token count");
+
+  // sparse_mqa.py:740-749: qkv_proj on the PRE-NORM stream (`hidden_states`),
+  // split into q [heads*head_dim], k [head_dim] and v [head_dim] - ONE shared
+  // KV head (MQA). NoPE at rope_head_dim 0: no rope on either arm.
+  const std::vector<float> qkv = Linear(x, w.wq, tokens, hidden, heads * hd, dtype);
+  const std::vector<float> key = Linear(x, w.wk, tokens, hidden, hd, dtype);
+  const std::vector<float> value = Linear(x, w.wv, tokens, hidden, hd, dtype);
+
+  // sparse_mqa.py:803-810: the indexer reads the NORMED stream and fills the
+  // topk_indices_buffer ([tokens, topk] ascending, -1 padded).
+  std::vector<float> logits;
+  std::vector<int64_t> selection;
+  NemoChonkDsaIndexer(config, w, x_normed, tokens, dtype, &logits, &selection);
+  const int64_t topk = config.dsa.topk;
+  const float scale = 1.0F / std::sqrt(static_cast<float>(hd));  // sparse_mqa.py:737,:757
+
+  // The consumer (sparse_mqa.py:1-11): scores use the K half of each SELECTED
+  // row; the output is the softmax-weighted sum of the V halves. Softmax over
+  // ONLY the selected set, no sink (sparse_mqa.py:617 passes attn_sink None).
+  std::vector<float> attn(static_cast<size_t>(tokens * heads * hd), 0.0F);
+  std::vector<float> scores(static_cast<size_t>(topk));
+  std::vector<int64_t> sel;
+  sel.reserve(static_cast<size_t>(topk));
+  for (int64_t t = 0; t < tokens; ++t) {
+    sel.clear();
+    for (int64_t j = 0; j < topk; ++j) {
+      const int64_t s = selection[static_cast<size_t>(t * topk + j)];
+      if (s < 0) continue;
+      VT_CHECK(s <= t, "NemoChonk DSA mixer: the indexer selected key " +
+                           std::to_string(s) + " for query " + std::to_string(t) +
+                           ", which is not causal");
+      sel.push_back(s);
+    }
+    VT_CHECK(!sel.empty(), "NemoChonk DSA mixer: query " + std::to_string(t) +
+                               " selected no keys at all - a token that attends to nothing "
+                               "produces a NaN softmax");
+    // The attention scores are the MQA q/k dots at head_dim**-0.5 - a DIFFERENT
+    // quantity from the indexer logits, whose only job was the selection. Each
+    // query head scores the SHARED K with its own q: the softmax is per head
+    // over the same selected set.
+    for (int64_t h = 0; h < heads; ++h) {
+      const float* q_head = &qkv[static_cast<size_t>((t * heads + h) * hd)];
+      float best = -std::numeric_limits<float>::infinity();
+      for (int64_t j = 0; j < static_cast<int64_t>(sel.size()); ++j) {
+        const int64_t s = sel[static_cast<size_t>(j)];
+        float dot = 0.0F;
+        for (int64_t d = 0; d < hd; ++d) {
+          dot += q_head[d] * key[static_cast<size_t>(s * hd + d)];
+        }
+        scores[static_cast<size_t>(j)] = dot * scale;
+        best = std::max(best, scores[static_cast<size_t>(j)]);
+      }
+      float denom = 0.0F;
+      for (int64_t j = 0; j < static_cast<int64_t>(sel.size()); ++j) {
+        const float e = std::exp(scores[static_cast<size_t>(j)] - best);
+        scores[static_cast<size_t>(j)] = e;
+        denom += e;
+      }
+      float* out_row = &attn[static_cast<size_t>((t * heads + h) * hd)];
+      for (int64_t j = 0; j < static_cast<int64_t>(sel.size()); ++j) {
+        const int64_t s = sel[static_cast<size_t>(j)];
+        const float p = scores[static_cast<size_t>(j)] / denom;
+        for (int64_t d = 0; d < hd; ++d) {
+          out_row[d] += p * value[static_cast<size_t>(s * hd + d)];
+        }
+      }
+    }
+  }
+  RoundVec(&attn, dtype);  // the attn_output store upstream makes
+  return Linear(attn, w.wo, tokens, heads * hd, hidden, dtype);
 }
 
 // ─── weight validation ─────────────────────────────────────────────────────
-
 void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHostWeights& weights) {
   const int64_t hidden = config.dim;
   const int64_t streams = config.residual.num_residuals;
@@ -474,15 +613,31 @@ void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHost
     const NemoChonkBlockWeights& bw = weights.blocks[static_cast<size_t>(b)];
     const bool dsa = config.schedule.mixer_types[static_cast<size_t>(b)] != "linear_attention";
     if (dsa) {
-      // A DSA block is skip-accounted WHOLE by the reader (the W5 census:
-      // every tensor classified, counted, not read), so its host store is
-      // legitimately empty and the forward refuses it BY NAME before reading
-      // any of it (the loop body below). Nothing to shape-check here.
-      continue;
+      // The W7 un-skip: a DSA block's 16 attention tensors load through the
+      // reader (the census moves out of `skipped`), so its host store is
+      // shape-checked like any other block's. ValidateWeights refuses an
+      // unfilled DSA store by naming the first missing field - the loader's
+      // contract, not the mechanism refusal (which only the TT arm still
+      // carries).
+      need(bw.dsa.q_input_norm, hidden, "attention.indexer.q_input_norm.weight");
+      need(bw.dsa.q_input_norm_bias, hidden, "attention.indexer.q_input_norm.bias");
+      need(bw.dsa.k_norm, config.dsa.head_dim, "attention.indexer.k_norm.weight");
+      need(bw.dsa.k_norm_bias, config.dsa.head_dim, "attention.indexer.k_norm.bias");
+      need(bw.dsa.wq_b, config.dsa.n_heads * config.dsa.head_dim * hidden,
+           "attention.indexer.wq_b.weight");
+      need(bw.dsa.index_wk, config.dsa.head_dim * hidden, "attention.indexer.wk.weight");
+      need(bw.dsa.weights_proj, config.dsa.n_heads * hidden,
+           "attention.indexer.weights_proj.weight");
+      need(bw.dsa.wq, config.n_heads * config.head_dim * hidden, "attention.wq (DSA)");
+      need(bw.dsa.wk, config.head_dim * hidden, "attention.wk (DSA)");
+      need(bw.dsa.wv, config.head_dim * hidden, "attention.wv (DSA)");
+      need(bw.dsa.wo, hidden * config.n_heads * config.head_dim, "attention.wo (DSA)");
     }
     need(bw.attn_norm, hidden, "attention_norm");
     need_logits(bw.attn_conn, true, "attention_connection");
-    {
+    if (!dsa) {
+      // A GDP mixer's store; a DSA block's gdp store is legitimately empty
+      // (the mixer dispatch is exclusive).
       const int64_t heads = config.gdp.n_v_heads;
       const int64_t qk = config.gdp.qk_head_dim;
       const int64_t vd = config.gdp.v_head_dim;
@@ -580,23 +735,6 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
     const bool gdp = config.schedule.mixer_types[static_cast<size_t>(b)] == "linear_attention";
     const std::string& ffn = config.schedule.ffn_types[static_cast<size_t>(b)];
 
-    if (!gdp) {
-      // The DSA refusal fires BEFORE this block's own weights are read: the
-      // reader skip-accounts a DSA block whole (the W5 census), so on a real
-      // checkpoint the block's host store is empty and a read before the
-      // refusal would be a read of nothing. On synthetic full weights the
-      // order is immaterial - the refusal condition and message are the
-      // same either way (the same NemoChonkRefuseDsa, the same sublayer).
-      int64_t sublayer = -1;
-      int64_t seen = 0;
-      for (size_t i = 0; i < config.schedule.block_of_sublayer.size(); ++i) {
-        if (config.schedule.block_of_sublayer[i] == b) {
-          if (seen++ == 0) sublayer = static_cast<int64_t>(i);
-        }
-      }
-      NemoChonkRefuseDsa(sublayer);
-    }
-
     // The pre-attention streams feed BOTH the attention read and, for a MoE
     // block, the shortcut read (model.py:415-445).
     std::vector<float> mixer_input;
@@ -616,7 +754,13 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
       shortcut = std::move(normed);
     }
 
-    std::vector<float> mixer_out = NemoChonkGdpForward(config, bw.gdp, mixer_norm, tokens, dtype);
+    // model.py:526-529: the GDP mixer takes the normed stream; everything else
+    // is the DSA sparse MQA, whose qkv reads the PRE-norm stream and whose
+    // indexer reads the normed one (the W7 wave: the CPU row's refusal is
+    // lifted; the TT row still refuses in nemochonk_tt_forward.cpp).
+    std::vector<float> mixer_out =
+        gdp ? NemoChonkGdpForward(config, bw.gdp, mixer_norm, tokens, dtype)
+            : NemoChonkDsaForward(config, bw.dsa, mixer_input, mixer_norm, tokens, dtype);
 
     // Not `&residual`: NemoChonkWideWrite zeroes its output before it reads the
     // streams, so writing in place would drop the retention term.
@@ -638,7 +782,22 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
     if (ffn == "dense") {
       update = NemoChonkDenseFfn(config, bw, ffn_norm, tokens, dtype);
     } else {
+      // The W6 deferred residency interleave, the TT arm's shape
+      // (nemochonk_tt_forward.cpp:556-584): a deferred load materializes this
+      // block's routed experts immediately before its expert GEMMs and frees
+      // them after, so at most one block's ~13 GB coexists on the host. The
+      // eager policy (the closure null) is byte-identical to W5/W6. The CPU
+      // arm needs this now that it serves DSA blocks: on a deferred model the
+      // first MoE block after a lifted DSA mixer would otherwise read an
+      // empty expert store.
+      const bool streaming = weights.load_layer_experts != nullptr;
+      if (streaming) {
+        weights.load_layer_experts(b, const_cast<NemoChonkMoEWeights&>(bw.moe));
+      }
       std::vector<float> routed = NemoChonkMoeForward(config, bw, shortcut, tokens, dtype);
+      if (streaming) {
+        NemoChonkFreeLayerExperts(&const_cast<NemoChonkMoEWeights&>(bw.moe));
+      }
       std::vector<float> shared = NemoChonkSharedExpert(config, bw.moe, ffn_norm, tokens, dtype);
       update.resize(routed.size());
       for (size_t i = 0; i < routed.size(); ++i) update[i] = routed[i] + shared[i];

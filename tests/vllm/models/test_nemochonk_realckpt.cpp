@@ -17,11 +17,11 @@
 // could not run here; the deferred load's measured budget is ~2 x 20 GB anon
 // (the registered model + the census re-read) + the touched shard-mmap pages,
 // and the gate asserts the measured peak RSS under the ~200 GB target and
-// records it. Both arms refuse at the first DSA sublayer (5) BEFORE any MoE
-// block - the first `E` of the published schedule attaches to the first `*`
-// block - so the refusals are the load-through's forward terminus this wave;
-// the token gate beyond that refusal stays Owed (DSA is the next wave).
-// Case 1 (identity + census) reads only the params.json, the 4.9 MB index
+// records it. Since the W7 un-skip + CPU lift the CPU row DECODES through the
+// DSA blocks (the streaming interleave feeds it), so the CPU row's forward is
+// no longer terminated by a refusal; the TT row still refuses at the first DSA
+// sublayer (5) BY NAME until the W7 stage-2 device gates. Case 1 (identity +
+// census) reads only the params.json, the 4.9 MB index
 // and the shard headers and runs anywhere the artifact is staged.
 #include <algorithm>
 #include <chrono>
@@ -79,11 +79,11 @@ std::vector<std::string> IndexNames(const std::string& dir, json* index_out) {
 }
 
 // The expected reader accounting, derived independently of the reader: for
-// every index name, the W0 census class and the bucket decision (MTP, vision,
-// a non-linear_attention block -> SKIPPED; a routed-expert packed weight ->
-// DEFERRED by the W6 ledger; everything else -> LOADED at load) from the
-// parsed schedule. This is the oracle the reader's accounting is asserted
-// against.
+// every index name, the W0 census class and the bucket decision (MTP, vision ->
+// SKIPPED; a routed-expert packed weight -> DEFERRED by the W6 ledger;
+// everything else -> LOADED at load). Since the W7 un-skip the schedule no
+// longer gates the buckets: a DSA block is NOT skip-accounted whole. This is
+// the oracle the reader's accounting is asserted against.
 struct ExpectedAccounting {
   std::map<vllm::NemoChonkTensorClass, int64_t> skipped;
   std::map<vllm::NemoChonkTensorClass, int64_t> deferred;
@@ -92,26 +92,22 @@ struct ExpectedAccounting {
 
 ExpectedAccounting DeriveExpected(const vllm::NemoChonkConfig& config,
                                   const std::vector<std::string>& names) {
+  (void)config;  // the W7 buckets no longer branch on the schedule
   ExpectedAccounting expected;
   for (const std::string& name : names) {
     const vllm::NemoChonkTensorClass tensor_class = vllm::ClassifyNemoChonkTensor(name);
     REQUIRE_MESSAGE(tensor_class != vllm::NemoChonkTensorClass::kUnknown,
                     "the real index classifies '" << name << "' as kUnknown - stop");
+    // The W7 un-skip: a DSA block is no longer skip-accounted whole - its 16
+    // attention tensors and its MoE inventory ride the same buckets any
+    // block's do. Only MTP (the draft's own DSA indexer included) and the
+    // vision tower stay skipped.
     bool skip = false;
     if (name.rfind("mtp_", 0) == 0 || name.rfind("vision_encoder.", 0) == 0 ||
         name.rfind("vision_language_adapter.", 0) == 0 ||
         name.rfind("patch_merger.", 0) == 0 ||
         name.rfind("pre_mm_projector_norm.", 0) == 0) {
       skip = true;
-    } else if (name.rfind("layers.", 0) == 0) {
-      const size_t first = name.find('.');
-      const size_t second = name.find('.', first + 1);
-      const int64_t sublayer = std::stoll(name.substr(first + 1, second - first - 1));
-      const int64_t sublayers = static_cast<int64_t>(config.schedule.block_of_sublayer.size());
-      const bool in_range = sublayer >= 0 && sublayer < sublayers;
-      REQUIRE_MESSAGE(in_range, "sublayer index out of range in '" << name << "'");
-      const int64_t block = config.schedule.block_of_sublayer[static_cast<size_t>(sublayer)];
-      skip = config.schedule.mixer_types[static_cast<size_t>(block)] != "linear_attention";
     }
     if (skip) {
       ++expected.skipped[tensor_class];
@@ -248,8 +244,8 @@ TEST_CASE("NemoChonk real checkpoint: artifact identity and the W0 census" *
 }
 
 TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
-          "W6 census ledger, the streaming window, and the both-arms DSA "
-          "refusal" *
+          "W7 census ledger, the streaming window, and the arms' narrowed DSA "
+          "contracts" *
           doctest::skip(RealCkptDir() == nullptr || !LoadLegRequested())) {
   const std::string dir = RealCkptDir();
   INFO("the W6 deferred load-through runs on this host: OWNED shards on a TT "
@@ -335,14 +331,10 @@ TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
 
   // THE STREAMING WINDOW at the real scale: the first MoE storage sublayer,
   // derived from the INDEX itself - the fork stores a block's MoE tensors
-  // under its MIXER's sublayer (map_ml5_weight_name), so the first `E` of the
-  // pattern (6, attached to the first `*` block) is skip-accounted with that
-  // block and the first streamed block is block_of_sublayer[7], the first
-  // GDP-MoE block. Materialize it (512 experts, ~13 GB f32), compare expert
-  // 0's bytes against the eager primitive DequantMxfp4ToF32 on the SAME
-  // packed mmap bytes (the eager path's own dequant - the identity oracle a
-  // full eager load cannot be on this host), free, REPEAT, compare again
-  // (determinism at the real checkpoint), free.
+  // under its MIXER's sublayer (map_ml5_weight_name). Since the W7 un-skip the
+  // DSA blocks' own MoE loads/defers like any other block's, so the first
+  // STREAMED block is still the first MoE block the index names, whether its
+  // mixer is GDP or DSA.
   std::string moe_prefix;
   for (const std::string& n : names) {
     const size_t experts_mark = n.find(".experts.");
@@ -350,16 +342,9 @@ TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
         n.compare(n.size() - 7, 7, ".weight") != 0) {
       continue;
     }
-    // A DSA block's own MoE (the `E` attached to a `*`) is skip-accounted
-    // whole with its block; the first STREAMED block is a GDP-MoE one.
-    const size_t dot1 = n.find('.');
-    const int64_t sub =
-        std::stoll(n.substr(dot1 + 1, n.find('.', dot1 + 1) - dot1 - 1));
-    const int64_t blk = config.schedule.block_of_sublayer[static_cast<size_t>(sub)];
-    if (config.schedule.mixer_types[static_cast<size_t>(blk)] != "linear_attention") {
-      continue;
-    }
-    moe_prefix = n.substr(0, experts_mark) + ".experts.0.";  // e.g. layers.7.experts.0.
+    // Since the W7 un-skip a DSA block's own MoE streams too, so the first
+    // MoE name in the index IS the first streamed block - no mixer filter.
+    moe_prefix = n.substr(0, experts_mark) + ".experts.0.";  // e.g. layers.5.experts.0.
     break;
   }
   REQUIRE_MESSAGE(!moe_prefix.empty(), "the real index carries no routed expert");
@@ -368,7 +353,6 @@ TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
       std::stoll(moe_prefix.substr(first_dot + 1, moe_prefix.find('.', first_dot + 1) - first_dot - 1));
   const int64_t moe_block = config.schedule.block_of_sublayer[static_cast<size_t>(moe_sublayer)];
   REQUIRE(config.schedule.ffn_types[static_cast<size_t>(moe_block)] == "moe");
-  REQUIRE(config.schedule.mixer_types[static_cast<size_t>(moe_block)] == "linear_attention");
   vllm::NemoChonkMoEWeights& moe = weights.blocks[static_cast<size_t>(moe_block)].moe;
   REQUIRE(moe.experts.empty());
   weights.load_layer_experts(moe_block, moe);
@@ -445,13 +429,12 @@ TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
   vllm::NemoChonkFreeLayerExperts(&moe);
   CHECK(moe.experts.empty());
 
-  // THE BOTH-ARMS DSA REFUSAL on the real weights, through the registered
+  // THE ARMS' DSA CONTRACTS on the real weights, through the registered
   // entry: the SAME deferred model forwarded on a CPU queue input dispatches
-  // the CPU arm (NemoChonkForward - the CPU row's own forward, unchanged),
-  // and on the TT queue input dispatches the TT arm. Both refuse at the
-  // first DSA sublayer BEFORE any MoE block (the first `E` attaches to the
-  // first `*` block), so neither touches a streamed expert, and the refusal
-  // messages are byte-identical.
+  // the CPU arm, which since the W7 lift DECODES through the DSA blocks (the
+  // streaming interleave materializes each block's experts from the mmap as
+  // it goes); the TT queue input dispatches the TT arm, which still refuses
+  // BY NAME at the first DSA sublayer (5) until the stage-2 device gates.
   vllm::v1::CommonAttentionMetadata attn_meta{};
   vllm::v1::GDNAttentionMetadata gdn_meta{};
   const std::vector<int32_t> tokens{1, 2, 3};
@@ -461,13 +444,15 @@ TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
   std::vector<vllm::GdnStateCache> no_gdn;
   std::vector<int32_t> no_indices;
   vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
-  std::string cpu_thrown, tt_thrown;
+  std::string tt_thrown;
+  std::vector<float> cpu_logits;
   try {
     const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
                                      no_kv,  no_gdn,    hf,         cpu, no_indices};
-    (void)vllm::ModelRegistry::Forward(*tt_model, in);
+    const vllm::ForwardLogits out = vllm::ModelRegistry::Forward(*tt_model, in);
+    cpu_logits = std::vector<float>(out.host.begin(), out.host.end());
   } catch (const std::exception& e) {
-    cpu_thrown = e.what();
+    MESSAGE("the CPU decode threw (a named defect, not the DSA refusal): ", e.what());
   }
   try {
     const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
@@ -476,11 +461,17 @@ TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
   } catch (const std::exception& e) {
     tt_thrown = e.what();
   }
-  REQUIRE_FALSE(cpu_thrown.empty());
+  // The CPU row DECODES: the refusal is gone, the logits are shaped and
+  // finite over all 72 sublayers.
+  REQUIRE(cpu_logits.size() == tokens.size() * static_cast<size_t>(hf.vocab_size));
+  for (float v : cpu_logits) CHECK(std::isfinite(v));
+  // The TT row still refuses BY NAME at sublayer 5 (the same message
+  // contract; the CPU message is no longer byte-identical - it does not
+  // exist).
   REQUIRE_FALSE(tt_thrown.empty());
-  CHECK(cpu_thrown == tt_thrown);
-  CHECK(cpu_thrown.find("sublayer 5") != std::string::npos);
-  CHECK(cpu_thrown.find("DSA") != std::string::npos);
-  MESSAGE("W6 both-arms refusal: byte-identical at sublayer 5 (", cpu_thrown.size(),
-          " bytes); peak RSS after the forwards ", (PeakRssKb() / (1024.0 * 1024.0)), " GB");
+  CHECK(tt_thrown.find("sublayer 5") != std::string::npos);
+  CHECK(tt_thrown.find("DSA") != std::string::npos);
+  MESSAGE("W7 arms: the CPU decode produced ", cpu_logits.size() / hf.vocab_size,
+          " rows of logits; the TT refusal (", tt_thrown.size(), " bytes) names sublayer 5; "
+          "peak RSS after the forwards ", (PeakRssKb() / (1024.0 * 1024.0)), " GB");
 }

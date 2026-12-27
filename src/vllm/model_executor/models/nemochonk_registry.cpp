@@ -4,8 +4,10 @@
 //
 // W0 owned the parse and the refusal. W1 owns the text-only CPU forward
 // (nemochonk_forward.h) and the consolidated safetensors loader
-// (nemochonk_weights.h). The forward still refuses the 8 DSA sublayers, MTP and
-// the vision tower BY NAME; paged KV and decode are owed.
+// (nemochonk_weights.h). The CPU row serves DSA sublayers (the W7 wave, issue
+// ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T); the TT row refuses them BY NAME
+// until its stage-2 device gates. MTP and the vision tower stay refused by
+// name; paged KV and incremental decode are owed.
 //
 // Reference: mistral/Mistral5-NemoChonk-Preview @ 16916ca8
 // (vllm/models/mistral/mistral_large5/nvidia/model.py).
@@ -119,6 +121,8 @@ ForwardLogits ForwardNemoChonkForCausalLM(LoadedModel& model, const ModelForward
   std::vector<float> logits;
   switch (input.queue.device.type) {
     case vt::DeviceType::kCPU:
+      // The W7 CPU lift: the CPU row walks DSA (`*`) blocks (the indexer +
+      // sparse MQA in NemoChonkForward); the refusal below is the TT row's.
       logits = NemoChonkForward(config, nemochonk.weights(), input.token_ids);
       break;
     case vt::DeviceType::kTENSTORRENT:

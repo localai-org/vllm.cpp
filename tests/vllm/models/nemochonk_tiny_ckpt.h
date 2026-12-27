@@ -332,6 +332,27 @@ inline std::vector<StTensorBytes> TinyCheckpoint(const vllm::NemoChonkConfig& c)
       ts.push_back(F32(L + "attention.decay.A_log", {heads}, next(), 0.2f));
       ts.push_back(F32(L + "attention.decay.dt_bias", {heads}, next(), 0.5f));
       ts.push_back(Bf16(L + "attention.o_norm.weight", {gate_width}, next()));
+    } else {
+      // The W7 wave: the DSA block's 16 attention tensors (the W7 census), so
+      // the synthetic `*` checkpoint loads through the production reader and
+      // decodes through the CPU arm. Shapes from the tiny config: indexer
+      // dsa.n_heads x dsa.head_dim; MQA n_heads x head_dim with ONE shared KV
+      // head. No qscale sidecars here - the reader's LinearToF32 takes a null
+      // scale, exactly like the builder's GDP weights above.
+      const int64_t ih = c.dsa.n_heads;
+      const int64_t id = c.dsa.head_dim;
+      const int64_t mqa_q = c.n_heads * c.head_dim;
+      ts.push_back(Bf16(L + "attention.indexer.q_input_norm.weight", {hidden}, next()));
+      ts.push_back(Bf16(L + "attention.indexer.q_input_norm.bias", {hidden}, next()));
+      ts.push_back(Bf16(L + "attention.indexer.k_norm.weight", {id}, next()));
+      ts.push_back(Bf16(L + "attention.indexer.k_norm.bias", {id}, next()));
+      ts.push_back(Bf16(L + "attention.indexer.wq_b.weight", {ih * id, hidden}, next()));
+      ts.push_back(Bf16(L + "attention.indexer.wk.weight", {id, hidden}, next()));
+      ts.push_back(Bf16(L + "attention.indexer.weights_proj.weight", {ih, hidden}, next()));
+      ts.push_back(Bf16(L + "attention.wq.weight", {mqa_q, hidden}, next()));
+      ts.push_back(Bf16(L + "attention.wk.weight", {c.head_dim, hidden}, next()));
+      ts.push_back(Bf16(L + "attention.wv.weight", {c.head_dim, hidden}, next()));
+      ts.push_back(Bf16(L + "attention.wo.weight", {hidden, mqa_q}, next()));
     }
     const std::string& ffn = c.schedule.ffn_types[static_cast<size_t>(b)];
     if (ffn == "none") continue;
