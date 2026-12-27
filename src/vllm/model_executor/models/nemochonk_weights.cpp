@@ -54,8 +54,15 @@ std::vector<float> DenseToF32(const std::string& name, const StTensor& t) {
   if (t.dtype == "F32") {
     std::memcpy(out.data(), t.data, sizeof(float) * static_cast<size_t>(n));
   } else if (t.dtype == "BF16") {
-    const auto* p = reinterpret_cast<const uint16_t*>(t.data);
-    for (int64_t i = 0; i < n; ++i) out[static_cast<size_t>(i)] = vt::BF16ToF32(p[i]);
+    // safetensors packs tensors back-to-back, so a bf16 tensor that follows
+    // an odd-sized (U8) block can start at an odd byte offset: read the pair
+    // by value, never through a pointer (UBSan: misaligned load — first hit
+    // by the W6 real-checkpoint path, CI sanitize-cpu 2026-12-27).
+    for (int64_t i = 0; i < n; ++i) {
+      uint16_t bits;
+      std::memcpy(&bits, t.data + 2 * static_cast<size_t>(i), sizeof(bits));
+      out[static_cast<size_t>(i)] = vt::BF16ToF32(bits);
+    }
   } else {
     Refuse(name,
            "has dtype '" + t.dtype + "', which the W1 CPU loader does not read (F32/BF16 only)");
