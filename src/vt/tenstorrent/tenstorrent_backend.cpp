@@ -129,6 +129,16 @@ class TenstorrentBackend final : public Backend {
 
 struct Registrar {
   Registrar() noexcept {
+    // VT_TT_DISABLE=1: run a Tenstorrent-enabled binary on a host whose card
+    // is present but must NOT be touched - another session holds it, or the
+    // open races that holder's own device state (observed 2026-12-28: the
+    // probe's start_device aborted with a UmdException in
+    // map_host_mem_channels while another session held card 0). The probe
+    // itself opens and starts the device, so "the tests skip" is not enough;
+    // the registration never happens at all. Every TT-gated case already
+    // keys off TenstorrentPresent(), which now reports false, so the device
+    // legs keep their skip contract and the host-staged tests run.
+    if (std::getenv("VT_TT_DISABLE") != nullptr) return;
     // Same runtime-probe-before-registering shape as Vulkan's
     // VulkanDeviceAvailable() gate: a Tenstorrent-enabled build on a host
     // with no Blackhole card registers nothing instead of throwing during

@@ -15,6 +15,7 @@
 
 #include <string_view>
 #include <vector>
+#include <cstdlib>
 
 #include "vt/backend.h"
 #include "vt/tenstorrent/tenstorrent_device.h"
@@ -122,9 +123,15 @@ class TenstorrentPlatform final : public Platform {
 };
 
 // Registers kTENSTORRENT during static init. Stays silent when no Blackhole
-// card is present (same shape as metal.cpp / vulkan.cpp).
+// card is present (same shape as metal.cpp / vulkan.cpp), and under
+// VT_TT_DISABLE=1 it stays silent even when one is: the probe the check wraps
+// opens and starts the device (this pin's GetNumAvailableDevices builds the
+// MetalContext), which a held card refuses — the same registration opt-out
+// the backend and ops registrars take (tenstorrent_backend.cpp,
+// tenstorrent_ops.cpp).
 struct Registrar {
   Registrar() noexcept {
+    if (std::getenv("VT_TT_DISABLE") != nullptr) return;
     if (!vt::tenstorrent::DeviceAvailable()) return;
     static TenstorrentPlatform platform;
     RegisterPlatform(DeviceType::kTENSTORRENT, &platform);
