@@ -67,6 +67,13 @@ class DevBuffer {
     backend_.Copy(q, mem_, host.data(), host.size() * sizeof(int32_t));
     tensor_ = Tensor::Contiguous(mem_, DType::kI32, q.device, shape);
   }
+  // i64 for ReshapeAndCache's slot mapping (the op's recorded dtype).
+  DevBuffer(vt::Backend& backend, Queue& q, const std::vector<int64_t>& host,
+            std::initializer_list<int64_t> shape)
+      : backend_(backend), mem_(backend.Alloc(host.size() * sizeof(int64_t))) {
+    backend_.Copy(q, mem_, host.data(), host.size() * sizeof(int64_t));
+    tensor_ = Tensor::Contiguous(mem_, DType::kI64, q.device, shape);
+  }
   ~DevBuffer() { backend_.Free(mem_); }
   DevBuffer(const DevBuffer&) = delete;
   DevBuffer& operator=(const DevBuffer&) = delete;
@@ -112,6 +119,32 @@ class DevOut {
   void* mem_;
   Tensor tensor_;
   std::vector<float> host_;
+};
+
+// The i32 twin of DevOut: the DSA selection's indices/counts come back as
+// kI32 (the op's recorded dtype, ops.h:2838).
+class DevOutI32 {
+ public:
+  DevOutI32(vt::Backend& backend, Queue& q, size_t n,
+            std::initializer_list<int64_t> shape)
+      : backend_(backend), mem_(backend.Alloc(n * sizeof(int32_t))), host_(n, 0) {
+    tensor_ = Tensor::Contiguous(mem_, DType::kI32, q.device, shape);
+  }
+  ~DevOutI32() { backend_.Free(mem_); }
+  DevOutI32(const DevOutI32&) = delete;
+  DevOutI32& operator=(const DevOutI32&) = delete;
+  Tensor& tensor() { return tensor_; }
+  std::vector<int32_t>& host() { return host_; }
+  void SyncDownload(Queue& q) {
+    backend_.Synchronize(q);
+    backend_.Copy(q, host_.data(), mem_, host_.size() * sizeof(int32_t));
+  }
+
+ private:
+  vt::Backend& backend_;
+  void* mem_;
+  Tensor tensor_;
+  std::vector<int32_t> host_;
 };
 
 // ─── device stages (one wrapper per landed registration) ────────────────────
@@ -239,6 +272,29 @@ std::vector<float> RmsNormTT(vt::Backend& be, Queue& q, const std::vector<float>
   args.eps = static_cast<float>(eps);
   args.gemma = false;
   vt::RmsNorm(q, out.tensor(), t_x.tensor(), t_w.tensor(), args);
+  out.SyncDownload(q);
+  std::vector<float> result = std::move(out.host());
+  RoundVec(&result, dtype);
+  return result;
+}
+
+// kLayerNorm, the biased mean-subtracting form - the two indexer norms run it
+// (indexer.py:608 q_input_norm(3072), :624 k_norm(128); a LayerNorm, NOT the
+// trunk RMSNorm). Rounded to the model dtype at the CPU arm's store point
+// (nemochonk_forward.cpp:468).
+std::vector<float> LayerNormTT(vt::Backend& be, Queue& q,
+                               const std::vector<float>& x, int64_t rows,
+                               const std::vector<float>& weight,
+                               const std::vector<float>& bias, double eps,
+                               NemoChonkDType dtype) {
+  const int64_t cols = static_cast<int64_t>(weight.size());
+  DevBuffer t_x(be, q, x, {rows, cols});
+  DevBuffer t_w(be, q, weight, {cols});
+  DevBuffer t_b(be, q, bias, {cols});
+  DevOut out(be, q, static_cast<size_t>(rows * cols), {rows, cols});
+  vt::LayerNormArgs args;
+  args.eps = static_cast<float>(eps);
+  vt::LayerNorm(q, out.tensor(), t_x.tensor(), &t_w.tensor(), &t_b.tensor(), args);
   out.SyncDownload(q);
   std::vector<float> result = std::move(out.host());
   RoundVec(&result, dtype);
@@ -402,6 +458,161 @@ std::vector<float> GdpTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
 
 }  // namespace
 
+// ─── the DSA mixer (nemochonk_forward.cpp:452-587, stage for stage) ─────────
+
+namespace {
+
+// One DSA sublayer (sparse_mqa.py:718-815; model.py:526-529 dispatch): the
+// qkv projection reads the PRE-norm stream (`x`), the indexer reads the NORMED
+// one (`x_normed`) - the same two streams `NemoChonkDsaForward` takes.
+std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
+                         const NemoChonkDsaWeights& w,
+                         const std::vector<float>& x,
+                         const std::vector<float>& x_normed, int64_t tokens,
+                         NemoChonkDType dtype) {
+  const int64_t hidden = c.dim;
+  const int64_t heads = c.n_heads;
+  const int64_t hd = c.head_dim;
+  const int64_t ih = c.dsa.n_heads;
+  const int64_t id = c.dsa.head_dim;
+  const int64_t topk = c.dsa.topk;
+  VT_CHECK(topk > 0, "NemoChonk DSA mixer: dsa.topk must be positive");
+  VT_CHECK(static_cast<int64_t>(x.size()) == tokens * hidden &&
+               static_cast<int64_t>(x_normed.size()) == tokens * hidden,
+           "NemoChonk DSA mixer: stream size does not match the token count");
+
+  // S1: the indexer (nemochonk_forward.cpp:473-504, stage for stage).
+  // indexer.py:657-660: q_input_norm -> wq_b -> view(-1, n_heads, head_dim).
+  const std::vector<float> q_in =
+      LayerNormTT(be, q, x_normed, tokens, w.q_input_norm, w.q_input_norm_bias,
+                  c.dsa.norm_eps, dtype);
+  const std::vector<float> q_proj =
+      LinearTT(be, q, q_in, tokens, w.wq_b, hidden, ih * id, dtype);
+  // indexer.py:661-662: the merged wk_weights_proj split into index-k
+  // [head_dim] and per-head weights [n_heads]; :685 the k LayerNorm.
+  const std::vector<float> kw =
+      LinearTT(be, q, x_normed, tokens, w.index_wk, hidden, id, dtype);
+  const std::vector<float> k = LayerNormTT(be, q, kw, tokens, w.k_norm,
+                                           w.k_norm_bias, c.dsa.norm_eps, dtype);
+  const std::vector<float> wproj =
+      LinearTT(be, q, x_normed, tokens, w.weights_proj, hidden, ih, dtype);
+
+  // The causal prefill window [0, t+1); the op scores ONLY in-window keys, so
+  // the selection needs no second mask (the CPU arm's windows,
+  // nemochonk_forward.cpp:497-501).
+  std::vector<int32_t> win_start(static_cast<size_t>(tokens), 0);
+  std::vector<int32_t> win_end(static_cast<size_t>(tokens));
+  for (int64_t t = 0; t < tokens; ++t) {
+    win_end[static_cast<size_t>(t)] = static_cast<int32_t>(t + 1);
+  }
+
+  // S2: the score, kDsaIndexerLogits. THE FOLD IS THE OP'S, not a separate
+  // stage: the CPU arm folds weights_proj by head_dim**-0.5 * n_heads**-0.5
+  // (deepseek_v4::DsaIndexerWeightFold) before its host logits reference, and
+  // this op folds the same two scalars into the weights internally
+  // (`weight * softmax_scale * n_head_scale`, ops.h:2232-2255) - same product,
+  // same association, one fewer round trip. The op's ReLU is NemoChonk's score
+  // form (the amendment: paged_mqa_logits.cpp:121-123), so the op is used
+  // AS-IS, no extension.
+  DevBuffer t_q(be, q, q_proj, {tokens, ih, id});
+  DevBuffer t_k(be, q, k, {tokens, id});
+  DevBuffer t_wproj(be, q, wproj, {tokens, ih});
+  DevBuffer t_ws(be, q, win_start, {tokens});
+  DevBuffer t_we(be, q, win_end, {tokens});
+  DevOut t_logits(be, q, static_cast<size_t>(tokens * tokens), {tokens, tokens});
+  vt::DsaIndexerLogitsArgs iargs;
+  iargs.softmax_scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(id)));
+  iargs.n_head_scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(ih)));
+  // q_scale stays null: the UNQUANTIZED arm, upstream's q_scale == 1. The
+  // FP8 indexer is refused above and owed (the spec's ## Owed).
+  vt::DsaIndexerLogits(q, t_logits.tensor(), t_q.tensor(), t_k.tensor(),
+                       t_wproj.tensor(), t_ws.tensor(), t_we.tensor(), iargs);
+  t_logits.SyncDownload(q);
+
+  // S3: the selection, kDsaTopkSelect. The TT arm IS the host selection (the
+  // recorded pattern, tenstorrent_ops.cpp:4020-4049 - the only device top-k at
+  // this pin is bf16 and tie-unspecified): the logits are read back and the
+  // registered CPU reference decides, so the ties-to-lower-index / ascending /
+  // -1-padded contract is the CPU arm's own. A device selection is owed.
+  DevOutI32 t_sel(be, q, static_cast<size_t>(tokens * topk), {tokens, topk});
+  DevOutI32 t_cnt(be, q, static_cast<size_t>(tokens), {tokens});
+  vt::DsaTopkSelect(q, t_sel.tensor(), t_cnt.tensor(), t_logits.tensor(),
+                    t_ws.tensor(), t_we.tensor());
+  t_sel.SyncDownload(q);
+
+  // S4: the sparse MQA projections (sparse_mqa.py:740-749): qkv on the
+  // PRE-NORM stream - heads x hd query heads, ONE shared KV head (MQA). NoPE
+  // at rope_head_dim 0: no rope on either arm.
+  const std::vector<float> qkv =
+      LinearTT(be, q, x, tokens, w.wq, hidden, heads * hd, dtype);
+  const std::vector<float> key = LinearTT(be, q, x, tokens, w.wk, hidden, hd, dtype);
+  const std::vector<float> value = LinearTT(be, q, x, tokens, w.wv, hidden, hd, dtype);
+
+  // S5: the KV rows land in the PAGED cache layout the engine allocates -
+  // [num_pages, block_size, num_kv_heads, head_dim], the flash-cache pages
+  // kReshapeAndCache writes and kPagedAttention reads. No new layout: this is
+  // the tree's KV path (dense_attn::KvSlice), which is also what the engine
+  // serve wave will hand this mixer. The identity page table names them all -
+  // this prefill step owns the whole cache it just wrote (the forward refuses
+  // cache-driven calls, nemochonk_registry.cpp:91).
+  const int64_t kv_block_size = 16;  // the engine's smallest page
+  const int64_t num_pages = (tokens + kv_block_size - 1) / kv_block_size;
+  const std::vector<float> zero_pages(
+      static_cast<size_t>(num_pages * kv_block_size * hd), 0.0F);
+  DevBuffer t_key3(be, q, key, {tokens, 1, hd});
+  DevBuffer t_value3(be, q, value, {tokens, 1, hd});
+  DevBuffer t_kcache(be, q, zero_pages, {num_pages, kv_block_size, 1, hd});
+  DevBuffer t_vcache(be, q, zero_pages, {num_pages, kv_block_size, 1, hd});
+  std::vector<int64_t> slots(static_cast<size_t>(tokens));
+  for (int64_t t = 0; t < tokens; ++t) slots[static_cast<size_t>(t)] = t;
+  DevBuffer t_slots(be, q, slots, {tokens});
+  vt::ReshapeAndCache(q, t_key3.tensor(), t_value3.tensor(), t_kcache.tensor(),
+                      t_vcache.tensor(), t_slots.tensor());
+
+  // S6: the consumer through the gather-attention restricted-read pattern.
+  // kQwen4ExpQsaGatherAttention's PAGED address mode resolves one row exactly
+  // as vt::PagedAttention does (page = table[p / block_size], row =
+  // [page, p % block_size, kvh, :]) and gathers ONLY the selected rows - D2H
+  // traffic proportional to the attended set, never kv_len (the pattern's
+  // lever; llama.cpp #27739 for why a sparse MASK over a dense cache is not
+  // that). At compress_ratio 1 the selected "block" IS the selected token, so
+  // the indexer's position selection is the consumer's address selection with
+  // no rebasing; the always-attended ragged tail is empty at kv_len t+1
+  // (every block is complete), which is exactly the CPU arm's attend-set.
+  std::vector<int32_t> page_table(static_cast<size_t>(num_pages));
+  for (int64_t p = 0; p < num_pages; ++p) {
+    page_table[static_cast<size_t>(p)] = static_cast<int32_t>(p);
+  }
+  DevBuffer t_pt(be, q, page_table, {1, num_pages});
+  std::vector<int32_t> kv_lens(static_cast<size_t>(tokens));
+  for (int64_t t = 0; t < tokens; ++t) {
+    kv_lens[static_cast<size_t>(t)] = static_cast<int32_t>(t + 1);
+  }
+  DevBuffer t_lens(be, q, kv_lens, {tokens});
+  DevBuffer t_q3(be, q, qkv, {tokens, heads, hd});
+  DevOut t_attn(be, q, static_cast<size_t>(tokens * heads * hd),
+                {tokens, heads, hd});
+  vt::Qwen4ExpQsaAttnArgs aargs;
+  aargs.scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(hd)));  // sparse_mqa.py:737,:757
+  aargs.compress_ratio = 1;
+  aargs.kv_block_table = &t_pt.tensor();
+  aargs.kv_block_size = kv_block_size;
+  vt::Qwen4ExpQsaGatherAttention(q, t_attn.tensor(), t_q3.tensor(),
+                                 t_kcache.tensor(), t_vcache.tensor(),
+                                 t_sel.tensor(), t_lens.tensor(), aargs);
+  t_attn.SyncDownload(q);
+  std::vector<float> attn = std::move(t_attn.host());
+  // The attn_output store the CPU arm makes before wo
+  // (nemochonk_forward.cpp:585): the op accumulates f32 and leaves the store
+  // rounding to the caller, so this is the one rounding, not a second.
+  RoundVec(&attn, dtype);
+
+  // S7: wo (kMatmulBT).
+  return LinearTT(be, q, attn, tokens, w.wo, heads * hd, hidden, dtype);
+}
+
+}  // namespace
+
 // ─── the decoder (nemochonk_forward.cpp:534-638, stage for stage) ───────────
 
 std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
@@ -443,13 +654,15 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
     const bool gdp = config.schedule.mixer_types[static_cast<size_t>(b)] == "linear_attention";
     const std::string& ffn = config.schedule.ffn_types[static_cast<size_t>(b)];
 
-    if (!gdp) {
-      // The DSA refusal BEFORE the block's own weights are read - the reader
-      // now LOADS DSA weights (the W7 census un-skip; the CPU arm serves
-      // them), but the TT arm's forward does not serve DSA until its stage-2
-      // wave, so the refusal keeps the unread state honest here. The sublayer scan is the CPU arm's
-      // (nemochonk_forward.cpp), the SAME refusal call, so a `*` refuses
-      // identically on both arms.
+    if (!gdp && (config.dsa.fp8_indexer || config.dsa.fp8_kv_cache)) {
+      // THE NARROWED REFUSAL (the W7 stage-2 staged refusal, IN item 4): the
+      // TT arm serves the mirrored non-FP8 DSA branch (DsaTT below); what it
+      // still refuses BY NAME - here, before any DSA weight is read (the W6
+      // ordering) - is a DSA sublayer whose config declares the FP8 arms the
+      // fork serves and this arm does not implement (the pinned checkpoint is
+      // such a config). The sublayer scan is the CPU arm's
+      // (nemochonk_forward.cpp), the SAME refusal call, so an FP8 DSA
+      // sublayer names itself identically.
       int64_t sublayer = -1;
       int64_t seen = 0;
       for (size_t i = 0; i < config.schedule.block_of_sublayer.size(); ++i) {
@@ -465,6 +678,9 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
     const std::vector<float> mixer_norm =
         RmsNormTT(be, queue, mixer_input, tokens, bw.attn_norm, config.norm_eps, dtype);
 
+    // model.py:526-529, the CPU arm's dispatch (nemochonk_forward.cpp:761):
+    // the GDP mixer takes the normed stream; the DSA mixer takes BOTH - qkv
+    // reads the pre-norm stream, the indexer the normed one.
     std::vector<float> shortcut;
     if (ffn == "moe") {
       NemoChonkWideRead(residual, tokens, hidden, bw.shortcut_reader.read_logit, &shortcut);
@@ -472,7 +688,13 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
                            config.norm_eps, dtype);  // nemochonk_forward.cpp:583
     }
 
-    const std::vector<float> mixer_out = GdpTT(be, queue, config, bw.gdp, mixer_norm, tokens, dtype);
+    std::vector<float> mixer_out;
+    if (gdp) {
+      mixer_out = GdpTT(be, queue, config, bw.gdp, mixer_norm, tokens, dtype);
+    } else {
+      mixer_out = DsaTT(be, queue, config, bw.dsa, mixer_input, mixer_norm,
+                        tokens, dtype);
+    }
 
     std::vector<float> written;
     NemoChonkWideWrite(residual, mixer_out, tokens, hidden, bw.attn_conn, max_forget, dtype,

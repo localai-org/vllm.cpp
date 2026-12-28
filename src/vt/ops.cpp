@@ -3136,8 +3136,19 @@ void Qwen4ExpQsaGatherAttention(Queue& q, Tensor& out, const Tensor& query, cons
   VT_CHECK(args.scale > 0.0f,
            std::string(name) + ": scale must be set explicitly (> 0), the head_dim^-0.5 of "
                                "the MODEL's attention head, not the indexer's");
-  VT_CHECK(args.compress_ratio > 1,
-           std::string(name) + ": compress_ratio must be > 1, got " +
+  // `>= 1`, not `> 1` (W7 NemoChonk DSA, row NEW-CANDIDATE-PORTS): the guard's
+  // job is refusing the UNSET default 0. compress_ratio 1 is the TOKEN
+  // granularity - selected block b IS token b, the expansion is the identity,
+  // and the always-attended ragged tail is empty at a whole-token kv_len -
+  // which is exactly the NemoChonk sparse-MQA consumer's per-token top-k
+  // selection (sparse_mqa.py:780-794). Every registered arm already handles 1
+  // (the CPU and TT kernels' expansion/tail are ratio-generic and check
+  // `> 0`; the CUDA expansion resolves p = ids[..] * CR + s % CR, the
+  // identity at 1); only this wrapper refused it. The Qwen4Exp caller passes
+  // its ratio-4 config and is unaffected.
+  VT_CHECK(args.compress_ratio >= 1,
+           std::string(name) + ": compress_ratio must be >= 1 (0 is the unset "
+                               "default), got " +
                std::to_string(args.compress_ratio));
   // The PAGED address mode (W5d-3, #2249 item 2). It changes the RANK and the
   // CONTIGUITY of key/value and nothing else, so the checks below fork exactly
