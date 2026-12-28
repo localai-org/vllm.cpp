@@ -42,6 +42,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -167,6 +168,12 @@ float MaxAbsDiff(const std::vector<float>& a, const std::vector<float>& b) {
     worst = std::max(worst, std::fabs(a[i] - b[i]));
   }
   return worst;
+}
+
+// The logits matrix is [tokens, vocab] row-major; one decode step compares the
+// LAST token's row.
+std::vector<float> LastRow(const std::vector<float>& logits, int64_t vocab) {
+  return std::vector<float>(logits.end() - static_cast<long>(vocab), logits.end());
 }
 
 struct DecodeTrace {
@@ -413,6 +420,312 @@ TEST_CASE("nemochonk tt W7: a * pattern decodes on the CPU arm and refuses BY "
   REQUIRE_MESSAGE(!tt_message.empty(), "the TT arm did not refuse the DSA sublayer");
   CHECK(tt_message.find("DSA") != std::string::npos);
   CHECK(tt_message.find("sublayer 1") != std::string::npos);
+}
+
+// ─── the W7 stage-2 host rig (the kolibri1 B2Bi census pattern) ─────────────
+//
+// The stage-2 lane is CPU-FIRST: card 0 is held by another session, and the
+// DEVICE gates for the served DSA path are QUEUED for the next card window
+// (the W7 spec's stage-2 gate list). What THIS lane can still gate is the
+// COMPOSITION: whether the TT forward's own op sequence serves a DSA sublayer
+// and lands token-exact against the CPU arm. A host-memory backend registered
+// in the kTENSTORRENT slot (the CensusTTQueue pattern) plus FORWARDING op
+// providers over the existing vt::OpProvider seam run the production
+// `ForwardNemoChonkTT` end-to-end on the host: every op the arm calls is
+// intercepted at priority 100 and handed to the REGISTERED CPU reference
+// kernel — the same kernel the TT arms' own host-staged stages resolve
+// (`tenstorrent_ops.cpp` kDsaTopkSelect/kDsaIndexerLogits). No device kernel
+// executes; no parallel forward path exists. The census records which ops
+// fired, so the reachability property ("the DSA call site ran") is asserted,
+// not inferred from tokens alone.
+namespace {
+
+std::map<std::string, int>& HostOpCensus() {
+  static std::map<std::string, int> c;
+  return c;
+}
+
+class HostTTBackend final : public vt::Backend {
+ public:
+  void* Alloc(size_t bytes) override {
+    return std::calloc(1, bytes == 0 ? 1 : bytes);
+  }
+  void Free(void* p) override { std::free(p); }
+  void Memset(vt::Queue&, void* p, int v, size_t n) override {
+    std::memset(p, v, n);
+  }
+  void Copy(vt::Queue&, void* dst, const void* src, size_t n) override {
+    std::memcpy(dst, src, n);
+  }
+  vt::Queue CreateQueue() override {
+    return vt::Queue{vt::Device{vt::DeviceType::kTENSTORRENT, 0}, nullptr};
+  }
+  bool UnifiedMemory() const override { return true; }
+  bool DeviceMemoryIsHostAddressable() const override { return true; }
+};
+
+HostTTBackend* HostTTBackendPtr() {
+  static HostTTBackend backend;
+  return &backend;  // NOLINT
+}
+
+constexpr const char* kHostProvider = "nemochonk-tt-w7-host";
+
+// One forwarder per op id the arm can call on the W7 patterns: resolve the
+// registered CPU reference and call it (the TT host-staged arms' own shape).
+template <typename FnT, typename... Args>
+void ForwardToCpu(vt::OpId op, const char* tag, Args&&... args) {
+  HostOpCensus()[tag] += 1;
+  auto cpu_fn = vt::GetTypedOp<FnT>(op, vt::DeviceType::kCPU);
+  VT_CHECK(cpu_fn != nullptr,
+           std::string("nemochonk tt W7 host provider: no CPU reference for ") +
+               tag);
+  cpu_fn(static_cast<Args&&>(args)...);
+}
+
+void ProvEmbedding(vt::Queue& q, vt::Tensor& out, const vt::Tensor& table,
+                   const vt::Tensor& ids) {
+  ForwardToCpu<vt::EmbeddingFn>(vt::OpId::kEmbedding, "Embedding", q, out, table, ids);
+}
+void ProvMatmulBT(vt::Queue& q, vt::Tensor& out, const vt::Tensor& a,
+                  const vt::Tensor& b) {
+  ForwardToCpu<vt::MatmulFn>(vt::OpId::kMatmulBT, "MatmulBT", q, out, a, b);
+}
+void ProvRmsNorm(vt::Queue& q, vt::Tensor& out, const vt::Tensor& x,
+                 const vt::Tensor& w, const vt::RmsNormArgs& args,
+                 vt::Tensor* residual) {
+  ForwardToCpu<vt::RmsNormFn>(vt::OpId::kRmsNorm, "RmsNorm", q, out, x, w, args, residual);
+}
+void ProvLayerNorm(vt::Queue& q, vt::Tensor& out, const vt::Tensor& x,
+                   const vt::Tensor* weight, const vt::Tensor* bias,
+                   const vt::LayerNormArgs& args) {
+  ForwardToCpu<vt::LayerNormFn>(vt::OpId::kLayerNorm, "LayerNorm", q, out, x,
+                                weight, bias, args);
+}
+void ProvCausalConv(vt::Queue& q, vt::Tensor& out, const vt::Tensor& x,
+                    const vt::Tensor& w, const vt::Tensor* bias,
+                    vt::Tensor& state, const vt::Tensor& query_start_loc,
+                    const vt::Tensor& host_state_idx,
+                    const vt::CausalConv1dArgs& args) {
+  ForwardToCpu<vt::CausalConv1dFwdFn>(vt::OpId::kCausalConv1dFwd, "CausalConv1dFwd",
+                                      q, out, x, w, bias, state, query_start_loc,
+                                      host_state_idx, args);
+}
+void ProvGdpDeltaRule(vt::Queue& q, vt::Tensor& out, const vt::Tensor& q_in,
+                      const vt::Tensor& k, const vt::Tensor& v,
+                      const vt::Tensor& g, const vt::Tensor& beta,
+                      vt::Tensor& state, const vt::Tensor& cu_seqlens,
+                      const vt::GdnArgs& args) {
+  ForwardToCpu<vt::GdpDeltaRuleFn>(vt::OpId::kGdpDeltaRule, "GdpDeltaRule", q, out,
+                                   q_in, k, v, g, beta, state, cu_seqlens, args);
+}
+void ProvDsaIndexerLogits(vt::Queue& q, vt::Tensor& logits,
+                          const vt::Tensor& q_states, const vt::Tensor& k,
+                          const vt::Tensor& weights,
+                          const vt::Tensor& win_start, const vt::Tensor& win_end,
+                          const vt::DsaIndexerLogitsArgs& args) {
+  ForwardToCpu<vt::DsaIndexerLogitsFn>(vt::OpId::kDsaIndexerLogits, "DsaIndexerLogits",
+                                       q, logits, q_states, k, weights, win_start,
+                                       win_end, args);
+}
+void ProvDsaTopkSelect(vt::Queue& q, vt::Tensor& indices, vt::Tensor& counts,
+                       const vt::Tensor& logits, const vt::Tensor& win_start,
+                       const vt::Tensor& win_end) {
+  ForwardToCpu<vt::DsaTopkSelectFn>(vt::OpId::kDsaTopkSelect, "DsaTopkSelect", q,
+                                    indices, counts, logits, win_start, win_end);
+}
+void ProvReshapeAndCache(vt::Queue& q, const vt::Tensor& k, const vt::Tensor& v,
+                         vt::Tensor& k_cache, vt::Tensor& v_cache,
+                         const vt::Tensor& slot_mapping) {
+  ForwardToCpu<vt::ReshapeAndCacheFn>(vt::OpId::kReshapeAndCache, "ReshapeAndCache",
+                                      q, k, v, k_cache, v_cache, slot_mapping);
+}
+void ProvQsaGatherAttention(vt::Queue& q, vt::Tensor& out,
+                            const vt::Tensor& query, const vt::Tensor& key,
+                            const vt::Tensor& value, const vt::Tensor& block_ids,
+                            const vt::Tensor& kv_lens,
+                            const vt::Qwen4ExpQsaAttnArgs& args) {
+  ForwardToCpu<vt::Qwen4ExpQsaGatherAttentionFn>(vt::OpId::kQwen4ExpQsaGatherAttention,
+                                                 "QsaGatherAttention", q, out, query,
+                                                 key, value, block_ids, kv_lens, args);
+}
+
+void RegisterHostOps() {
+  static const bool done = [] {
+    const auto reg = [&](vt::OpId op, void* fn) {
+      vt::RegisterOpProvider(op, vt::DeviceType::kTENSTORRENT,
+                             {kHostProvider, 100, nullptr, fn});
+    };
+    reg(vt::OpId::kEmbedding,
+        reinterpret_cast<void*>(static_cast<vt::EmbeddingFn>(&ProvEmbedding)));
+    reg(vt::OpId::kMatmulBT,
+        reinterpret_cast<void*>(static_cast<vt::MatmulFn>(&ProvMatmulBT)));
+    reg(vt::OpId::kRmsNorm,
+        reinterpret_cast<void*>(static_cast<vt::RmsNormFn>(&ProvRmsNorm)));
+    reg(vt::OpId::kLayerNorm,
+        reinterpret_cast<void*>(static_cast<vt::LayerNormFn>(&ProvLayerNorm)));
+    reg(vt::OpId::kCausalConv1dFwd,
+        reinterpret_cast<void*>(static_cast<vt::CausalConv1dFwdFn>(&ProvCausalConv)));
+    reg(vt::OpId::kGdpDeltaRule,
+        reinterpret_cast<void*>(static_cast<vt::GdpDeltaRuleFn>(&ProvGdpDeltaRule)));
+    reg(vt::OpId::kDsaIndexerLogits,
+        reinterpret_cast<void*>(static_cast<vt::DsaIndexerLogitsFn>(
+            &ProvDsaIndexerLogits)));
+    reg(vt::OpId::kDsaTopkSelect,
+        reinterpret_cast<void*>(static_cast<vt::DsaTopkSelectFn>(&ProvDsaTopkSelect)));
+    reg(vt::OpId::kReshapeAndCache,
+        reinterpret_cast<void*>(static_cast<vt::ReshapeAndCacheFn>(
+            &ProvReshapeAndCache)));
+    reg(vt::OpId::kQwen4ExpQsaGatherAttention,
+        reinterpret_cast<void*>(static_cast<vt::Qwen4ExpQsaGatherAttentionFn>(
+            &ProvQsaGatherAttention)));
+    return true;
+  }();
+  (void)done;
+}
+
+// RAII: the host backend takes the kTENSTORRENT slot and the forwarding
+// providers arm for the scope; the previous registration is restored after
+// (a card box keeps its real backend and its real kernels, so the device
+// legs in cases 1-3 still select the native kernels exactly as landed).
+class HostTTGuard {
+ public:
+  HostTTGuard() {
+    RegisterHostOps();
+    vt::DisableOpProvider(kHostProvider, false);
+    prev_backend_ = vt::TryGetBackend(vt::DeviceType::kTENSTORRENT);
+    vt::RegisterBackend(vt::DeviceType::kTENSTORRENT, HostTTBackendPtr());
+  }
+  ~HostTTGuard() {
+    vt::DisableOpProvider(kHostProvider, true);
+    if (prev_backend_ != nullptr) {
+      vt::RegisterBackend(vt::DeviceType::kTENSTORRENT, prev_backend_);
+    }
+  }
+  HostTTGuard(const HostTTGuard&) = delete;
+  HostTTGuard& operator=(const HostTTGuard&) = delete;
+
+ private:
+  vt::Backend* prev_backend_ = nullptr;
+};
+
+}  // namespace
+
+// Case 4, the W7 stage-2 serve gate: the TT arm composes a DSA sublayer
+// (indexer score via kDsaIndexerLogits, selection via kDsaTopkSelect's host
+// selection, the K|V through the paged cache path via kReshapeAndCache, the
+// consumer restricted reads via kQwen4ExpQsaGatherAttention's paged address
+// mode) and decodes token-exact against the CPU arm. The config is the
+// non-FP8 REFERENCE config: the pinned file carries dsa.fp8_indexer and
+// dsa.fp8_kv_cache TRUE, the fork serves those FP8 arms, and both are Owed
+// (the W7 spec's ## Owed) - so the synthetic config flips both flags off,
+// which is exactly the mirrored non-FP8 branch the spec names the reference.
+// The FP8-flagged config refuses BY NAME on the TT arm (case 5); the CPU arm
+// serves both, because the flags are descriptive on the reference branch.
+TEST_CASE("nemochonk tt W7 stage-2: a non-FP8 ** pattern decodes on the TT arm "
+          "through the DSA composition, token-exact vs the CPU arm") {
+  vllm::NemoChonkConfig config = TinyConfig("**");  // BOTH blocks are DSA
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
+  const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
+  // 12 tokens > dsa.topk 8: the indexer's score-based top-k branch runs, not
+  // only the short-context all-select.
+  const std::vector<int32_t> prompt{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8};
+  const int steps = 2;
+
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+  std::vector<int32_t> cpu_prefix = prompt;
+  std::vector<int32_t> tt_prefix = prompt;
+  for (int s = 0; s < steps; ++s) {
+    const std::vector<float> cpu_logits =
+        vllm::NemoChonkForward(config, w, cpu_prefix);
+    std::vector<float> tt_logits;
+    std::string tt_error;
+    try {
+      tt_logits = vllm::ForwardNemoChonkTT(config, w, tt_prefix, tt_q);
+    } catch (const std::exception& e) {
+      tt_error = e.what();
+    }
+    REQUIRE_MESSAGE(tt_error.empty(), "the TT arm refused the non-FP8 DSA sublayer: "
+                                          << tt_error);
+    REQUIRE(tt_logits.size() == cpu_logits.size());
+    REQUIRE(cpu_logits.size() == cpu_prefix.size() *
+                                     static_cast<size_t>(config.vocab_size));
+    const int32_t cpu_id = Argmax(LastRow(cpu_logits, config.vocab_size));
+    const int32_t tt_id = Argmax(LastRow(tt_logits, config.vocab_size));
+    const float worst = MaxAbsDiff(LastRow(cpu_logits, config.vocab_size),
+                                   LastRow(tt_logits, config.vocab_size));
+    MESSAGE("step ", s, ": cpu token ", cpu_id, " tt token ", tt_id,
+            " last-row max_abs=", worst);
+    CHECK(tt_id == cpu_id);
+    CHECK(std::isfinite(worst));
+    // Loose first, tightened to the measured worst: both sides run the
+    // registered CPU references, so what this band measures is the
+    // composition's own rounding-point differences, and the green run
+    // measured 2.2e-8 across both steps - 1e-5 is a 450x margin over that and
+    // still 1000x under the stage-1 zeroed-mixer mutation's 1.7e-2 move. A
+    // composition defect moves tokens (asserted above), not just the band.
+    constexpr float kBand = 1e-5f;
+    CHECK(worst <= kBand);
+    cpu_prefix.push_back(cpu_id);
+    tt_prefix.push_back(tt_id);
+  }
+
+  // THE COMPOSITION CENSUS: the DSA op sequence the arm is specified to run
+  // actually fired (the reachability property - a deleted production call
+  // site fails here before the token assertions can pass by luck).
+  CHECK(HostOpCensus()["LayerNorm"] >= 4);  // q_input_norm + k_norm, x 2 blocks
+  CHECK(HostOpCensus()["DsaIndexerLogits"] >= 2);
+  CHECK(HostOpCensus()["DsaTopkSelect"] >= 2);
+  CHECK(HostOpCensus()["ReshapeAndCache"] >= 2);
+  CHECK(HostOpCensus()["QsaGatherAttention"] >= 2);
+}
+
+// Case 5, the W7 stage-2 refusal narrowing: a DSA config that declares the
+// FP8 arms (the pinned file's dsa.fp8_indexer/dsa.fp8_kv_cache both TRUE)
+// refuses BY NAME on the TT arm, and the message names the FP8 indexer/KV
+// arms as what remains - the W4-era "does not serve yet" whole-DSA refusal is
+// gone, because case 4 serves the non-FP8 branch. The CPU arm still serves
+// the same weights (the flags are descriptive on the reference branch), so
+// the message must not claim otherwise.
+TEST_CASE("nemochonk tt W7 stage-2: an FP8 DSA config refuses BY NAME on the "
+          "TT arm and the message names the FP8 arms") {
+  // "**" so the refusal is the FIRST thing the block loop reaches (the
+  // W6-before-read ordering): no GDP op runs ahead of it, so the case stays a
+  // pure-host rig.
+  const vllm::NemoChonkConfig config = TinyConfig("**");  // fp8 flags TRUE as parsed
+  const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
+  const std::vector<int32_t> ids{3, 1, 4};
+  std::vector<float> cpu_logits;
+  std::string cpu_error;
+  try {
+    cpu_logits = vllm::NemoChonkForward(config, w, ids);
+  } catch (const std::exception& e) {
+    cpu_error = e.what();
+  }
+  REQUIRE_MESSAGE(cpu_error.empty(),
+                  "the CPU arm refused an FP8-flagged DSA config it serves: "
+                      << cpu_error);
+  REQUIRE(cpu_logits.size() == ids.size() * static_cast<size_t>(config.vocab_size));
+
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+  std::string tt_message;
+  try {
+    (void)vllm::ForwardNemoChonkTT(config, w, ids, tt_q);
+  } catch (const std::exception& e) {
+    tt_message = e.what();
+  }
+  REQUIRE_MESSAGE(!tt_message.empty(),
+                  "the TT arm served a DSA sublayer whose config declares the "
+                  "FP8 arms without refusing");
+  CHECK(tt_message.find("DSA") != std::string::npos);
+  CHECK(tt_message.find("sublayer 0") != std::string::npos);
+  // THE NARROWING: the FP8 arms are what remains, named.
+  CHECK(tt_message.find("fp8") != std::string::npos);
+  CHECK(tt_message.find("indexer") != std::string::npos);
+  CHECK(tt_message.find("kv") != std::string::npos);
 }
 
 }  // namespace nemochonk_tt_w4
