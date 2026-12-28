@@ -4372,6 +4372,13 @@ void Qwen4ExpQsaGatherAttentionKernel(Queue&, Tensor& out, const Tensor& query,
 namespace {
 struct Registrar {
   Registrar() {
+    // VT_TT_DISABLE=1: the same registration opt-out the backend registrar
+    // takes (tenstorrent_backend.cpp). The probe opens and starts the device,
+    // which a held card refuses (UmdException in map_host_mem_channels,
+    // observed 2026-12-28); skipping the registration keeps every
+    // TenstorrentPresent()-gated case on its skip contract and lets the
+    // host-staged tests run without touching the device.
+    if (std::getenv("VT_TT_DISABLE") != nullptr) return;
     if (!DeviceAvailable()) return;
     RegisterOp(OpId::kMatmul, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<MatmulFn>(&MatmulKernel)));
