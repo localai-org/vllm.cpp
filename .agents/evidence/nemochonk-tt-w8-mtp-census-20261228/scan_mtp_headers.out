@@ -1,0 +1,46 @@
+total mtp tensors: 2081
+  experts (.experts.): 2048
+  other: 33
+
+=== the non-expert inventory (all names, dtype, shape) ===
+mtp_layers.0.attention.indexer.k_norm.bias                 BF16     [128]
+mtp_layers.0.attention.indexer.k_norm.weight               BF16     [128]
+mtp_layers.0.attention.indexer.q_input_norm.bias           BF16     [3072]
+mtp_layers.0.attention.indexer.q_input_norm.weight         BF16     [3072]
+mtp_layers.0.attention.indexer.weights_proj.weight         BF16     [4, 3072]
+mtp_layers.0.attention.indexer.wk.weight                   BF16     [128, 3072]
+mtp_layers.0.attention.indexer.wq_b.qscale_weight          F32      [512, 96]
+mtp_layers.0.attention.indexer.wq_b.weight                 BF16     [512, 3072]
+mtp_layers.0.attention.wk.qscale_weight                    F32      [256, 96]
+mtp_layers.0.attention.wk.weight                           BF16     [256, 3072]
+mtp_layers.0.attention.wo.qscale_weight                    F32      [3072, 128]
+mtp_layers.0.attention.wo.weight                           BF16     [3072, 4096]
+mtp_layers.0.attention.wq.qscale_weight                    F32      [4096, 96]
+mtp_layers.0.attention.wq.weight                           BF16     [4096, 3072]
+mtp_layers.0.attention.wv.qscale_weight                    F32      [256, 96]
+mtp_layers.0.attention.wv.weight                           BF16     [256, 3072]
+mtp_layers.0.attention_norm.weight                         BF16     [3072]
+mtp_layers.0.ffn_norm.weight                               BF16     [3072]
+mtp_layers.0.gate.weight                                   BF16     [512, 3072]
+mtp_layers.0.routed_expert_down_proj.weight                BF16     [768, 3072]
+mtp_layers.0.routed_expert_norm.weight                     BF16     [768]
+mtp_layers.0.routed_expert_up_proj.weight                  BF16     [3072, 768]
+mtp_layers.0.router_biases                                 F32      [512]
+mtp_layers.0.shared_experts.w1.qscale_weight               F32      [4096, 96]
+mtp_layers.0.shared_experts.w1.weight                      BF16     [4096, 3072]
+mtp_layers.0.shared_experts.w2.qscale_weight               F32      [3072, 128]
+mtp_layers.0.shared_experts.w2.weight                      BF16     [3072, 4096]
+mtp_layers.0.shortcut_moe_pre_norm.weight                  BF16     [3072]
+mtp_linear.qscale_weight                                   F32      [3072, 192]
+mtp_linear.weight                                          BF16     [3072, 6144]
+mtp_norm.weight                                            BF16     [3072]
+mtp_norm_e.weight                                          BF16     [3072]
+mtp_norm_h.weight                                          BF16     [3072]
+
+=== the expert inventory, summarized ===
+U8 [4096, 24]                x 512
+U8 [4096, 384]               x 512
+U8 [768, 128]                x 512
+U8 [768, 2048]               x 512
+first expert name: mtp_layers.0.experts.0.w1.weight
+last expert name:  mtp_layers.0.experts.99.w2.weight_scale
