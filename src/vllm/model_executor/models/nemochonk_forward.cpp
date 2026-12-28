@@ -443,8 +443,11 @@ void NemoChonkGdpRecurrence(const std::vector<float>& q, const std::vector<float
 
 void NemoChonkRefuseDsa(int64_t sublayer_index) {
   VT_CHECK(false, "NemoChonk (Mistral 5 Nano): sublayer " + std::to_string(sublayer_index) +
-                      " is DSA (sparse MQA attention + indexer), which the Tenstorrent "
-                      "arm does not serve yet. Refused by name; owed to row "
+                      " is DSA (sparse MQA attention + indexer) and its config "
+                      "declares dsa.fp8_indexer/dsa.fp8_kv_cache. The Tenstorrent "
+                      "arm serves the mirrored non-FP8 branch; the FP8 indexer "
+                      "and FP8 KV-cache arms are not implemented, so an FP8 DSA "
+                      "sublayer is refused by name - owed to row "
                       "NEW-CANDIDATE-PORTS (issue ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T).");
 }
 
