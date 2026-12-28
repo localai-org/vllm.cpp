@@ -392,6 +392,15 @@ every real-checkpoint run re-runs the sha256 verification.
   stages the score/selection chain per the recorded host-selection pattern and
   claims no device-SFPU execution it has not gated. A device SFPU arm is the
   owed upgrade, gated in a device window.
+- **RECORDED ADAPTATION (stage 2a, 2026-12-28): the gather-attention op's
+  compress_ratio guard.** `vt::Qwen4ExpQsaGatherAttention`'s wrapper refused
+  `compress_ratio <= 1`; the NemoChonk consumer's selection is per-TOKEN, so
+  the composition needs ratio 1 (selected block IS selected token). The guard
+  widened to `>= 1` — still refusing the unset 0 — after every registered arm
+  was read ratio-generic (CPU, TT, CUDA); the Qwen4Exp caller is unaffected
+  and the red-before is the stage-2 gate's own red run. No NemoChonk-private
+  gather consumer was written (that would be the parallel path AGENTS.md
+  forbids).
 - **The selection's tie/emission order is reconciled, not assumed.**
   `ops.h:673` records ties-to-lower-index + ascending emission; the fork's
   heap (`topk.cpp:671-677`) must be proven equivalent (or the adaptation
@@ -551,9 +560,95 @@ surface changed. Stage-1 results:
 - Stage 2 (device window) runs the queued gate list in `## Gates` — QUEUED,
   not run in this window; that is a report, not a pass.
 
+### Stage 2a (the TT composition, CPU-side) — DONE 2026-12-28
+
+The TT forward composes a DSA sublayer stage-for-stage after the CPU arm
+(nemochonk_forward.cpp:452-587 mirrored in nemochonk_tt_forward.cpp's
+`DsaTT`):
+
+- The indexer: `q_input_norm` and `k_norm` through `kLayerNorm` (registered on
+  TT), `wq_b`/`index_wk`/`weights_proj` through `kMatmulBT`; the score through
+  `kDsaIndexerLogits` — the weight fold rides the op's own
+  `softmax_scale`/`n_head_scale` args (the same product as
+  `DsaIndexerWeightFold`, same association, one fewer round trip; `q_scale`
+  null = the unquantized arm); the causal window `[0, t+1)` as i32.
+- The selection: `kDsaTopkSelect`'s TT arm — the recorded HOST selection
+  (tenstorrent_ops.cpp:4020-4049): the logits are read back once and the
+  registered CPU reference decides; ties-to-lower-index, ascending, -1 padded.
+  A device selection stays Owed.
+- The consumer: the step's K|V land in the flash-cache pages through
+  `kReshapeAndCache` (`[num_pages, 16, 1, hd]` + the identity page table —
+  this prefill step owns the whole cache it wrote; no new KV layout, the
+  tree's `dense_attn` page path), and the reads are RESTRICTED to the selected
+  positions through `kQwen4ExpQsaGatherAttention`'s PAGED address mode, whose
+  one address resolves exactly as `vt::PagedAttention` resolves it. At
+  compress_ratio 1 the selected "block" IS the selected token, the expansion
+  is the identity, and the always-attended ragged tail is empty at kv_len
+  t+1 — exactly the CPU arm's attend-set. The op accumulates f32 and the
+  model makes the ONE store rounding at the CPU arm's attn_output point
+  (nemochonk_forward.cpp:585) before `wo` (kMatmulBT).
+- THE OP-CONTRACT CHANGE THE COMPOSITION NEEDED:
+  `vt::Qwen4ExpQsaGatherAttention`'s wrapper guard widened `compress_ratio >
+  1` to `>= 1` (src/vt/ops.cpp). The guard's job is refusing the UNSET
+  default 0; 1 is the TOKEN granularity the NemoChonk consumer needs. All
+  three registered arms already handle 1 (the CPU and TT kernels check
+  `> 0` and their expansion/tail are ratio-generic; the CUDA expansion
+  resolves `p = ids[..] * CR + s % CR`, the identity at 1), and the Qwen4Exp
+  caller (ratio 4) is unaffected. Red-before: the stage-2 gate's red run
+  failed on exactly that refusal ("compress_ratio must be > 1, got 1").
+- THE RUN RIG: the stage-2 gate drives `ForwardNemoChonkTT` end-to-end on the
+  host through the kolibri1 B2Bi census pattern — a host-memory backend in
+  the kTENSTORRENT slot plus FORWARDING providers over `vt::OpProvider`
+  (priority 100) that resolve the registered CPU reference kernels (the same
+  kernels the TT arms' own host-staged stages resolve), and a census counts
+  the DSA ops at the call so the reachability property is asserted rather
+  than inferred. No device kernel executes; the device gates stay QUEUED.
+- `VT_TT_DISABLE=1` (new): skips the three TT static-init registrars' device
+  probe (tenstorrent_backend.cpp, tenstorrent_ops.cpp,
+  platforms/tenstorrent.cpp). The probe opens and starts the card, and on a
+  box whose card is held (this lane's) it aborts the whole binary with a
+  UmdException in `map_host_mem_channels` (observed 2026-12-28); under the
+  opt-out the `TenstorrentPresent()`-gated device legs keep their skip
+  contract and the host-staged tests run.
+- Red-first: RED captured at `/tmp/nk-w7-logs/red-stage2.out` — case 4 failed
+  on the TT arm's by-name refusal ("...sublayer 0 is DSA... does not serve
+  yet") and case 5 on the un-narrowed message (no fp8/indexer/kv tokens).
+  Then green. Mutations (each byte-for-byte restored):
+  M1 the production call site deleted (the value form: the normed stream
+  passes through; a first zero-vector form also red, by SIGSEGV) — case 4 RED
+  on tokens + band + all five census checks; M2 the op-arg fold dropped
+  (softmax_scale/n_head_scale = 1) — GREEN definitionally: the two scalars
+  are global and positive, so every logit of every row rescales by one
+  positive constant and the selection cannot move (ops.h:2239-2245 documents
+  exactly this property; the by-value coverage lives one level down in the
+  op's own gate); M3 the cache write skipped — RED on the band at both steps
+  + the ReshapeAndCache census check; M6 the refusal disarmed — case 5 RED
+  (the arm served an FP8-flagged config). The stage-1 kernel mutations (the
+  ReLU clamp, the top-k tie rule) stay stage-1's evidence: the gate rides the
+  registered op and does not re-test the kernel.
+- Gates (stage 2a, CPU-only, at the implementation head): the two new
+  `test_nemochonk_tt` cases green — steps 0/1 tokens 4/2 on both arms,
+  last-row max_abs 2.2e-8 / 1.5e-8 against the 1e-5 band, census minimums
+  met; the full `test_nemochonk_tt` binary 5 cases | 63 assertions (cases 1-3
+  on their skip contract under `VT_TT_DISABLE`); the CPU tier UNCHANGED —
+  `test_nemochonk_forward` 25|59,963, `test_nemochonk` 19|238,
+  `test_model_registry` 24|1299, realckpt case 1 1|77
+  (`NEMOCHONK_REALCKPT_DIR` on the staged artifact), the sanitized
+  ASan+UBSan forward run CLEAN once at the implementation head
+  (`VLLM_CPP_SANITIZE='address,undefined'`, `VT_POOL_BYPASS=1`: 25 cases |
+  59,963 assertions, 0 failed, zero findings; the run's 6.1e-4 realckpt
+  message is that case's recorded bf16 gap, not a finding).
+- The refusal narrowed: `NemoChonkRefuseDsa`'s message names the FP8 indexer
+  and FP8 KV-cache arms as what remains and keeps the "DSA" and "sublayer <i>"
+  tokens (the W4-era case-3 checks hold); the TT forward refuses only a DSA
+  sublayer whose config sets either FP8 flag, before any DSA weight is read.
+  The pinned checkpoint (both flags true) still refuses on TT — by name, at
+  sublayer 5 — until the FP8 arms land (## Owed). Stage 2's device window
+  (the queued gate list in ## Gates) is unchanged and still owed.
+
 ## Now
 
-STAGE 1 (CPU) DONE 2026-12-27 on branch
+STAGE 2a (the TT composition, CPU-side) DONE 2026-12-28 following stage 1 (CPU) DONE 2026-12-27 on branch
 `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w7-dsa` (worktree `/tmp/nk-w7`, stacked
 on the W6 streaming head `ece4ca707`, unmerged PR #3656 — W7 merges after
 W6). The reader un-skips the DSA blocks (the census ledger moves per
@@ -562,8 +657,17 @@ arm serves DSA (`NemoChonkDsaIndexer` + `NemoChonkDsaForward` composing the
 deepseek_v4 host references — `kDsaIndexerLogits` used AS-IS, the amendment's
 ReLU form), and the CPU refusal is lifted; the TT refusal narrows to the
 not-yet-device-gated state. Cases 1-5 green, the five-mutation set
-red-verified and restored. Stage 2 device gates are QUEUED for the next card
-window (card 0 held by another session; lift notice expected) — no device run
-is planned as an immediate step; if the window does not open, stage 1 stands
-as the wave's measured result and stage 2 remains queued with the gate list in
-`## Gates`. No push from this session.
+red-verified and restored. Stage 2a (the TT composition) DONE 2026-12-28: the
+TT forward serves the mirrored non-FP8 DSA branch (`DsaTT`: kLayerNorm +
+kMatmulBT projections, `kDsaIndexerLogits` with the op-arg fold, the
+`kDsaTopkSelect` host selection, the K|V through `kReshapeAndCache` into the
+flash-cache pages and the consumer through `kQwen4ExpQsaGatherAttention`'s
+paged address mode at compress_ratio 1 — the wrapper guard widened `> 1` to
+`>= 1`), verified token-exact vs the CPU arm through the host provider rig
+(test_nemochonk_tt's two stage-2 cases; red-first, four mutations restored),
+and the TT refusal narrows to FP8-flagged DSA sublayers by name. Stage 2's
+device gates (the queued list in `## Gates`) remain QUEUED for the next card
+window — card 0 was held all session (the stage-2 runs go through
+`VT_TT_DISABLE=1`, which keeps the binary off the held device) — and remain
+the wave's capstone with the FP8 arms and the real-weights token gate. No
+push from this session.

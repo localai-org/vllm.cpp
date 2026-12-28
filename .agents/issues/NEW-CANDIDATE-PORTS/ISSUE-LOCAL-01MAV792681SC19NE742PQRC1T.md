@@ -7,7 +7,7 @@ GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-27
-Updated: 2026-12-27
+Updated: 2026-12-28
 Closed: -
 
 ## Problem
@@ -36,3 +36,29 @@ The W1-W6 waves refuse every DSA sublayer by name on both arms (NemoChonkRefuseD
   the device gate list) stays QUEUED with the spec's gate list; the issue
   stays OPEN for that half. Full evidence: spec
   nemochonk-nano-tt-w7-dsa.md ## Evidence (stage 1).
+- 2026-12-28 (stage 2a, CPU-side TT composition — this change): the TT
+  forward serves the mirrored non-FP8 DSA branch (`DsaTT` in
+  nemochonk_tt_forward.cpp, the CPU arm stage-for-stage): the two indexer
+  LayerNorms through `kLayerNorm`, the projections through `kMatmulBT`, the
+  score through `kDsaIndexerLogits` (the weight fold rides the op's
+  `softmax_scale`/`n_head_scale` args), the selection through
+  `kDsaTopkSelect`'s recorded host selection, the K|V through
+  `kReshapeAndCache` into the flash-cache pages (identity table, this prefill
+  owns the cache it wrote) and the consumer through
+  `kQwen4ExpQsaGatherAttention`'s paged address mode at compress_ratio 1 —
+  restricted reads to the selected positions, the gather-attention pattern,
+  whose wrapper guard widened `> 1` to `>= 1` (all three arms read
+  ratio-generic; the Qwen4Exp caller unaffected). `NemoChonkRefuseDsa`
+  narrows to FP8-flagged DSA sublayers by name, before any DSA weight is
+  read; the pinned checkpoint (both flags true) still refuses on TT at
+  sublayer 5 until the FP8 arms land. Gates: the two new `test_nemochonk_tt`
+  stage-2 cases green — token-exact vs the CPU arm through the host provider
+  rig (red-first: the refusal and the un-narrowed message captured at
+  /tmp/nk-w7-logs/red-stage2.out; four mutations restored — call-site value
+  mutation, cache-write skip, refusal disarm red; the op-arg fold green
+  definitionally, by-value coverage in the op gate), full binary 5|63 with
+  cases 1-3 on their skip contract, `VT_TT_DISABLE=1` added to the three TT
+  registrars so a held card cannot abort the binary at static init; the CPU
+  tier unchanged (25|59,963 / 19|238 / 24|1299, realckpt 1|77), sanitized
+  forward clean. The stage-2 DEVICE gates (the queued list in the spec's
+  ## Gates) stay OPEN with the issue: the card was held all session.
