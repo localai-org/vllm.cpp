@@ -421,6 +421,70 @@ coordinator may override before the PR opens; do not ask again for this row.
 
 ## Evidence
 
+STAGE 1+2 LANDED 2026-12-29 on this branch (worktree /tmp/nk-w8, commits
+c3bdec955 the op brick, d4457c74a the CPU arms, d2e48f09d the TT arms + the
+refusal lift, and the records commit (this change)): the port map 1-4 complete, the refusal
+lifted. Gates at HEAD, all green:
+
+- `test_ops_dsa_indexer` 14|14, 1818|1818 — the four new FP8 cases red-first
+  (the score case failed for the intended reason BEFORE the op extension: no
+  `k_scale` member in `DsaIndexerLogitsArgs` and no row writer, captured as a
+  compile red), and the mutation set red-each with byte-for-byte restores:
+  drop the `k_scale` term, corrupt the E4M3 decode table (subnormal scale
+  1/512 -> 1/1024), skip the UE8M0 ceil-pow2 rounding (the raw scale through),
+  flip the E4M3 rounding mode (nearbyint -> round), write the scale into the
+  wrong row slot, skip the consumer dequant scale, delete the production FP8
+  call sites (the composition case trips its logit band, its output band AND
+  its FP8-is-live check).
+- `test_nemochonk_forward` 27|60,189 (was 25|59,963: the two new cases are the
+  FP8 composition oracle — indexer score vs the double fork formula at 5.7e-8
+  relative, the fp8_ds_mla consumer vs the dequantized double walk at 3.3e-6
+  absolute — and the FP8-flagged registry decode). `test_nemochonk` 238|238;
+  `test_model_registry` 1299|1299 — the non-FP8 baselines held byte-identical.
+- `test_nemochonk_tt` 5|5, 43|43 (was 5|63; the delta is the two rewritten
+  W7-interim contracts): the FP8 ** pattern SERVES on the TT arm token-exact
+  vs the CPU arm — 2 steps, max_abs 3.07e-8 / 2.24e-8 against the 1e-5 band,
+  the DSA composition census firing on the FP8-flagged path — and the
+  surviving refusal surface (FP8-flagged dims without an FP8 row format)
+  refuses BY NAME on BOTH arms.
+- realckpt case 1: 1|77.
+
+THE PARITY MOMENT, 2026-12-29, this host, the P150 under the file mutex
+(ritual: `luwen reset` 1 chip, `/dev/shm/TT_UMD_LOCK.*` cleared,
+`TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium`,
+`taskset -c 32-63`): the registered deferred load-through completed (77.5 s,
+peak RSS 28.26 GB against the ~200 GB target), the forward SERVED the
+FP8-flagged DSA sublayers on the pinned artifact — the refusal is gone on the
+trunk — and the greedy decode is TOKEN-EXACT between the arms: 2 steps, 0
+mismatches, token ids cpu=[1, 2, 3, 3236, 3236] tt=[1, 2, 3, 3236, 3236],
+argmax gaps 0.136/1.784 (cpu) vs 0.173/1.834 (tt), per-TT-forward 1607.6 s /
+1594.5 s, cpu first forward 1513.6 s, peak RSS 104.6 GB; the realckpt leg
+reads 2|2 cases, 5,041,720|5,041,720 assertions, 0 failed. FP8-vs-FP8,
+token-exact, no distributional waiver — exactly the gate decision's shape.
+
+The remaining tier at HEAD: the sanitized ASan+UBSan
+`test_nemochonk_forward` (`VLLM_CPP_SANITIZE='address,undefined'`,
+`VT_POOL_BYPASS=1`) reads 27|60,189 with ZERO findings; the canaries read
+`test_kolibri1_w2` 7|1608 green and `test_kolibri1_w3` 2|1024 green
+(uncapped — a first w3 leg died on a 3600 s wrapper SIGTERM mid golden-run
+case, which is the wrapper's, not the suite's; `test_kolibri1_w1` is not
+built in this TT-only config); FULL `test_tenstorrent_backend` reads
+146|26,028 with 38 cases red — and an A/B at base `8c2940b2a` on this box
+reads byte-identical (same case lists, the sorted ERROR-set md5
+b14977bf25e59766ea18396061bb160e on both), so the reds are pre-existing on
+this box/pin — tt-metal `TT_THROW` at `kernel.cpp:112` across the device
+tier, unhealed by a card reset — and are NOT this wave's delta. The
+"#3655-era" 146|146|0 baseline was a different-era box; this wave claims
+the zero-delta A/B as its FULL result, never the environmental reds as
+passing and never waived.
+
+The composition case caught a real defect the row-format unit case could not:
+`DequantFp8DsMlaRow` read the K-half scale slots for the V half, which
+identical per-group amaxes masked on four of the fixture's five rows (token 4
+diverged by 0.56 in the mixer output). Fixed (`part_scales = scales +
+part * groups`) and red-pinned by the mixer case; the unit case pins the
+writer's layout, the composition case pins the reader.
+
 Everything in `## The FP8 mechanism` was read at the fork head `16916ca8`
 this session (2026-12-29): `indexer.py` (flags, quant, cache rows, fused and
 non-fused branches), `sparse_mqa.py` + `sparse_mqa_fp8_cache.py` +
@@ -436,11 +500,17 @@ tensor inventory this spec's weights note reads against.
 
 ## Now
 
-SPEC COMMITTED 2026-12-29 on branch
+LANDED 2026-12-29 on branch
 `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w8-fp8-arms` (worktree `/tmp/nk-w8`,
-based on `origin/main` `8c2940b2a`, which carries the landed W7 stages). The
-wave is CLAIMED but NOT STARTED: no product code, no tests, no device run.
-The next step is the fresh-implementer dispatch against this spec (work
-breakdown 1-3, stage 1 gates); the device window (stage 2) stays QUEUED with
-the extended gate list. W7's queued stage-2 device gates are unaffected and
-unchanged.
+based on `origin/main` `8c2940b2a`): the FP8 indexer and FP8 KV-cache arms
+serve on BOTH rows, the narrowed refusal is lifted, and the real-weights
+token gate ran GREEN on the pinned artifact (the values in `## Evidence`).
+Stage 1 gates green; the parity moment measured and recorded; the sanitized
+FULL re-run and the FULL backend + canary numbers land in the same change's
+final evidence note. Owed unchanged from `## Owed`: the device FP8 compute
+arm (the TT ops here receive DEQUANTIZED values; the byte path is exercised
+at the row-format level on both arms), the decode-side FP8-direct consumer,
+the real-weights fork-parity anchor for FP8 numerics vs the fork's CUDA
+kernels, and the W7-earlier items. The W7-queued stage-2 device gate list is
+SUPERSEDED for its FP8 entries by this wave's measured parity leg; the W7
+non-FP8 synthetic device entries remain queued with W7.
