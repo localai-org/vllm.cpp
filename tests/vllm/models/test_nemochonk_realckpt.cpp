@@ -430,48 +430,98 @@ TEST_CASE("NemoChonk real checkpoint: registered deferred load-through, the "
   CHECK(moe.experts.empty());
 
   // THE ARMS' DSA CONTRACTS on the real weights, through the registered
-  // entry: the SAME deferred model forwarded on a CPU queue input dispatches
-  // the CPU arm, which since the W7 lift DECODES through the DSA blocks (the
-  // streaming interleave materializes each block's experts from the mmap as
-  // it goes); the TT queue input dispatches the TT arm, which still refuses
-  // BY NAME at the first DSA sublayer (5) until the stage-2 device gates.
+  // entry — THE PARITY MOMENT (the W5 ## Owed capstone this wave unblocks):
+  // the SAME deferred model forwards on a CPU queue input dispatches the CPU
+  // arm, and on a TT queue input dispatches the TT arm — BOTH now serve the
+  // FP8-flagged DSA sublayers (the W8 arms), and the greedy decode is
+  // TOKEN-EXACT between them. Both arms run the same FP8 semantics (the
+  // deterministic E4M3/UE8M0 encodings, host-staged scores, the dequantized
+  // consumer), so the comparison is FP8-vs-FP8 and needs no distributional
+  // waiver.
   vllm::v1::CommonAttentionMetadata attn_meta{};
   vllm::v1::GDNAttentionMetadata gdn_meta{};
-  const std::vector<int32_t> tokens{1, 2, 3};
-  std::vector<int32_t> positions(tokens.size());
-  for (size_t i = 0; i < positions.size(); ++i) positions[i] = static_cast<int32_t>(i);
   std::vector<vllm::PagedKvCache> no_kv;
   std::vector<vllm::GdnStateCache> no_gdn;
-  std::vector<int32_t> no_indices;
+  const std::vector<int32_t> no_indices;
   vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
-  std::string tt_thrown;
-  std::vector<float> cpu_logits;
-  try {
-    const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
-                                     no_kv,  no_gdn,    hf,         cpu, no_indices};
+  auto forward_on = [&](vt::Queue& queue,
+                        const std::vector<int32_t>& ids) -> std::vector<float> {
+    std::vector<int32_t> positions(ids.size());
+    for (size_t i = 0; i < positions.size(); ++i) positions[i] = static_cast<int32_t>(i);
+    const vllm::ModelForwardInput in{ids,  positions, attn_meta, gdn_meta,
+                                     no_kv, no_gdn,    hf,        queue, no_indices};
     const vllm::ForwardLogits out = vllm::ModelRegistry::Forward(*tt_model, in);
-    cpu_logits = std::vector<float>(out.host.begin(), out.host.end());
-  } catch (const std::exception& e) {
-    MESSAGE("the CPU decode threw (a named defect, not the DSA refusal): ", e.what());
-  }
-  try {
-    const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
-                                     no_kv,  no_gdn,    hf,         tt,  no_indices};
-    (void)vllm::ModelRegistry::Forward(*tt_model, in);
-  } catch (const std::exception& e) {
-    tt_thrown = e.what();
-  }
-  // The CPU row DECODES: the refusal is gone, the logits are shaped and
-  // finite over all 72 sublayers.
+    return std::vector<float>(out.host.begin(), out.host.end());
+  };
+  auto argmax_last = [&](const std::vector<float>& logits) {
+    const size_t vocab = static_cast<size_t>(hf.vocab_size);
+    const size_t base = logits.size() - vocab;
+    size_t best = base;
+    for (size_t i = base + 1; i < logits.size(); ++i) {
+      if (logits[i] > logits[best]) best = i;
+    }
+    const float top = logits[best];
+    float second = -std::numeric_limits<float>::infinity();
+    for (size_t i = base; i < logits.size(); ++i) {
+      if (i != best && logits[i] > second) second = logits[i];
+    }
+    return std::pair<int32_t, float>{static_cast<int32_t>(best - base), top - second};
+  };
+
+  // The CPU decode (the streaming interleave materializes each block's
+  // experts from the mmap as it goes).
+  const std::vector<int32_t> tokens{1, 2, 3};
+  const auto cpu_begin = std::chrono::steady_clock::now();
+  std::vector<float> cpu_logits = forward_on(cpu, tokens);
+  const auto cpu_end = std::chrono::steady_clock::now();
   REQUIRE(cpu_logits.size() == tokens.size() * static_cast<size_t>(hf.vocab_size));
   for (float v : cpu_logits) CHECK(std::isfinite(v));
-  // The TT row still refuses BY NAME at sublayer 5 (the same message
-  // contract; the CPU message is no longer byte-identical - it does not
-  // exist).
-  REQUIRE_FALSE(tt_thrown.empty());
-  CHECK(tt_thrown.find("sublayer 5") != std::string::npos);
-  CHECK(tt_thrown.find("DSA") != std::string::npos);
-  MESSAGE("W7 arms: the CPU decode produced ", cpu_logits.size() / hf.vocab_size,
-          " rows of logits; the TT refusal (", tt_thrown.size(), " bytes) names sublayer 5; "
-          "peak RSS after the forwards ", (PeakRssKb() / (1024.0 * 1024.0)), " GB");
+
+  // THE TOKEN GATE: greedy, token-exact, both arms, on the pinned artifact.
+  // TT step 0 shares the prompt's rows, so the first comparison IS the
+  // load-through's forward serving.
+  constexpr int kSteps = 2;
+  std::vector<int32_t> cpu_ids = tokens;
+  std::vector<int32_t> tt_ids = tokens;
+  int mismatches = 0;
+  for (int step = 0; step < kSteps; ++step) {
+    const auto tt_begin = std::chrono::steady_clock::now();
+    const std::vector<float> tt_logits = forward_on(tt, tt_ids);
+    const auto tt_end = std::chrono::steady_clock::now();
+    REQUIRE(tt_logits.size() == tt_ids.size() * static_cast<size_t>(hf.vocab_size));
+    for (float v : tt_logits) CHECK(std::isfinite(v));
+    const auto [cpu_next, cpu_gap] = argmax_last(cpu_logits);
+    const auto [tt_next, tt_gap] = argmax_last(tt_logits);
+    const bool match = cpu_next == tt_next;
+    if (!match) ++mismatches;
+    MESSAGE("parity step ", step, ": cpu token ", cpu_next, " (argmax gap ", cpu_gap,
+            ")  tt token ", tt_next, " (argmax gap ", tt_gap, ")  ",
+            match ? "MATCH" : "MISMATCH", "  tt forward ",
+            std::chrono::duration<double>(tt_end - tt_begin).count(), " s  peak RSS ",
+            (PeakRssKb() / (1024.0 * 1024.0)), " GB");
+    CHECK_MESSAGE(match, "the parity moment FAILED at step ", step, ": cpu token ",
+                  cpu_next, " tt token ", tt_next);
+    cpu_logits = forward_on(cpu, [&] {
+      cpu_ids.push_back(cpu_next);
+      return cpu_ids;
+    }());
+    REQUIRE(cpu_logits.size() == cpu_ids.size() * static_cast<size_t>(hf.vocab_size));
+    for (float v : cpu_logits) CHECK(std::isfinite(v));
+    tt_ids.push_back(tt_next);
+  }
+  MESSAGE("W8 parity: cpu forward ", std::chrono::duration<double>(cpu_end - cpu_begin).count(),
+          " s; token gate ", kSteps, " steps, ", mismatches, " mismatches; token ids cpu=[",
+          [&] {
+            std::string o;
+            for (int32_t id : cpu_ids) o += std::to_string(id) + " ";
+            return o;
+          }(),
+          "] tt=[",
+          [&] {
+            std::string o;
+            for (int32_t id : tt_ids) o += std::to_string(id) + " ";
+            return o;
+          }(),
+          "]; peak RSS ", (PeakRssKb() / (1024.0 * 1024.0)), " GB");
+  CHECK(mismatches == 0);
 }
