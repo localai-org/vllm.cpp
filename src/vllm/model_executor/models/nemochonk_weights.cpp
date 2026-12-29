@@ -247,10 +247,10 @@ NemoChonkHostWeights LoadNemoChonkSafetensors(
     // MQA weights + 4 qscale sidecars) load through the dense arm below and
     // its MoE inventory rides the same branches any MoE block's does, so the
     // census's `skipped` bucket moves by exactly the un-skipped names and the
-    // MTP/vision/unknown classes stay the only skipped ones. The mechanism
-    // refusal stays where it owns the behavior: the TT arm's forward refuses
-    // a DSA sublayer by name (NemoChonkRefuseDsa) until its stage-2 gates;
-    // the CPU arm serves the block (nemochonk_forward.cpp).
+    // Since the W8 FP8 arms BOTH arms serve the block, including the FP8-flagged
+    // pinned checkpoint's DSA sublayers (nemochonk_forward.cpp and
+    // nemochonk_tt_forward.cpp); an FP8-flagged sublayer whose head dims have
+    // no FP8 row format is refused BY NAME at the arm's own VT_CHECK.
 
     // An MXFP8 `qscale_weight` is the sidecar its `<module>.weight` companion
     // consumes (qscale_of above); it carries no value of its own. The census

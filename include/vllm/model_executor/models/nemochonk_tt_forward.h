@@ -11,8 +11,9 @@
 // queue (nemochonk_registry.cpp, the ForwardKolibri1ForCausalLM dispatch
 // shape). It mirrors the CPU row NemoChonkForward
 // (nemochonk_forward.cpp:534-638) STAGE FOR STAGE: same stage order, same
-// wide-residual read/write, same DSA refusal (the same NemoChonkRefuseDsa
-// call, so a `*` sublayer refuses identically on both arms), same readout.
+// wide-residual read/write, same DSA serving (since the W8 FP8 arms both
+// arms serve the FP8-flagged sublayers; the FP8-flagged dims without an FP8
+// row format are refused BY NAME at each arm's own VT_CHECK), same readout.
 //
 // STAGING TABLE (the W3 recipe, extended to the whole model):
 //   DEVICE where a registration exists and W1-W3 proved it: embed

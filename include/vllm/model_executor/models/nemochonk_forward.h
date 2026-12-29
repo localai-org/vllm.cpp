@@ -254,12 +254,6 @@ void NemoChonkGdpRecurrence(const std::vector<float>& q, const std::vector<float
                             int64_t householder, int64_t key_dim, int64_t value_dim,
                             std::vector<float>* state, std::vector<float>* out);
 
-// Refuse one DSA (`*`) sublayer BY NAME. The message names the sublayer, the
-// mechanism, the row and the issue. The CPU arm NO LONGER calls this (the W7
-// wave serves DSA there); the TT arm refuses with it until its DSA composition
-// gates (the W7 stage-2 device window).
-[[noreturn]] void NemoChonkRefuseDsa(int64_t sublayer_index);
-
 // Checks every weight the forward will touch against the config-derived shape
 // and throws naming the first missing/mis-sized field. The forward calls it
 // before computing (the materialized contract).
