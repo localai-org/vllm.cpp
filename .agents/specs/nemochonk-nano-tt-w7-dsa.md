@@ -460,10 +460,13 @@ PR opens; do not ask again for this row.
 - The FP8-indexer arm: per-token-group-of-128 E4M3 + UE8M0 scales
   (`indexer.py:695-704`, `:92-105`) with a byte-exact gate against the fork's
   own quant on real bytes — the pinned checkpoint SERVES this; it is the
-  numerics surface any real-weights fork-parity claim needs.
+  numerics surface any real-weights fork-parity claim needs. SPECCED W8
+  2026-12-29: `.agents/specs/nemochonk-nano-tt-w8-fp8-arms.md` (row-owned
+  issue, same change).
 - The FP8-KV-cache arm: the `fp8_ds_mla` 528-byte `[K | V]` rows with per-128
   power-of-two scales (`sparse_mqa.py:15-18`) and the decode/prefill split the
-  docstring records.
+  docstring records. SPECCED W8 2026-12-29, same spec and issue as the
+  FP8-indexer bullet above.
 - The device (TT) indexer score/selection arm: SFPU-FP32 execution replacing
   the host-staged default, gated in a device window (the rapidtt FP32 mandate
   is the bar to beat, `engine.md:168,245`).
