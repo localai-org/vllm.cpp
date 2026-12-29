@@ -180,11 +180,13 @@ inline void WriteFp8DsMlaRow(const float* key, const float* value, int64_t head_
 inline void DequantFp8DsMlaRow(const uint8_t* row, int64_t head_size, uint16_t* key_bf16,
                                uint16_t* value_bf16) {
   const float* scales = reinterpret_cast<const float*>(row + 2 * head_size);
+  const int64_t groups = head_size / 128;
   for (int64_t part = 0; part < 2; ++part) {
     const uint8_t* src = part == 0 ? row : row + head_size;
     uint16_t* dst = part == 0 ? key_bf16 : value_bf16;
+    const float* part_scales = scales + part * groups;  // K's slots, then V's
     for (int64_t i = 0; i < head_size; ++i) {
-      dst[i] = F32ToBF16(F8E4M3ToF32(src[i]) * scales[i / 128]);
+      dst[i] = F32ToBF16(F8E4M3ToF32(src[i]) * part_scales[i / 128]);
     }
   }
 }

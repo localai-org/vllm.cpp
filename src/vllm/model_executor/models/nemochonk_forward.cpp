@@ -17,7 +17,10 @@
 
 #include "vllm/model_executor/models/deepseek_v4_dsa.h"  // DsaIndexerLogits/TopkSelect (the W7 indexer seam)
 #include "vllm/model_executor/models/nemochonk_weights.h"  // NemoChonkFreeLayerExperts (the W6 streaming interleave)
+#include "vt/device.h"  // the CPU queue the FP8 indexer arm scores through
 #include "vt/dtype.h"  // VT_CHECK, F32ToBF16/ BF16ToF32
+#include "vt/fp8_kv.h"  // the E4M3 codec + the UE8M0 group quant + the FP8 row formats
+#include "vt/ops.h"    // DsaIndexerLogits (the op the FP8 score routes through)
 
 namespace vllm {
 namespace {
@@ -42,6 +45,25 @@ inline float RoundStore(float x, NemoChonkDType dtype) {
 void RoundVec(std::vector<float>* v, NemoChonkDType dtype) {
   if (dtype == NemoChonkDType::kF32) return;
   for (float& x : *v) x = NemoChonkBf16Round(x);
+}
+
+// A contiguous host tensor view over caller-owned storage, the shape the op
+// wrappers validate against. The CPU forward is host-vector code; this is the
+// bridge that lets the FP8 indexer score route through the REGISTERED op (the
+// same seam the TT arm drives on device queues) instead of a parallel scorer.
+vt::Tensor HostTensor(void* data, vt::DType dtype, const std::vector<int64_t>& shape) {
+  vt::Tensor t;
+  t.data = data;
+  t.dtype = dtype;
+  t.device = vt::Device{vt::DeviceType::kCPU, 0};
+  t.rank = static_cast<int>(shape.size());
+  int64_t stride = 1;
+  for (int i = t.rank - 1; i >= 0; --i) {
+    t.shape[i] = shape[static_cast<size_t>(i)];
+    t.stride[i] = stride;
+    stride *= shape[static_cast<size_t>(i)];
+  }
+  return t;
 }
 
 // Per-group RMSNorm with an affine weight - the RMSNormGated body
@@ -502,7 +524,71 @@ void NemoChonkDsaIndexer(const NemoChonkConfig& config, const NemoChonkDsaWeight
   std::vector<int64_t> win_start(static_cast<size_t>(tokens), 0);
   std::vector<int64_t> win_end(static_cast<size_t>(tokens));
   for (int64_t t = 0; t < tokens; ++t) win_end[static_cast<size_t>(t)] = t + 1;
-  *logits = deepseek_v4::DsaIndexerLogits(q, k, folded, win_start, win_end, tokens, tokens, ih, id);
+
+  // indexer.py:695-704, the FP8 INDEXER arm (fp8_indexer=true): per-(token,
+  // head) E4M3 Q with the UE8M0 scale the op folds through q_scale, the
+  // LayerNormed K E4M3-encoded into the 132-byte cache rows, and the score
+  // through the op's k_scale term. THE FORK'S CPU REFERENCE IS THIS PATH:
+  // forward_cpu asserts the FP8 q_quant and runs the paged FP8 kernel
+  // (sparse_attn_indexer.py:1649-1652). The score stays on the REGISTERED op
+  // (a CPU queue drives the same seam the TT arm drives on device), and the
+  // selection stays the host reference both arms share.
+  if (config.dsa.fp8_indexer) {
+    VT_CHECK(id == 128, "NemoChonk DSA indexer: the FP8 indexer rows pin "
+                            "index head_dim 128 — the fork's kernel reads ONE F32 "
+                            "scale per cached token (indexer.py:459-464 row = 128 "
+                            "E4M3 + one scale; paged_mqa_logits.cpp:108-110)");
+    const float q_floor = static_cast<float>(config.dsa.fp8_indexer_q_amax_floor);
+    const float k_floor = static_cast<float>(config.dsa.fp8_indexer_k_amax_floor);
+    constexpr int64_t kRowBytes = 132;  // head_dim 128 + one F32 scale
+    std::vector<float> q_quant(static_cast<size_t>(tokens * ih * id));
+    std::vector<float> q_scale(static_cast<size_t>(tokens * ih));
+    std::vector<uint8_t> k_rows(kRowBytes * static_cast<size_t>(tokens), 0u);
+    std::vector<float> k_scale(static_cast<size_t>(tokens));
+    std::vector<uint8_t> scratch(static_cast<size_t>(id));
+    for (int64_t t = 0; t < tokens; ++t) {
+      for (int64_t h = 0; h < ih; ++h) {
+        const size_t base = static_cast<size_t>((t * ih + h) * id);
+        // The group IS the head here (quant_block_size 128 on a 128-wide
+        // head — indexer.py:573,:695-700), one UE8M0 scale per (t, h).
+        vt::QuantE4m3Ue8m0Groups(q.data() + base, id, id, q_floor, scratch.data(),
+                                 &q_scale[static_cast<size_t>(t * ih + h)]);
+        for (int64_t d = 0; d < id; ++d) {
+          q_quant[base + static_cast<size_t>(d)] =
+              vt::F8E4M3ToF32(scratch[static_cast<size_t>(d)]);
+        }
+      }
+      vt::WriteIndexerKRow(k.data() + t * id, id, k_floor,
+                           &k_rows[kRowBytes * static_cast<size_t>(t)]);
+      k_scale[static_cast<size_t>(t)] =
+          vt::ReadIndexerKRowScale(&k_rows[kRowBytes * static_cast<size_t>(t)], id);
+    }
+
+    logits->assign(static_cast<size_t>(tokens * tokens), 0.0F);
+    std::vector<int32_t> win_start_i32(win_start.begin(), win_start.end());
+    std::vector<int32_t> win_end_i32(win_end.begin(), win_end.end());
+    vt::Queue queue{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+    vt::Tensor t_lg = HostTensor(logits->data(), vt::DType::kF32, {tokens, tokens});
+    vt::Tensor t_q =
+        HostTensor(q_quant.data(), vt::DType::kF32, {tokens, ih, id});
+    vt::Tensor t_k = HostTensor(k_rows.data(), vt::DType::kI8, {tokens, id});
+    t_k.stride[0] = kRowBytes;  // the cache-row stride: 128 E4M3 + the F32 tail
+    vt::Tensor t_w = HostTensor(const_cast<float*>(wproj.data()), vt::DType::kF32,
+                                {tokens, ih});
+    vt::Tensor t_ws =
+        HostTensor(win_start_i32.data(), vt::DType::kI32, {tokens});
+    vt::Tensor t_we = HostTensor(win_end_i32.data(), vt::DType::kI32, {tokens});
+    vt::Tensor t_qs = HostTensor(q_scale.data(), vt::DType::kF32, {tokens, ih});
+    vt::Tensor t_ks = HostTensor(k_scale.data(), vt::DType::kF32, {tokens});
+    vt::DsaIndexerLogitsArgs args;
+    args.softmax_scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(id)));
+    args.n_head_scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(ih)));
+    args.q_scale = &t_qs;
+    args.k_scale = &t_ks;
+    vt::DsaIndexerLogits(queue, t_lg, t_q, t_k, t_w, t_ws, t_we, args);
+  } else {
+    *logits = deepseek_v4::DsaIndexerLogits(q, k, folded, win_start, win_end, tokens, tokens, ih, id);
+  }
   *selection = deepseek_v4::DsaTopkSelect(*logits, win_start, win_end, tokens, tokens, topk);
 }
 
@@ -525,6 +611,23 @@ std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
   const std::vector<float> key = Linear(x, w.wk, tokens, hidden, hd, dtype);
   const std::vector<float> value = Linear(x, w.wv, tokens, hidden, hd, dtype);
 
+  // fp8_kv_cache=true: the 528-byte [K e4m3 | V e4m3 | the F32 scales] rows the
+  // fork's fp8_ds_mla cache stores (sparse_mqa_fp8_cache.py:1-13,31-57 — 528
+  // for the 256-wide head). Written per 128-group with power-of-two scales,
+  // zero floor default; the rows are the ONLY thing the consumer reads.
+  const bool fp8_kv = config.dsa.fp8_kv_cache;
+  VT_CHECK(!fp8_kv || hd % 128 == 0,
+           "NemoChonk DSA mixer: the fp8_ds_mla rows quantize whole 128-wide "
+           "groups (sparse_mqa_fp8_cache.py:12-13); head_dim must be a multiple");
+  const int64_t kv_row_bytes = fp8_kv ? 2 * hd + (hd / 128) * 8 : 0;
+  std::vector<uint8_t> kv_rows(fp8_kv ? kv_row_bytes * static_cast<size_t>(tokens) : 0);
+  for (int64_t t = 0; fp8_kv && t < tokens; ++t) {
+    vt::WriteFp8DsMlaRow(&key[static_cast<size_t>(t * hd)],
+                         &value[static_cast<size_t>(t * hd)], hd,
+                         static_cast<float>(config.dsa.fp8_kv_cache_scale_floor),
+                         &kv_rows[kv_row_bytes * static_cast<size_t>(t)]);
+  }
+
   // sparse_mqa.py:803-810: the indexer reads the NORMED stream and fills the
   // topk_indices_buffer ([tokens, topk] ascending, -1 padded).
   std::vector<float> logits;
@@ -538,6 +641,7 @@ std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
   // ONLY the selected set, no sink (sparse_mqa.py:617 passes attn_sink None).
   std::vector<float> attn(static_cast<size_t>(tokens * heads * hd), 0.0F);
   std::vector<float> scores(static_cast<size_t>(topk));
+  std::vector<float> k_sel, v_sel;  // the rows query t attends, per query
   std::vector<int64_t> sel;
   sel.reserve(static_cast<size_t>(topk));
   for (int64_t t = 0; t < tokens; ++t) {
@@ -553,6 +657,39 @@ std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
     VT_CHECK(!sel.empty(), "NemoChonk DSA mixer: query " + std::to_string(t) +
                                " selected no keys at all - a token that attends to nothing "
                                "produces a NaN softmax");
+    // The rows this query attends, as the f32 the score loop reads. The FP8
+    // cache arm dequantizes the selected rows ONCE per query through the bf16
+    // workspace the fork's PREFILL consumer uses (sparse_mqa.py:14-22 —
+    // dequantize_rows into bf16, then the bf16 kernel; the power-of-two scales
+    // make the dequantization itself exact and the bf16 store is the rounding
+    // point the bf16 kernel reads). The non-FP8 arm copies the projections
+    // verbatim — one math loop below for both arms, byte-identical on the W7
+    // path.
+    const size_t n_sel = sel.size();
+    k_sel.resize(n_sel * static_cast<size_t>(hd));
+    v_sel.resize(n_sel * static_cast<size_t>(hd));
+    std::vector<uint16_t> ws_k, ws_v;
+    for (size_t j = 0; j < n_sel; ++j) {
+      const int64_t s = sel[j];
+      float* kd = &k_sel[j * static_cast<size_t>(hd)];
+      float* vd = &v_sel[j * static_cast<size_t>(hd)];
+      if (fp8_kv) {
+        ws_k.resize(n_sel * static_cast<size_t>(hd));
+        ws_v.resize(n_sel * static_cast<size_t>(hd));
+        vt::DequantFp8DsMlaRow(&kv_rows[kv_row_bytes * static_cast<size_t>(s)], hd,
+                               ws_k.data() + j * static_cast<size_t>(hd),
+                               ws_v.data() + j * static_cast<size_t>(hd));
+        for (int64_t d = 0; d < hd; ++d) {
+          kd[d] = vt::BF16ToF32(ws_k[j * static_cast<size_t>(hd) + static_cast<size_t>(d)]);
+          vd[d] = vt::BF16ToF32(ws_v[j * static_cast<size_t>(hd) + static_cast<size_t>(d)]);
+        }
+      } else {
+        std::memcpy(kd, &key[static_cast<size_t>(s * hd)],
+                    static_cast<size_t>(hd) * sizeof(float));
+        std::memcpy(vd, &value[static_cast<size_t>(s * hd)],
+                    static_cast<size_t>(hd) * sizeof(float));
+      }
+    }
     // The attention scores are the MQA q/k dots at head_dim**-0.5 - a DIFFERENT
     // quantity from the indexer logits, whose only job was the selection. Each
     // query head scores the SHARED K with its own q: the softmax is per head
@@ -561,10 +698,10 @@ std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
       const float* q_head = &qkv[static_cast<size_t>((t * heads + h) * hd)];
       float best = -std::numeric_limits<float>::infinity();
       for (int64_t j = 0; j < static_cast<int64_t>(sel.size()); ++j) {
-        const int64_t s = sel[static_cast<size_t>(j)];
+        const float* k_row = &k_sel[static_cast<size_t>(j) * static_cast<size_t>(hd)];
         float dot = 0.0F;
         for (int64_t d = 0; d < hd; ++d) {
-          dot += q_head[d] * key[static_cast<size_t>(s * hd + d)];
+          dot += q_head[d] * k_row[d];
         }
         scores[static_cast<size_t>(j)] = dot * scale;
         best = std::max(best, scores[static_cast<size_t>(j)]);
@@ -577,10 +714,10 @@ std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
       }
       float* out_row = &attn[static_cast<size_t>((t * heads + h) * hd)];
       for (int64_t j = 0; j < static_cast<int64_t>(sel.size()); ++j) {
-        const int64_t s = sel[static_cast<size_t>(j)];
+        const float* v_row = &v_sel[static_cast<size_t>(j) * static_cast<size_t>(hd)];
         const float p = scores[static_cast<size_t>(j)] / denom;
         for (int64_t d = 0; d < hd; ++d) {
-          out_row[d] += p * value[static_cast<size_t>(s * hd + d)];
+          out_row[d] += p * v_row[d];
         }
       }
     }

@@ -37,6 +37,13 @@ struct NemoChonkDsaConfig {
   bool match_nope = false;
   bool fp8_indexer = false;
   bool fp8_kv_cache = false;
+  // The per-path amax floors the fork reads (mistral.py:916-921, :929-930) and
+  // defaults (indexer.py:55-56,592-606 floors 1e-10; sparse_mqa.py:483-502 KV
+  // scale floor 0.0). The pinned params.json dsa block carries no floor keys,
+  // so these defaults are the values the checkpoint runs.
+  double fp8_indexer_q_amax_floor = 1e-10;
+  double fp8_indexer_k_amax_floor = 1e-10;
+  double fp8_kv_cache_scale_floor = 0.0;
   // One entry per sublayer: "off", "shared" or "full".
   std::vector<std::string> sharing;
 };

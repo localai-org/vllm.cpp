@@ -1844,6 +1844,13 @@ TEST_CASE("NemoChonk DSA indexer score mirrors the fork's ReLU'd per-head form")
   // head must contribute ZERO, not a negative term), so the oracle asserts the
   // logits BY VALUE and the selection rides on them.
   NemoChonkConfig config = TinyConfig("*");
+  // THE W8 FLAGS: the tiny fixture's dsa block carries the pinned checkpoint's
+  // fp8_indexer/fp8_kv_cache TRUE (it mirrors params.json), but this case's
+  // subject is the NON-FP8 mirror — the double oracle below is the W7 one and
+  // the fixture's indexer head_dim 4 has no 132-byte row format. The FP8 arms
+  // have their own cases below (FP8 indexer score, FP8 consumer).
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
   const NemoChonkDsaWeights w = DsaTinyWeights(config, 41);
   const int64_t tokens = 6;
   const std::vector<float> x_normed = Fill(static_cast<size_t>(tokens * config.dim), 42);
@@ -1911,6 +1918,10 @@ TEST_CASE("NemoChonk DSA top-k selection: full top-k, all-select, ties to the "
   // through the full top-k; k >= window selects everything ascending; exact
   // ties (the ReLU's 0.0s are ordinary logits) keep the lower index.
   NemoChonkConfig config = TinyConfig("*");
+  // The non-FP8 mirror (case 1's W8 note applies); the contract under test is
+  // the selection rule, not the quantization.
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
   config.dsa.topk = 4;  // the pin's 2048 scales down; the contract is k-relative
   const NemoChonkDsaWeights w = DsaTinyWeights(config, 43);
   const int64_t tokens = 6;  // windows 1..6; topk 4 -> full top-k for t >= 4
@@ -1969,6 +1980,10 @@ TEST_CASE("NemoChonk DSA sparse MQA mixer mirrors the fork consumer") {
   // V-weighted sum, wo - against the double transcription, with a window that
   // overflows topk so the full selection rides the same path.
   NemoChonkConfig config = TinyConfig("*");
+  // The non-FP8 mirror (see case 1's W8 note): the double oracle below is the
+  // W7 walk; the FP8 consumer has its own case below.
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
   const int64_t tokens = 10;  // windows 9, 10 > topk 8
   const NemoChonkDsaWeights w = DsaTinyWeights(config, 45);
   const std::vector<float> x = Fill(static_cast<size_t>(tokens * config.dim), 46);
@@ -2058,8 +2073,17 @@ TEST_CASE("NemoChonk CPU queue decodes a * pattern through the DSA blocks via "
   // load, prepare, forward - decodes a `*`-pattern synthetic checkpoint. Red
   // first this refused by name ("sublayer 0 is DSA"); the W7 CPU lift makes it
   // produce tokens. The TT row's staged refusal contract is device-gated
-  // (test_nemochonk_tt.cpp).
-  const NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  // (test_nemochonk_tt.cpp). The fixture's tiny FP8-flagged dims have no FP8
+  // row format, so this reachability case is the NON-FP8 mirror's (the W8
+  // flags-off reading of case 1 applies); the FP8-flagged registry decode is
+  // the W8 case below.
+  NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
+  // The registry re-parses config.raw, so the flags must be flipped in the
+  // doc too (the parsed config alone does not reach the loaded model).
+  config.raw["dsa"]["fp8_indexer"] = false;
+  config.raw["dsa"]["fp8_kv_cache"] = false;
   const vllm::HfConfig hf = vllm::NemoChonkHfConfig(config);
   nemochonk_test::StTempFile st(
       nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
@@ -2148,4 +2172,307 @@ TEST_CASE("NemoChonk CPU queue decodes a * pattern through the DSA blocks via "
   for (float v : grown.host) CHECK(std::isfinite(v));
   const std::vector<float> grown_rows(grown.host.begin(), grown.host.end());
   check_against_reference(grown_rows, {1, 2, 3, first_id}, "grown");
+}
+
+// ─── W8: the FP8 arms on the CPU forward (nemochonk-nano-tt-w8-fp8-arms) ────
+namespace {
+
+// The fork's UE8M0 exponent-bit trick, restated independently (the same oracle
+// the op gate carries): floor the amax, divide by 448, round the exponent UP.
+float Ue8m0Oracle(float amax, float amax_floor) {
+  const float a = amax > amax_floor ? amax : amax_floor;
+  const float raw = a / 448.0f;
+  uint32_t bits;
+  std::memcpy(&bits, &raw, sizeof(bits));
+  bits = (bits + 0x007FFFFFu) & 0x7F800000u;
+  float scale;
+  std::memcpy(&scale, &bits, sizeof(scale));
+  return scale;
+}
+
+// The production f32 linears, replicated loop-for-loop so the oracle's FP8
+// inputs are the SAME floats the arm quantized (the quant formula itself is
+// pinned against the independent double oracle in tests/vt/
+// test_ops_dsa_indexer.cpp; this case pins the ARM COMPOSITION: which values
+// get quantized, which rows get written, what the consumer reads back).
+void RefF32Linear(const std::vector<float>& x, const std::vector<float>& w, int64_t m, int64_t k,
+                  int64_t n, std::vector<float>* out) {
+  out->assign(static_cast<size_t>(m * n), 0.0F);
+  for (int64_t mi = 0; mi < m; ++mi) {
+    for (int64_t ni = 0; ni < n; ++ni) {
+      float acc = 0.0F;
+      for (int64_t ki = 0; ki < k; ++ki) {
+        acc += x[static_cast<size_t>(mi * k + ki)] * w[static_cast<size_t>(ni * k + ki)];
+      }
+      (*out)[static_cast<size_t>(mi * n + ni)] = acc;
+    }
+  }
+}
+
+// The production f32 LayerNorm (mean-subtracted, biased variance, weight AND
+// bias), replicated loop-for-loop for the same reason.
+void RefF32LayerNorm(const std::vector<float>& x, const std::vector<float>& g,
+                     const std::vector<float>& b, int64_t rows, int64_t cols, double eps,
+                     std::vector<float>* out) {
+  out->assign(static_cast<size_t>(rows * cols), 0.0F);
+  for (int64_t r = 0; r < rows; ++r) {
+    float mean = 0.0F;
+    for (int64_t c = 0; c < cols; ++c) mean += x[static_cast<size_t>(r * cols + c)];
+    mean /= static_cast<float>(cols);
+    float var = 0.0F;
+    for (int64_t c = 0; c < cols; ++c) {
+      const float d = x[static_cast<size_t>(r * cols + c)] - mean;
+      var += d * d;
+    }
+    var /= static_cast<float>(cols);
+    const float rstd = 1.0F / std::sqrt(var + static_cast<float>(eps));
+    for (int64_t c = 0; c < cols; ++c) {
+      (*out)[static_cast<size_t>(r * cols + c)] =
+          (x[static_cast<size_t>(r * cols + c)] - mean) * rstd * g[static_cast<size_t>(c)] +
+          b[static_cast<size_t>(c)];
+    }
+  }
+}
+
+}  // namespace
+
+TEST_CASE("NemoChonk FP8 DSA arms: the indexer score and the fp8_ds_mla consumer "
+          "on the CPU forward") {
+  // The fixture pins the REAL shapes: indexer head_dim 128 (the 132-byte row)
+  // and the 256-wide MQA head (the 528-byte row). The oracle quantizes with
+  // the (independently pinned) tree helpers, walks the fork's formulas in
+  // double, and reads the row layouts back BYTE-FOR-BYTE — so a dropped
+  // k_scale, a skipped dequant, or a quant the arm stops feeding moves the
+  // comparison.
+  NemoChonkConfig config = TinyConfig("*");
+  config.head_dim = 256;
+  config.dsa.head_dim = 128;
+  config.dsa.fp8_indexer = true;
+  config.dsa.fp8_kv_cache = true;
+  const int64_t tokens = 10;  // windows 9, 10 > topk 8: the full top-k runs
+  const int64_t hidden = config.dim;
+  const int64_t heads = config.n_heads;
+  const int64_t hd = config.head_dim;
+  const int64_t ih = config.dsa.n_heads;
+  const int64_t id = config.dsa.head_dim;
+  const int64_t topk = config.dsa.topk;
+  const NemoChonkDsaWeights w = DsaTinyWeights(config, 45);
+  const std::vector<float> x = Fill(static_cast<size_t>(tokens * hidden), 46);
+  const std::vector<float> x_normed = Fill(static_cast<size_t>(tokens * hidden), 47);
+
+  const std::vector<float> out =
+      vllm::NemoChonkDsaForward(config, w, x, x_normed, tokens, NemoChonkDType::kF32);
+  REQUIRE(out.size() == static_cast<size_t>(tokens * hidden));
+  for (float v : out) CHECK(std::isfinite(v));
+
+  // The selection the arm decided (deterministic; the oracle consumes it, the
+  // score assertion below pins the logits that produced it).
+  std::vector<float> logits;
+  std::vector<int64_t> selection;
+  vllm::NemoChonkDsaIndexer(config, w, x_normed, tokens, NemoChonkDType::kF32, &logits,
+                            &selection);
+  REQUIRE(logits.size() == static_cast<size_t>(tokens * tokens));
+  REQUIRE(selection.size() == static_cast<size_t>(tokens * topk));
+
+  // ── the same stage walk in the oracle ──
+  // indexer.py:657-660: q_input_norm -> wq_b.
+  std::vector<float> q_in, q, kw, k, wproj;
+  RefF32LayerNorm(x_normed, w.q_input_norm, w.q_input_norm_bias, tokens, hidden,
+                  config.dsa.norm_eps, &q_in);
+  RefF32Linear(q_in, w.wq_b, tokens, hidden, ih * id, &q);
+  RefF32Linear(x_normed, w.index_wk, tokens, hidden, id, &kw);
+  RefF32LayerNorm(kw, w.k_norm, w.k_norm_bias, tokens, id, config.dsa.norm_eps, &k);
+  RefF32Linear(x_normed, w.weights_proj, tokens, hidden, ih, &wproj);
+
+  // indexer.py:695-704: per-(token, head) E4M3 Q + the UE8M0 scale; the K
+  // rows; the scale read back from each row's F32 tail.
+  const float q_floor = static_cast<float>(config.dsa.fp8_indexer_q_amax_floor);
+  const float k_floor = static_cast<float>(config.dsa.fp8_indexer_k_amax_floor);
+  constexpr int64_t kIdxRowBytes = 132;
+  std::vector<float> q_dec(static_cast<size_t>(tokens * ih * id));
+  std::vector<float> q_scale(static_cast<size_t>(tokens * ih));
+  std::vector<uint8_t> k_rows(kIdxRowBytes * static_cast<size_t>(tokens));
+  std::vector<float> k_scale(static_cast<size_t>(tokens));
+  {
+    std::vector<uint8_t> scratch(static_cast<size_t>(id));
+    for (int64_t t = 0; t < tokens; ++t) {
+      for (int64_t h = 0; h < ih; ++h) {
+        const size_t base = static_cast<size_t>((t * ih + h) * id);
+        vt::QuantE4m3Ue8m0Groups(q.data() + base, id, id, q_floor, scratch.data(),
+                                 &q_scale[static_cast<size_t>(t * ih + h)]);
+        for (int64_t d = 0; d < id; ++d) {
+          q_dec[base + static_cast<size_t>(d)] =
+              vt::F8E4M3ToF32(scratch[static_cast<size_t>(d)]);
+        }
+      }
+      vt::WriteIndexerKRow(k.data() + t * id, id, k_floor,
+                           &k_rows[kIdxRowBytes * static_cast<size_t>(t)]);
+      std::memcpy(&k_scale[static_cast<size_t>(t)],
+                  &k_rows[kIdxRowBytes * static_cast<size_t>(t) + id], 4);
+    }
+    // Every row's tail slot carries the UE8M0 scale the formula restates.
+    for (int64_t t2 = 0; t2 < tokens; ++t2) {
+      float amax = 0.0F;
+      for (int64_t d = 0; d < id; ++d) {
+        amax = std::max(amax, std::fabs(k[static_cast<size_t>(t2 * id + d)]));
+      }
+      CHECK(k_scale[static_cast<size_t>(t2)] == Ue8m0Oracle(amax, k_floor));
+    }
+  }
+
+  // paged_mqa_logits.cpp:55-126 in double over the DECODED grid: per-head dot,
+  // ReLU, the four-factor fold, head sum, the row's k_scale last.
+  const double softmax_scale = 1.0 / std::sqrt(static_cast<double>(id));
+  const double n_head_scale = 1.0 / std::sqrt(static_cast<double>(ih));
+  double worst = 0.0;
+  for (int64_t t = 0; t < tokens; ++t) {
+    for (int64_t s = 0; s <= t; ++s) {
+      double acc = 0.0;
+      for (int64_t h = 0; h < ih; ++h) {
+        double dot = 0.0;
+        for (int64_t d = 0; d < id; ++d) {
+          dot += static_cast<double>(
+                     q_dec[static_cast<size_t>((t * ih + h) * id + d)]) *
+                 static_cast<double>(vt::F8E4M3ToF32(
+                     k_rows[kIdxRowBytes * static_cast<size_t>(s) + static_cast<size_t>(d)]));
+        }
+        acc += static_cast<double>(wproj[static_cast<size_t>(t * ih + h)]) *
+               static_cast<double>(q_scale[static_cast<size_t>(t * ih + h)]) *
+               softmax_scale * n_head_scale * (dot > 0.0 ? dot : 0.0);
+      }
+      const double want = acc * static_cast<double>(k_scale[static_cast<size_t>(s)]);
+      const double got = logits[static_cast<size_t>(t * tokens + s)];
+      worst = std::max(worst, std::fabs(got - want) / std::max(1.0, std::fabs(want)));
+    }
+    for (int64_t s = t + 1; s < tokens; ++s) {
+      CHECK(std::isinf(logits[static_cast<size_t>(t * tokens + s)]));
+    }
+  }
+  MESSAGE("FP8 indexer: worst rel logit deviation " << worst);
+  CHECK(worst < 1e-5);
+
+  // ── the consumer: the fp8_ds_mla rows, dequantized, in the double MQA walk ──
+  std::vector<float> qkv, key, value;
+  RefF32Linear(x, w.wq, tokens, hidden, heads * hd, &qkv);
+  RefF32Linear(x, w.wk, tokens, hidden, hd, &key);
+  RefF32Linear(x, w.wv, tokens, hidden, hd, &value);
+  constexpr int64_t kKvRowBytes = 528;  // 2*256 + 4 F32 scales
+  std::vector<uint8_t> kv_rows(kKvRowBytes * static_cast<size_t>(tokens));
+  for (int64_t t = 0; t < tokens; ++t) {
+    vt::WriteFp8DsMlaRow(&key[static_cast<size_t>(t * hd)],
+                         &value[static_cast<size_t>(t * hd)], hd, /*scale_floor=*/0.0f,
+                         &kv_rows[kKvRowBytes * static_cast<size_t>(t)]);
+  }
+  const float scale_attn = 1.0F / std::sqrt(static_cast<float>(hd));
+  std::vector<double> attn(static_cast<size_t>(tokens * heads * hd), 0.0);
+  for (int64_t t = 0; t < tokens; ++t) {
+    for (int64_t h = 0; h < heads; ++h) {
+      double best = -std::numeric_limits<double>::infinity();
+      std::vector<double> scores;
+      std::vector<std::vector<float>> sel_k, sel_v;
+      for (int64_t j = 0; j < topk; ++j) {
+        const int64_t s = selection[static_cast<size_t>(t * topk + j)];
+        if (s < 0) continue;
+        // Dequant read: the row's bytes and per-128 scales, decoded and
+        // bf16-rounded — the workspace the fork's prefill consumer feeds its
+        // bf16 kernel.
+        const uint8_t* row = &kv_rows[kKvRowBytes * static_cast<size_t>(s)];
+        const float* scales = reinterpret_cast<const float*>(row + 2 * hd);
+        std::vector<float> kd(static_cast<size_t>(hd)), vd(static_cast<size_t>(hd));
+        for (int64_t d = 0; d < hd; ++d) {
+          kd[static_cast<size_t>(d)] = vllm::NemoChonkBf16Round(vt::F8E4M3ToF32(row[d]) *
+                                                          scales[d / 128]);
+          vd[static_cast<size_t>(d)] =
+              vllm::NemoChonkBf16Round(vt::F8E4M3ToF32(row[hd + d]) * scales[(d / 128) + hd / 128]);
+        }
+        sel_k.push_back(std::move(kd));
+        sel_v.push_back(std::move(vd));
+        double dot = 0.0;
+        for (int64_t d = 0; d < hd; ++d) {
+          dot += static_cast<double>(qkv[static_cast<size_t>((t * heads + h) * hd + d)]) *
+                 static_cast<double>(sel_k.back()[static_cast<size_t>(d)]);
+        }
+        scores.push_back(dot * scale_attn);
+        best = std::max(best, scores.back());
+      }
+      REQUIRE(!scores.empty());
+      double denom = 0.0;
+      for (double& sc : scores) {
+        sc = std::exp(sc - best);
+        denom += sc;
+      }
+      for (size_t j = 0; j < scores.size(); ++j) {
+        const double p = scores[j] / denom;
+        for (int64_t d = 0; d < hd; ++d) {
+          attn[static_cast<size_t>((t * heads + h) * hd + d)] +=
+              p * static_cast<double>(sel_v[j][static_cast<size_t>(d)]);
+        }
+      }
+    }
+  }
+  std::vector<float> attn_f(attn.size());
+  for (size_t i = 0; i < attn.size(); ++i) attn_f[i] = static_cast<float>(attn[i]);
+  const std::vector<float> want_out = [&] {
+    std::vector<float> wo_out;
+    RefF32Linear(attn_f, w.wo, tokens, heads * hd, hidden, &wo_out);
+    return wo_out;
+  }();
+  double out_worst = 0.0;
+  for (size_t i = 0; i < out.size(); ++i) {
+    out_worst = std::max(out_worst, std::fabs(static_cast<double>(out[i]) -
+                                              static_cast<double>(want_out[i])));
+  }
+  MESSAGE("FP8 consumer: worst abs output deviation " << out_worst);
+  CHECK(out_worst < 1e-4);
+
+  // The FP8 cache is LIVE: the same fixture on the non-FP8 arm produces a
+  // different mixer output (the E4M3 cache rounding is a real rounding, not a
+  // passthrough). The exact dequant round trip is pinned by the op gate.
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
+  const std::vector<float> out_nonfp8 =
+      vllm::NemoChonkDsaForward(config, w, x, x_normed, tokens, NemoChonkDType::kF32);
+  bool differs = false;
+  for (size_t i = 0; i < out.size(); ++i) differs = differs || out[i] != out_nonfp8[i];
+  CHECK(differs);
+}
+
+TEST_CASE("NemoChonk FP8 DSA arms: an FP8-flagged config decodes through the "
+          "registered entry on a CPU queue") {
+  // Case 6's CPU half: the flags are SERVED, not descriptive. The fixture's
+  // dims move to the FP8 formats (indexer 128, MQA 256) and the registered
+  // factory decodes the * pattern that W7's CPU lift unlocked.
+  NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.head_dim = 256;
+  config.dsa.head_dim = 128;
+  // The registry re-parses config.raw, so the FP8-format dims must be
+  // overridden in BOTH the parsed config and the doc it re-reads.
+  config.raw["head_dim"] = 256;
+  config.raw["dsa"]["head_dim"] = 128;
+  REQUIRE(config.dsa.fp8_indexer);
+  REQUIRE(config.dsa.fp8_kv_cache);
+  const vllm::HfConfig hf = vllm::NemoChonkHfConfig(config);
+  nemochonk_test::StTempFile st(
+      nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+  std::shared_ptr<std::vector<vllm::SafetensorsFile>> shards;
+  shards = std::make_shared<std::vector<vllm::SafetensorsFile>>();
+  shards->push_back(vllm::SafetensorsFile::Open(st.path()));
+  std::unique_ptr<vllm::LoadedModel> model =
+      vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(*shards));
+  CHECK(model->registration().architecture == "NemoChonkForCausalLM");
+  vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  vllm::ModelRegistry::Prepare(*model, hf, cpu);
+  vllm::v1::CommonAttentionMetadata attn_meta{};
+  vllm::v1::GDNAttentionMetadata gdn_meta{};
+  const std::vector<int32_t> tokens{3, 1, 4, 1, 5};
+  std::vector<int32_t> positions(tokens.size());
+  for (size_t i = 0; i < positions.size(); ++i) positions[i] = static_cast<int32_t>(i);
+  std::vector<vllm::PagedKvCache> no_kv;
+  std::vector<vllm::GdnStateCache> no_gdn;
+  const std::vector<int32_t> no_indices;
+  const vllm::ModelForwardInput in{tokens, positions, attn_meta, gdn_meta,
+                                   no_kv,  no_gdn,    hf,         cpu, no_indices};
+  const vllm::ForwardLogits out = vllm::ModelRegistry::Forward(*model, in);
+  REQUIRE(out.host.size() == tokens.size() * static_cast<size_t>(hf.vocab_size));
+  for (float v : out.host) CHECK(std::isfinite(v));
 }

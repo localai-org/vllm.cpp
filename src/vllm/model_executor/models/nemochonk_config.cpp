@@ -129,6 +129,23 @@ NemoChonkDsaConfig ParseDsa(const json& object, const char* where) {
   c.match_nope = ReqBool(dsa, "match_nope", "dsa");
   c.fp8_indexer = ReqBool(dsa, "fp8_indexer", "dsa");
   c.fp8_kv_cache = ReqBool(dsa, "fp8_kv_cache", "dsa");
+  // The amax/scale floors are OPTIONAL (the pinned params.json dsa block
+  // carries none; the fork defaults apply — mistral.py:916-921,:929-930).
+  const auto q_floor = dsa.find("fp8_indexer_q_amax_floor");
+  if (q_floor != dsa.end() && !q_floor->is_null()) {
+    if (!q_floor->is_number()) Bad("dsa.fp8_indexer_q_amax_floor is not a number");
+    c.fp8_indexer_q_amax_floor = q_floor->get<double>();
+  }
+  const auto k_floor = dsa.find("fp8_indexer_k_amax_floor");
+  if (k_floor != dsa.end() && !k_floor->is_null()) {
+    if (!k_floor->is_number()) Bad("dsa.fp8_indexer_k_amax_floor is not a number");
+    c.fp8_indexer_k_amax_floor = k_floor->get<double>();
+  }
+  const auto kv_floor = dsa.find("fp8_kv_cache_scale_floor");
+  if (kv_floor != dsa.end() && !kv_floor->is_null()) {
+    if (!kv_floor->is_number()) Bad("dsa.fp8_kv_cache_scale_floor is not a number");
+    c.fp8_kv_cache_scale_floor = kv_floor->get<double>();
+  }
   const auto sharing = dsa.find("sharing");
   if (sharing != dsa.end() && !sharing->is_null()) {
     if (!sharing->is_string()) Bad("dsa.sharing is not a string");
