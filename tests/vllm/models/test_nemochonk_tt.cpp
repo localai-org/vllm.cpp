@@ -383,44 +383,6 @@ TEST_CASE("nemochonk tt W4: the CPU-vs-TT per-step last-row logits stay inside t
 // named, the sublayer index named, the message contract unchanged from W4.
 // The arms no longer share the refusal text because the CPU arm no longer
 // refuses.
-TEST_CASE("nemochonk tt W7: a * pattern decodes on the CPU arm and refuses BY "
-          "NAME on the TT arm") {
-  // The refusal narrowing (the W7 stage-1 CPU lift, issue
-  // ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T): the CPU row SERVES a DSA sublayer
-  // (its DSA weights are in the builder below), so the arms no longer agree on
-  // the refusal. The TT arm keeps the by-name refusal - the same message
-  // contract, now naming its own stage - until the stage-2 device gates run;
-  // the CPU decode here is the oracle those gates will token-match.
-  const vllm::NemoChonkConfig config = TinyConfig("M*");  // block 1 is DSA
-  // (`-` is the dense-FFN symbol, so the DSA pattern is literally "M*").
-  const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
-  const std::vector<int32_t> ids{3, 1, 4};
-  std::string cpu_error;
-  std::vector<float> cpu_logits;
-  try {
-    cpu_logits = vllm::NemoChonkForward(config, w, ids);
-  } catch (const std::exception& e) {
-    cpu_error = e.what();
-  }
-  REQUIRE_MESSAGE(cpu_error.empty(), "the CPU arm refused a DSA sublayer after the W7 lift: "
-                                         << cpu_error);
-  REQUIRE(cpu_logits.size() == ids.size() * static_cast<size_t>(config.vocab_size));
-  for (float v : cpu_logits) CHECK(std::isfinite(v));
-  if (!TenstorrentPresent()) {
-    MESSAGE("SKIPPED: no Tenstorrent device on this box (the CPU decode checked)");
-    return;
-  }
-  Queue tt_q = vt::GetBackend(kTT).CreateQueue();
-  std::string tt_message;
-  try {
-    (void)vllm::ForwardNemoChonkTT(config, w, ids, tt_q);
-  } catch (const std::exception& e) {
-    tt_message = e.what();
-  }
-  REQUIRE_MESSAGE(!tt_message.empty(), "the TT arm did not refuse the DSA sublayer");
-  CHECK(tt_message.find("DSA") != std::string::npos);
-  CHECK(tt_message.find("sublayer 1") != std::string::npos);
-}
 
 // ─── the W7 stage-2 host rig (the kolibri1 B2Bi census pattern) ─────────────
 //
@@ -611,6 +573,55 @@ class HostTTGuard {
 
 }  // namespace
 
+TEST_CASE("nemochonk tt W8: an FP8-flagged DSA config whose dims have no FP8 "
+          "row format refuses BY NAME on both arms") {
+  // The W8 refusal lift removed the arms' FP8 refusal wholesale (case 5 now
+  // SERVES the FP8-flagged ** pattern). What each arm still refuses BY NAME is
+  // the shape the FP8 row formats cannot represent: the 132-byte indexer row
+  // pins index head_dim 128 and the fp8_ds_mla rows quantize whole 128-wide
+  // groups, so the W7-era tiny fixture (indexer 4, MQA 8) — which the W7 case
+  // here served on the CPU arm under the flags-are-descriptive reading — is
+  // refused by the arms' own checks. This case pins that named surface, both
+  // arms, so a silently-served nonsense FP8 path (quantizing across heads, a
+  // scale slot read as key bytes) cannot come back.
+  const vllm::NemoChonkConfig config = TinyConfig("**");  // BOTH blocks are DSA
+  REQUIRE(config.dsa.fp8_indexer);
+  REQUIRE(config.dsa.fp8_kv_cache);
+  const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
+  const std::vector<int32_t> ids{3, 1, 4};
+
+  // The CPU arm refuses: the fp8_ds_mla group check fires first there (the
+  // mixer builds its KV rows before the indexer scores).
+  std::string cpu_error;
+  try {
+    (void)vllm::NemoChonkForward(config, w, ids);
+  } catch (const std::exception& e) {
+    cpu_error = e.what();
+  }
+  REQUIRE_MESSAGE(!cpu_error.empty(),
+                  "the CPU arm served an FP8-flagged config whose dims have no "
+                  "FP8 row format");
+  CHECK(cpu_error.find("fp8") != std::string::npos);
+  CHECK(cpu_error.find("128") != std::string::npos);
+
+  // The TT arm refuses the same config at ITS indexer shape check (the score
+  // stage runs before the cache write there).
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+  std::string tt_message;
+  try {
+    (void)vllm::ForwardNemoChonkTT(config, w, ids, tt_q);
+  } catch (const std::exception& e) {
+    tt_message = e.what();
+  }
+  REQUIRE_MESSAGE(!tt_message.empty(),
+                  "the TT arm served an FP8-flagged config whose dims have no "
+                  "FP8 row format");
+  CHECK(tt_message.find("FP8") != std::string::npos);
+  CHECK(tt_message.find("indexer") != std::string::npos);
+  CHECK(tt_message.find("128") != std::string::npos);
+}
+
 // Case 4, the W7 stage-2 serve gate: the TT arm composes a DSA sublayer
 // (indexer score via kDsaIndexerLogits, selection via kDsaTopkSelect's host
 // selection, the K|V through the paged cache path via kReshapeAndCache, the
@@ -682,50 +693,71 @@ TEST_CASE("nemochonk tt W7 stage-2: a non-FP8 ** pattern decodes on the TT arm "
   CHECK(HostOpCensus()["QsaGatherAttention"] >= 2);
 }
 
-// Case 5, the W7 stage-2 refusal narrowing: a DSA config that declares the
-// FP8 arms (the pinned file's dsa.fp8_indexer/dsa.fp8_kv_cache both TRUE)
-// refuses BY NAME on the TT arm, and the message names the FP8 indexer/KV
-// arms as what remains - the W4-era "does not serve yet" whole-DSA refusal is
-// gone, because case 4 serves the non-FP8 branch. The CPU arm still serves
-// the same weights (the flags are descriptive on the reference branch), so
-// the message must not claim otherwise.
-TEST_CASE("nemochonk tt W7 stage-2: an FP8 DSA config refuses BY NAME on the "
-          "TT arm and the message names the FP8 arms") {
-  // "**" so the refusal is the FIRST thing the block loop reaches (the
-  // W6-before-read ordering): no GDP op runs ahead of it, so the case stays a
-  // pure-host rig.
-  const vllm::NemoChonkConfig config = TinyConfig("**");  // fp8 flags TRUE as parsed
+// Case 5, the W8 refusal lift: the FP8-flagged ** pattern (both flags TRUE as
+// the fixture parses them, the pinned file's declaration) now SERVES on the TT
+// arm through the FP8 arms - the host-staged quant/score chain (the op
+// receives the DECODED E4M3-grid values plus q_scale/k_scale, the decoded-
+// equivalent contract) and the 528-byte fp8_ds_mla rows dequantized before the
+// gather-attention read - and decodes token-exact against the CPU arm, which
+// runs the same FP8 semantics through the same op on a CPU queue. The device
+// FP8 compute arm stays Owed; what an FP8-flagged config still refuses BY NAME
+// is head dims with no FP8 row format (the arms' own VT_CHECKs), which is why
+// the fixture's dims move to indexer 128 / MQA 256.
+TEST_CASE("nemochonk tt W8: an FP8 ** pattern decodes on the TT arm through the "
+          "FP8 arms, token-exact vs the CPU arm") {
+  vllm::NemoChonkConfig config = TinyConfig("**");
+  config.head_dim = 256;
+  config.dsa.head_dim = 128;
+  REQUIRE(config.dsa.fp8_indexer);
+  REQUIRE(config.dsa.fp8_kv_cache);
   const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
-  const std::vector<int32_t> ids{3, 1, 4};
-  std::vector<float> cpu_logits;
-  std::string cpu_error;
-  try {
-    cpu_logits = vllm::NemoChonkForward(config, w, ids);
-  } catch (const std::exception& e) {
-    cpu_error = e.what();
-  }
-  REQUIRE_MESSAGE(cpu_error.empty(),
-                  "the CPU arm refused an FP8-flagged DSA config it serves: "
-                      << cpu_error);
-  REQUIRE(cpu_logits.size() == ids.size() * static_cast<size_t>(config.vocab_size));
+  // 12 tokens > dsa.topk 8: the indexer's score-based top-k branch runs.
+  const std::vector<int32_t> prompt{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8};
+  const int steps = 2;
 
   HostTTGuard guard;
   Queue tt_q{Device{kTT, 0}, nullptr};
-  std::string tt_message;
-  try {
-    (void)vllm::ForwardNemoChonkTT(config, w, ids, tt_q);
-  } catch (const std::exception& e) {
-    tt_message = e.what();
+  std::vector<int32_t> cpu_prefix = prompt;
+  std::vector<int32_t> tt_prefix = prompt;
+  for (int s = 0; s < steps; ++s) {
+    const std::vector<float> cpu_logits =
+        vllm::NemoChonkForward(config, w, cpu_prefix);
+    std::vector<float> tt_logits;
+    std::string tt_error;
+    try {
+      tt_logits = vllm::ForwardNemoChonkTT(config, w, tt_prefix, tt_q);
+    } catch (const std::exception& e) {
+      tt_error = e.what();
+    }
+    REQUIRE_MESSAGE(tt_error.empty(), "the TT arm refused the FP8-flagged DSA "
+                                          "sublayer the arm now serves: "
+                                          << tt_error);
+    REQUIRE(tt_logits.size() == cpu_logits.size());
+    const int32_t cpu_id = Argmax(LastRow(cpu_logits, config.vocab_size));
+    const int32_t tt_id = Argmax(LastRow(tt_logits, config.vocab_size));
+    const float worst = MaxAbsDiff(LastRow(cpu_logits, config.vocab_size),
+                                   LastRow(tt_logits, config.vocab_size));
+    MESSAGE("step ", s, ": cpu token ", cpu_id, " tt token ", tt_id,
+            " last-row max_abs=", worst);
+    CHECK(tt_id == cpu_id);
+    CHECK(std::isfinite(worst));
+    // The same band class case 4 carries: both sides run the registered
+    // references on the SAME FP8-decoded operands (the E4M3 quantization is
+    // deterministic and host-staged on both arms), so what the band measures
+    // is the composition's rounding-point differences, and a defect moves
+    // tokens first (asserted above).
+    constexpr float kBand = 1e-5f;
+    CHECK(worst <= kBand);
+    cpu_prefix.push_back(cpu_id);
+    tt_prefix.push_back(tt_id);
   }
-  REQUIRE_MESSAGE(!tt_message.empty(),
-                  "the TT arm served a DSA sublayer whose config declares the "
-                  "FP8 arms without refusing");
-  CHECK(tt_message.find("DSA") != std::string::npos);
-  CHECK(tt_message.find("sublayer 0") != std::string::npos);
-  // THE NARROWING: the FP8 arms are what remains, named.
-  CHECK(tt_message.find("fp8") != std::string::npos);
-  CHECK(tt_message.find("indexer") != std::string::npos);
-  CHECK(tt_message.find("kv") != std::string::npos);
+
+  // THE COMPOSITION CENSUS: the DSA op sequence fired on the FP8-flagged path.
+  CHECK(HostOpCensus()["LayerNorm"] >= 4);  // q_input_norm + k_norm, x 2 blocks
+  CHECK(HostOpCensus()["DsaIndexerLogits"] >= 2);
+  CHECK(HostOpCensus()["DsaTopkSelect"] >= 2);
+  CHECK(HostOpCensus()["ReshapeAndCache"] >= 2);
+  CHECK(HostOpCensus()["QsaGatherAttention"] >= 2);
 }
 
 }  // namespace nemochonk_tt_w4

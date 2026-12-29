@@ -17,11 +17,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "vt/backend.h"
+#include "vt/device.h"  // the DeviceType the FP8 staging helpers name
+#include "vt/fp8_kv.h"  // the E4M3 codec + the UE8M0 group quant + the FP8 row formats
 #include "vt/ops.h"
 #include "vt/tensor.h"
 
@@ -514,8 +517,59 @@ std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
   // same association, one fewer round trip. The op's ReLU is NemoChonk's score
   // form (the amendment: paged_mqa_logits.cpp:121-123), so the op is used
   // AS-IS, no extension.
-  DevBuffer t_q(be, q, q_proj, {tokens, ih, id});
-  DevBuffer t_k(be, q, k, {tokens, id});
+
+  // The FP8 INDEXER arm (fp8_indexer=true, indexer.py:695-704 + :459-464):
+  // the quant + score chain stays HOST-STAGED (the W7 rule at pin 9cca; device
+  // FP8 compute is Owed, spec ## Owed), so the op receives the DECODED f32
+  // values on the E4M3 grid — the decode is exact, so this is the
+  // decoded-equivalent contract the op records beside LoadKeyFloat — plus the
+  // per-(t,h) q_scale and the per-token k_scale. The 132-byte rows are still
+  // BUILT and READ in the fork's format (the same helpers the CPU arm drives),
+  // so the byte-level cache format is exercised on this arm too; only the
+  // device matmul sees floats.
+  std::vector<float> q_staged = q_proj;
+  std::vector<float> k_staged = k;
+  std::vector<float> q_scale;
+  std::vector<float> k_scale;
+  if (c.dsa.fp8_indexer) {
+    VT_CHECK(id == 128, "NemoChonk DSA indexer (TT): the FP8 indexer rows pin "
+                            "index head_dim 128 — the fork's kernel reads ONE F32 "
+                            "scale per cached token (indexer.py:459-464; "
+                            "paged_mqa_logits.cpp:108-110)");
+    const float q_floor = static_cast<float>(c.dsa.fp8_indexer_q_amax_floor);
+    const float k_floor = static_cast<float>(c.dsa.fp8_indexer_k_amax_floor);
+    constexpr int64_t kRowBytes = 132;  // head_dim 128 + one F32 scale
+    q_scale.assign(static_cast<size_t>(tokens * ih), 1.0F);
+    k_scale.assign(static_cast<size_t>(tokens), 1.0F);
+    std::vector<uint8_t> k_rows(kRowBytes * static_cast<size_t>(tokens), 0u);
+    std::vector<uint8_t> scratch(static_cast<size_t>(id));
+    for (int64_t t = 0; t < tokens; ++t) {
+      for (int64_t h = 0; h < ih; ++h) {
+        const size_t base = static_cast<size_t>((t * ih + h) * id);
+        // The group IS the head (quant_block_size 128 on a 128-wide head —
+        // indexer.py:573,:695-700), one UE8M0 scale per (t, h).
+        vt::QuantE4m3Ue8m0Groups(q_proj.data() + base, id, id, q_floor, scratch.data(),
+                                 &q_scale[static_cast<size_t>(t * ih + h)]);
+        for (int64_t d = 0; d < id; ++d) {
+          q_staged[base + static_cast<size_t>(d)] =
+              vt::F8E4M3ToF32(scratch[static_cast<size_t>(d)]);
+        }
+      }
+      vt::WriteIndexerKRow(k.data() + t * id, id, k_floor,
+                           &k_rows[kRowBytes * static_cast<size_t>(t)]);
+      k_scale[static_cast<size_t>(t)] =
+          vt::ReadIndexerKRowScale(&k_rows[kRowBytes * static_cast<size_t>(t)], id);
+      for (int64_t d = 0; d < id; ++d) {
+        // The row's E4M3 bytes decode EXACTLY to the values the device matmul
+        // scores; the CPU arm feeds the op the BYTES and the op decodes, so
+        // both arms score the same operands.
+        k_staged[static_cast<size_t>(t * id + d)] = vt::F8E4M3ToF32(
+            k_rows[kRowBytes * static_cast<size_t>(t) + static_cast<size_t>(d)]);
+      }
+    }
+  }
+  DevBuffer t_q(be, q, q_staged, {tokens, ih, id});
+  DevBuffer t_k(be, q, k_staged, {tokens, id});
   DevBuffer t_wproj(be, q, wproj, {tokens, ih});
   DevBuffer t_ws(be, q, win_start, {tokens});
   DevBuffer t_we(be, q, win_end, {tokens});
@@ -523,8 +577,18 @@ std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
   vt::DsaIndexerLogitsArgs iargs;
   iargs.softmax_scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(id)));
   iargs.n_head_scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(ih)));
-  // q_scale stays null: the UNQUANTIZED arm, upstream's q_scale == 1. The
-  // FP8 indexer is refused above and owed (the spec's ## Owed).
+  // q_scale/k_scale stay null on the UNQUANTIZED arm (upstream's scales == 1,
+  // the W7 shape byte-identical); the FP8 arm stages them here. The buffers
+  // must outlive the op call, hence the optionals.
+  std::optional<DevBuffer> t_qs, t_ks;
+  if (!q_scale.empty()) {
+    t_qs.emplace(be, q, q_scale, std::initializer_list<int64_t>{tokens, ih});
+    iargs.q_scale = &t_qs->tensor();
+  }
+  if (!k_scale.empty()) {
+    t_ks.emplace(be, q, k_scale, std::initializer_list<int64_t>{tokens});
+    iargs.k_scale = &t_ks->tensor();
+  }
   vt::DsaIndexerLogits(q, t_logits.tensor(), t_q.tensor(), t_k.tensor(),
                        t_wproj.tensor(), t_ws.tensor(), t_we.tensor(), iargs);
   t_logits.SyncDownload(q);
@@ -545,8 +609,41 @@ std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
   // at rope_head_dim 0: no rope on either arm.
   const std::vector<float> qkv =
       LinearTT(be, q, x, tokens, w.wq, hidden, heads * hd, dtype);
-  const std::vector<float> key = LinearTT(be, q, x, tokens, w.wk, hidden, hd, dtype);
-  const std::vector<float> value = LinearTT(be, q, x, tokens, w.wv, hidden, hd, dtype);
+  std::vector<float> key = LinearTT(be, q, x, tokens, w.wk, hidden, hd, dtype);
+  std::vector<float> value = LinearTT(be, q, x, tokens, w.wv, hidden, hd, dtype);
+
+  // The FP8 KV arm (fp8_kv_cache=true, sparse_mqa_fp8_cache.py:1-13,31-57):
+  // the rows are written in the fork's 528-byte format and the consumer's
+  // values are the rows' DEQUANTIZED contents — the fork's PREFILL design,
+  // which dequantizes once into a bf16 workspace and runs the bf16 kernel on
+  // it (sparse_mqa.py:14-22). The staging here dequantizes every row (a
+  // superset of the selected set with identical values for the selected rows —
+  // the dequant is a deterministic function of the bytes); the device FP8
+  // direct-read kernel stays Owed. The bf16 store is the consumer's rounding
+  // point, exactly the one the fork's bf16 kernel reads.
+  if (c.dsa.fp8_kv_cache) {
+    VT_CHECK(hd % 128 == 0,
+             "NemoChonk DSA mixer (TT): the fp8_ds_mla rows quantize whole "
+             "128-wide groups (sparse_mqa_fp8_cache.py:12-13)");
+    const int64_t kv_row_bytes = 2 * hd + (hd / 128) * 8;
+    std::vector<uint8_t> kv_rows(kv_row_bytes * static_cast<size_t>(tokens));
+    for (int64_t t = 0; t < tokens; ++t) {
+      vt::WriteFp8DsMlaRow(&key[static_cast<size_t>(t * hd)],
+                           &value[static_cast<size_t>(t * hd)], hd,
+                           static_cast<float>(c.dsa.fp8_kv_cache_scale_floor),
+                           &kv_rows[kv_row_bytes * static_cast<size_t>(t)]);
+    }
+    std::vector<uint16_t> k_bf16(static_cast<size_t>(hd));
+    std::vector<uint16_t> v_bf16(static_cast<size_t>(hd));
+    for (int64_t t = 0; t < tokens; ++t) {
+      vt::DequantFp8DsMlaRow(&kv_rows[kv_row_bytes * static_cast<size_t>(t)], hd,
+                             k_bf16.data(), v_bf16.data());
+      for (int64_t d = 0; d < hd; ++d) {
+        key[static_cast<size_t>(t * hd + d)] = vt::BF16ToF32(k_bf16[static_cast<size_t>(d)]);
+        value[static_cast<size_t>(t * hd + d)] = vt::BF16ToF32(v_bf16[static_cast<size_t>(d)]);
+      }
+    }
+  }
 
   // S5: the KV rows land in the PAGED cache layout the engine allocates -
   // [num_pages, block_size, num_kv_heads, head_dim], the flash-cache pages
@@ -654,24 +751,14 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
     const bool gdp = config.schedule.mixer_types[static_cast<size_t>(b)] == "linear_attention";
     const std::string& ffn = config.schedule.ffn_types[static_cast<size_t>(b)];
 
-    if (!gdp && (config.dsa.fp8_indexer || config.dsa.fp8_kv_cache)) {
-      // THE NARROWED REFUSAL (the W7 stage-2 staged refusal, IN item 4): the
-      // TT arm serves the mirrored non-FP8 DSA branch (DsaTT below); what it
-      // still refuses BY NAME - here, before any DSA weight is read (the W6
-      // ordering) - is a DSA sublayer whose config declares the FP8 arms the
-      // fork serves and this arm does not implement (the pinned checkpoint is
-      // such a config). The sublayer scan is the CPU arm's
-      // (nemochonk_forward.cpp), the SAME refusal call, so an FP8 DSA
-      // sublayer names itself identically.
-      int64_t sublayer = -1;
-      int64_t seen = 0;
-      for (size_t i = 0; i < config.schedule.block_of_sublayer.size(); ++i) {
-        if (config.schedule.block_of_sublayer[i] == b) {
-          if (seen++ == 0) sublayer = static_cast<int64_t>(i);
-        }
-      }
-      NemoChonkRefuseDsa(sublayer);
-    }
+    // THE REFUSAL LIFT (IN item 4): the W7 narrowed refusal — a DSA sublayer
+    // under either FP8 flag — is GONE. Both arms serve the FP8 DSA sublayers:
+    // the host-staged quant/score chain and the FP8 row formats above (and in
+    // nemochonk_forward.cpp), with the device FP8 compute arm Owed. What each
+    // arm still refuses BY NAME is an FP8-flagged sublayer whose head dims
+    // have no FP8 row format (the DsaTT / CPU-arm VT_CHECKs: indexer head_dim
+    // 128, MQA head_dim a multiple of 128). MTP keeps refusing (kMtp); the
+    // draft's own indexer tensors stay kMtp-skipped exactly as W7 left them.
 
     std::vector<float> mixer_input;
     NemoChonkWideRead(residual, tokens, hidden, bw.attn_conn.read_logit, &mixer_input);
