@@ -57,6 +57,7 @@
 #include <vector>
 
 #include "vt/dtype.h"
+#include "vt/fp8_kv.h"
 #include "vt/ops.h"
 
 namespace vt::cpu {
@@ -71,6 +72,19 @@ float LoadFloat(const void* base, DType dt, int64_t i) {
   }
 }
 
+// The K operand additionally accepts the FP8 indexer cache's raw E4M3 bytes
+// (DType::kI8, the byte-page convention cpu_cache.cpp's fp8 KV store uses):
+// `indexer_cache_row` stores `head_dim + head_dim//128*4` uint8 bytes per
+// token (indexer.py:459-464), and the fork's kernel decodes them operand-side
+// (`dot_fp8_128`, paged_mqa_logits.cpp:55-63). The decode is EXACT into f32
+// (3 mantissa bits; min subnormal 2^-9 far above f32's min normal), so the
+// decoded-equivalent float path computes the same dot. Only K takes bytes —
+// q and weights stay float dtypes.
+float LoadKeyFloat(const void* base, DType dt, int64_t i) {
+  if (dt == DType::kI8) return F8E4M3ToF32(static_cast<const uint8_t*>(base)[i]);
+  return LoadFloat(base, dt, i);
+}
+
 void DsaIndexerLogitsKernel(Queue&, Tensor& logits, const Tensor& q, const Tensor& k,
                             const Tensor& weights, const Tensor& win_start,
                             const Tensor& win_end, const DsaIndexerLogitsArgs& args) {
@@ -81,6 +95,12 @@ void DsaIndexerLogitsKernel(Queue&, Tensor& logits, const Tensor& q, const Tenso
   float* out = logits.Ptr<float>();
   const float* qs = args.q_scale != nullptr ? args.q_scale->Ptr<float>() : nullptr;
   const int64_t qs_s0 = qs != nullptr ? args.q_scale->stride[0] : 0;
+  // The FP8 indexer arm's per-key cache scale, read from the row's F32 tail
+  // (paged_mqa_logits.cpp:108-110,126: `out_row[token] = score_sum * k_scale`).
+  // Applied to the in-window value only; the rest of the row keeps its -inf
+  // pre-fill, so a zero scale yields 0, never NaN.
+  const float* ks = args.k_scale != nullptr ? args.k_scale->Ptr<float>() : nullptr;
+  const int64_t ks_s0 = ks != nullptr ? args.k_scale->stride[0] : 0;
   // The two GLOBAL scalars of the fold. They multiply every logit of every row
   // by one positive constant, so they cannot move an argmax — see
   // DsaIndexerLogitsArgs on why their mutations read green definitionally.
@@ -112,14 +132,14 @@ void DsaIndexerLogitsKernel(Queue&, Tensor& logits, const Tensor& q, const Tenso
         const int64_t k_off = s * k.stride[0];
         float dot = 0.0f;
         for (int64_t d = 0; d < D; ++d) {
-          dot += LoadFloat(q.data, q.dtype, q_off + d) * LoadFloat(k.data, k.dtype, k_off + d);
+          dot += LoadFloat(q.data, q.dtype, q_off + d) * LoadKeyFloat(k.data, k.dtype, k_off + d);
         }
         // `tl.maximum(scores, 0.0)` (:129/:150). The ReLU is the load-bearing
         // nuance: without it a strongly ANTI-correlated head would pull the
         // logit down instead of contributing nothing.
         acc += fold[static_cast<size_t>(h)] * (dot > 0.0f ? dot : 0.0f);
       }
-      row[s] = acc;
+      row[s] = ks != nullptr ? acc * ks[s * ks_s0] : acc;
     }
   }
 }

@@ -4880,9 +4880,16 @@ void DsaIndexerLogits(Queue& q, Tensor& logits, const Tensor& q_states, const Te
            "dsa_indexer_logits: logits must be f32 — upstream's MQA-logit kernel "
            "accumulates and stores f32 whatever the operand dtype "
            "(triton_fp8_mqa_logits.py:125 `input_precision=\"ieee\"`)");
-  VT_CHECK(IsFloat(q_states.dtype) && k.dtype == q_states.dtype &&
-               weights.dtype == q_states.dtype,
-           "dsa_indexer_logits: q/k/weights must share one float dtype");
+  VT_CHECK(IsFloat(q_states.dtype) && weights.dtype == q_states.dtype,
+           "dsa_indexer_logits: q/weights must share one float dtype");
+  // K may ALSO be the FP8 indexer cache's raw E4M3 bytes (kI8, the byte-page
+  // convention cpu_cache.cpp's fp8 KV store uses): fp8_indexer stores the
+  // indexer K-cache as uint8 rows (indexer.py:459-464) and the kernel decodes
+  // them operand-side (paged_mqa_logits.cpp:55-63). Floats stay legal — the
+  // unquantized arm and the decoded-equivalent host staging.
+  VT_CHECK(k.dtype == q_states.dtype || k.dtype == DType::kI8,
+           "dsa_indexer_logits: k must be the q/weights float dtype or the E4M3 "
+           "byte rows (kI8) of the fp8 indexer cache (indexer.py:459-464)");
   VT_CHECK(args.softmax_scale > 0.0f && args.n_head_scale > 0.0f,
            "dsa_indexer_logits: softmax_scale and n_head_scale must both be > 0 "
            "(`head_dim**-0.5` deepseek_v2.py:709, `n_head**-0.5` :742)");
@@ -4903,6 +4910,18 @@ void DsaIndexerLogits(Queue& q, Tensor& logits, const Tensor& q_states, const Te
     VT_CHECK(args.q_scale->stride[1] == 1 && args.q_scale->device == q.device,
              "dsa_indexer_logits: q_scale innermost stride must be 1 and its device "
              "must match the queue");
+  }
+  if (args.k_scale != nullptr) {
+    VT_CHECK(args.k_scale->rank == 1 && args.k_scale->shape[0] == S,
+             "dsa_indexer_logits: k_scale must be [num_keys] — one cache scale per "
+             "cached token (paged_mqa_logits.cpp:108-110 reads the row's F32 tail "
+             "per token_in_page)");
+    VT_CHECK(args.k_scale->dtype == DType::kF32,
+             "dsa_indexer_logits: k_scale must be f32 — the cache row stores the "
+             "UE8M0 power-of-two scale as one F32 (indexer.py:459-464)");
+    VT_CHECK(args.k_scale->stride[0] == 1 && args.k_scale->device == q.device,
+             "dsa_indexer_logits: k_scale stride must be 1 and its device must "
+             "match the queue");
   }
   VT_CHECK(logits.device == q.device && q_states.device == q.device &&
                k.device == q.device && weights.device == q.device &&

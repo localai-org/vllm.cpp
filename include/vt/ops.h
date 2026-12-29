@@ -2252,6 +2252,15 @@ struct DsaIndexerLogitsArgs {
   // of the fold that can. The op gate therefore asserts the folded logits BY
   // VALUE rather than relying on the selection to notice.
   const Tensor* q_scale = nullptr;
+  // OPTIONAL per-KEY-token fp8 cache scale, f32 [num_keys], multiplying the
+  // summed row — the FP8 indexer arm's W8 member (nemochonk-nano-tt-w8-fp8-arms).
+  // The fork's kernel reads it from the E4M3 K-cache row's F32 tail and applies
+  // it LAST: `out_row[token] = score_sum * k_scale`
+  // (mistral_large5 paged_mqa_logits.cpp:108-110,126 @ 16916ca8). `nullptr` —
+  // the unquantized arm — is upstream's k_scale == 1. Applied to the IN-WINDOW
+  // value only, before the -inf pre-fill semantics take the rest of the row, so
+  // a zero scale yields a 0 logit, never a NaN.
+  const Tensor* k_scale = nullptr;
 };
 
 // Arguments for vt::MlaPrefillAttention (MLA campaign W5). Mirrors the scalar
