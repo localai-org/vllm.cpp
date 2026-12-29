@@ -3935,6 +3935,15 @@ void DsaIndexerLogitsKernel(Queue& q, Tensor& logits, const Tensor& q_states,
   VT_CHECK(logits.dtype == DType::kF32 &&
                win_start.dtype == DType::kI32 && win_end.dtype == DType::kI32,
            "tenstorrent kDsaIndexerLogits: f32 logits, i32 windows");
+  // The FP8 indexer cache's raw E4M3 rows are staged on the HOST: this pin has
+  // no device FP8 compute, so the arm passes the DECODED f32/bf16 values plus
+  // the row scales as args.k_scale (the decoded-equivalent contract the CPU
+  // kernel records beside LoadKeyFloat). Device FP8 compute is Owed
+  // (nemochonk-nano-tt-w8-fp8-arms ## Owed).
+  VT_CHECK(k.dtype != DType::kI8,
+           "tenstorrent kDsaIndexerLogits: the E4M3 K rows are staged on the host — "
+           "pass the decoded values and the row scales as args.k_scale (device FP8 "
+           "compute is Owed)");
   VT_CHECK(IsFloatDType(q_states.dtype) && k.dtype == q_states.dtype &&
                weights.dtype == q_states.dtype,
            "tenstorrent kDsaIndexerLogits: q/k/weights share one float dtype");
@@ -3943,7 +3952,8 @@ void DsaIndexerLogitsKernel(Queue& q, Tensor& logits, const Tensor& q_states,
   const bool contiguous_ok =
       q_states.IsContiguous() && k.IsContiguous() && weights.IsContiguous() &&
       logits.IsContiguous() && win_start.IsContiguous() && win_end.IsContiguous() &&
-      (args.q_scale == nullptr || args.q_scale->IsContiguous());
+      (args.q_scale == nullptr || args.q_scale->IsContiguous()) &&
+      (args.k_scale == nullptr || args.k_scale->IsContiguous());
   if (contiguous_ok) {
     MeshDevice& device = SharedMeshDevice();
     const uint32_t tu = static_cast<uint32_t>(t);
@@ -3982,6 +3992,17 @@ void DsaIndexerLogitsKernel(Queue& q, Tensor& logits, const Tensor& q_states,
     ttnn::Tensor acc = ttnn::sum(ttnn::multiply(s3, f3),
                                 ttsl::SmallVector<int>{1}, /*keepdim=*/true);
     acc = ttnn::reshape(acc, ttnn::Shape({tu, su}));
+    if (args.k_scale != nullptr) {
+      VT_CHECK(args.k_scale->rank == 1 && args.k_scale->shape[0] == s &&
+                   args.k_scale->dtype == DType::kF32,
+               "tenstorrent kDsaIndexerLogits: k_scale must be f32 [num_keys]");
+      // Applied BEFORE the mask add: a zero scale must yield a -inf window
+      // entry (0 + -inf), never the NaN that -inf * 0 would store.
+      EnsureHost(*args.k_scale);
+      const float* ks = args.k_scale->Ptr<float>();
+      ttnn::Tensor dev_ks = UploadF32Tile(std::vector<float>(ks, ks + s), 1, su, device);
+      acc = ttnn::multiply(acc, dev_ks);  // [T,S] * [1,S] broadcast
+    }
 
     EnsureHost(win_start);
     EnsureHost(win_end);
@@ -4009,6 +4030,7 @@ void DsaIndexerLogitsKernel(Queue& q, Tensor& logits, const Tensor& q_states,
   EnsureHost(win_start);
   EnsureHost(win_end);
   if (args.q_scale != nullptr) EnsureHost(*args.q_scale);
+  if (args.k_scale != nullptr) EnsureHost(*args.k_scale);
   auto cpu_fn = reinterpret_cast<DsaIndexerLogitsFn>(
       GetOp(OpId::kDsaIndexerLogits, DeviceType::kCPU));
   VT_CHECK(cpu_fn != nullptr,

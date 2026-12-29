@@ -20,9 +20,13 @@
 #ifndef VT_FP8_KV_H_
 #define VT_FP8_KV_H_
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
+
+#include "vt/dtype.h"  // F32ToBF16 (the dequant-to-bf16 consumer helper)
 
 namespace vt {
 
@@ -91,6 +95,99 @@ inline uint8_t StoreKvFp8E4M3(float hp, float scale) {
 // Read: hp = Dequant(fp8) * scale. Mirrors scaled_vec_conversion<float,uint8_t>
 // (quant_utils.cuh:302-308): fp8 -> float, then * scale.
 inline float LoadKvFp8E4M3(uint8_t byte, float scale) { return F8E4M3ToF32(byte) * scale; }
+
+// ─── the UE8M0 group-scale FP8 quant (NemoChonk FP8 arms W8) ───────────────
+// The Mistral Large 5 DSA arms quantize per group with ONE power-of-two scale
+// rounded UP, encoded by the exponent-bit trick: bits(amax / 448 floored) +
+// 0x007FFFFF forces any nonzero mantissa to carry into the exponent field, so
+// the masked result is the smallest power of two >= the raw scale, and an
+// exact power of two stays itself
+//   indexer.py:96-107 `_ue8m0_scale_from_amax`
+//   sparse_mqa_fp8_cache.py:37-41  (the KV rows' identical trick)
+// both @ the fork pin 16916ca8. An all-zero group with a zero floor yields
+// scale 0, and the reciprocal is defined 0 there (quant_scale = where(scale
+// == 0, 0, 1/scale)) so the group quantizes to zero bytes, not NaN.
+inline float Ue8m0ScaleFromAmax(float amax, float amax_floor) {
+  const float a = amax > amax_floor ? amax : amax_floor;
+  const float raw = a / 448.0F;  // fp8_max; the trick rounds THIS up, not the amax
+  uint32_t bits;
+  std::memcpy(&bits, &raw, sizeof(bits));
+  bits = (bits + 0x007FFFFFU) & 0x7F800000U;
+  float scale;
+  std::memcpy(&scale, &bits, sizeof(scale));
+  return scale;
+}
+
+// The group writer both FP8 row formats call: quantize `n` floats into
+// `group`-wide groups — amax floored, UE8M0 scale, clamp(x * (1/scale), ±448)
+// RNE-saturating E4M3 bytes, the F32 scale per group. Precondition: n is a
+// multiple of `group` (both upstream formats quantize whole 128-wide groups;
+// the callers' shapes already say so). `bytes` takes n bytes, `scales` n/group.
+inline void QuantE4m3Ue8m0Groups(const float* x, int64_t n, int64_t group,
+                                 float amax_floor, uint8_t* bytes, float* scales) {
+  const int64_t groups = n / group;
+  for (int64_t g = 0; g < groups; ++g) {
+    const float* src = x + g * group;
+    float amax = 0.0F;
+    for (int64_t i = 0; i < group; ++i) amax = std::max(amax, std::fabs(src[i]));
+    const float scale = Ue8m0ScaleFromAmax(amax, amax_floor);
+    const float quant_scale = scale == 0.0F ? 0.0F : 1.0F / scale;
+    for (int64_t i = 0; i < group; ++i) {
+      bytes[g * group + i] = F32ToF8E4M3(std::clamp(src[i] * quant_scale, -448.0F, 448.0F));
+    }
+    scales[g] = scale;
+  }
+}
+
+// The FP8 indexer K-cache row: `head_dim` E4M3 bytes + one F32 scale slot per
+// 128-value group in the row's tail — `indexer_cache_row`'s
+// `head_dim + head_dim//128*4` bytes per token (indexer.py:459-464; 132 for
+// the shipped head_dim 128). `row` must hold that many bytes.
+inline void WriteIndexerKRow(const float* k, int64_t head_dim, float amax_floor,
+                             uint8_t* row) {
+  QuantE4m3Ue8m0Groups(k, head_dim, 128, amax_floor, row,
+                       reinterpret_cast<float*>(row + head_dim));
+}
+
+// The F32 scale the row's tail slot carries (paged_mqa_logits.cpp:108-110 reads
+// it back per cached token).
+inline float ReadIndexerKRowScale(const uint8_t* row, int64_t head_dim) {
+  float scale;
+  std::memcpy(&scale, row + head_dim, sizeof(scale));
+  return scale;
+}
+
+// The `fp8_ds_mla` KV row: [K e4m3 (head_size) | V e4m3 (head_size) | the F32
+// scales], one power-of-two scale per 128 values — 528 bytes for the fork's
+// 256-wide head (`FP8_ROW_BYTES`, sparse_mqa_fp8_cache.py:1-13). `scale_floor`
+// is the config's `dsa_fp8_kv_cache_scale_floor` (default 0.0), applied as the
+// writer applies it: the amax floor is 448 * floor (sparse_mqa.py:37-41).
+inline void WriteFp8DsMlaRow(const float* key, const float* value, int64_t head_size,
+                             float scale_floor, uint8_t* row) {
+  const int64_t groups = head_size / 128;
+  float* scales = reinterpret_cast<float*>(row + 2 * head_size);
+  QuantE4m3Ue8m0Groups(key, head_size, 128, 448.0F * scale_floor, row, scales);
+  QuantE4m3Ue8m0Groups(value, head_size, 128, 448.0F * scale_floor, row + head_size,
+                       scales + groups);
+}
+
+// The consumer's dequantization, the fork's PREFILL design: decode the
+// selected rows ONCE into bf16 (sparse_mqa.py:14-22 `dequantize_rows` /
+// `triton_sparse_mqa_fp8_gather_bf16`) and run the bf16 kernel on them. The
+// power-of-two scales make the dequantization itself exact: decode(byte) *
+// scale reproduces the encoded grid value bit-for-bit; the bf16 store is the
+// rounding point the bf16 kernel then reads.
+inline void DequantFp8DsMlaRow(const uint8_t* row, int64_t head_size, uint16_t* key_bf16,
+                               uint16_t* value_bf16) {
+  const float* scales = reinterpret_cast<const float*>(row + 2 * head_size);
+  for (int64_t part = 0; part < 2; ++part) {
+    const uint8_t* src = part == 0 ? row : row + head_size;
+    uint16_t* dst = part == 0 ? key_bf16 : value_bf16;
+    for (int64_t i = 0; i < head_size; ++i) {
+      dst[i] = F32ToBF16(F8E4M3ToF32(src[i]) * scales[i / 128]);
+    }
+  }
+}
 
 }  // namespace vt
 

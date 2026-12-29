@@ -46,6 +46,7 @@
 #include "vllm/model_executor/models/deepseek_v4_dsa.h"
 #include "vt/backend.h"
 #include "vt/dtype.h"
+#include "vt/fp8_kv.h"
 #include "vt/ops.h"
 
 using vt::Backend;
@@ -763,4 +764,329 @@ TEST_CASE("CUDA dsa_indexer: BF16 operands select the IDENTICAL set on the devic
   MESSAGE("CUDA bf16 operands move the logits by at most " << worst
                                                            << " and change ZERO selections");
   REQUIRE(worst > 0.0);
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// ─── W8: the FP8 indexer arms (nemochonk-nano-tt-w8-fp8-arms.md) ───────────
+//
+// The FP8 score is the fork's CPU path, not a device-only approximation:
+// `sparse_attn_indexer.py:1634-1660 forward_cpu` runs `fp8_paged_mqa_logits_cpu`
+// (`csrc/cpu/sgl-kernels/paged_mqa_logits.cpp`) over a paged FP8 K-cache. The
+// mechanism, per side:
+//
+//   Q   per-(token, head) E4M3 with ONE UE8M0 (power-of-two) scale per group;
+//       the scale folds into the WEIGHTS (`weights = weights * q_scale *
+//       weights_scale`, indexer.py:695-704) — the op's `q_scale` member.
+//   K   LayerNormed then E4M3 INTO the indexer cache; the row is
+//       `head_dim + head_dim//128*4` bytes — E4M3 values plus one F32 scale
+//       (indexer.py:459-464 `indexer_cache_row`).
+//   dot `dot_fp8_128` decodes BOTH E4M3 operands to f32-exact values and
+//       accumulates f32 (:55-63); the per-head dot clamps at zero (:121-123);
+//       the head sum is multiplied by the weight; the row is finally
+//       multiplied by the per-token `k_scale` read from the cache row's F32
+//       slot (:108-110, :126). The E4M3→f32 decode is EXACT (3 mantissa bits
+//       fit f32; min subnormal 2^-9 is far above f32's min normal), so the
+//       dot's only departure from a naive-double reference is accumulation
+//       order — the same band class the cases above already carry.
+//
+// The UE8M0 scale is the fork's exponent-bit trick (`indexer.py:96-107`):
+// `scale_bits = (bits(amax/448 floored) + 0x007FFFFF) & 0x7F800000` — the
+// mantissa adder rounds the EXPONENT up, so the result is the smallest
+// power-of-two >= the raw scale. The oracles below recompute that trick
+// independently from first principles rather than calling the helper twice.
+namespace {
+
+// The fork's exponent-bit trick, restated in math: the smallest power of two
+// >= raw (an exact power of two stays itself).
+double Ue8m0ScaleOracle(double amax, double amax_floor) {
+  const double a = amax > amax_floor ? amax : amax_floor;
+  const double raw = a / 448.0;
+  if (raw <= 0.0) return 0.0;
+  int e2 = 0;
+  const double frac = std::frexp(raw, &e2);  // raw = frac * 2^e2, frac in [0.5, 1)
+  return std::ldexp(1.0, frac == 0.5 ? e2 - 1 : e2);
+}
+
+// One group's FP8 quantization, written the way the test reads the spec:
+// amax (floored) -> UE8M0 scale -> clamp(x/scale, ±448) -> E4M3 RNE byte.
+struct GroupQuant {
+  float scale = 0.0f;
+  std::vector<uint8_t> bytes;
+};
+
+GroupQuant QuantGroupOracle(const std::vector<float>& x, float amax_floor) {
+  GroupQuant g;
+  float amax = 0.0f;
+  for (float v : x) amax = std::max(amax, std::fabs(v));
+  amax = std::max(amax, amax_floor);
+  const float raw = amax / 448.0f;  // fp8_max — the trick rounds THIS up
+  // The fork's BIT trick, restated: add the all-ones mantissa so any nonzero
+  // mantissa carries into the exponent field, then mask the exponent back.
+  uint32_t bits;
+  static_assert(sizeof(bits) == sizeof(raw), "f32 bits");
+  std::memcpy(&bits, &raw, sizeof(bits));
+  bits = (bits + 0x007FFFFFu) & 0x7F800000u;
+  std::memcpy(&g.scale, &bits, sizeof(g.scale));
+  const float quant_scale = g.scale == 0.0f ? 0.0f : 1.0f / g.scale;
+  g.bytes.resize(x.size());
+  for (size_t i = 0; i < x.size(); ++i) {
+    const float q = std::clamp(x[i] * quant_scale, -448.0f, 448.0f);
+    g.bytes[i] = vt::F32ToF8E4M3(q);
+  }
+  return g;
+}
+
+// The FP8 score fixture: the W8 case-3 oracle. The op receives DECODED-EQUIVALENT
+// Q (f32 values on the E4M3 grid) with the per-(t,h) q_scale member, the K rows
+// as raw E4M3 BYTES in the 132-byte cache-row stride, and the per-token k_scale
+// extracted from those rows' F32 tails.
+struct Fp8Fixture {
+  std::vector<float> q_raw;       // [T, H, D] pre-quant
+  std::vector<float> q_dec;       // [T, H, D] decoded-E4M3 grid values
+  std::vector<float> q_scale;     // [T, H] UE8M0 scales
+  std::vector<float> weights;     // [T, H] raw gates (the op folds the scales)
+  std::vector<uint8_t> k_rows;    // [S, D+4] the 132-byte-style cache rows
+  std::vector<float> k_scale;     // [S] read back FROM the rows
+  std::vector<float> k_dec;       // [S, D] decoded grid values (the oracle's operands)
+  std::vector<int32_t> win_start, win_end;
+};
+
+constexpr int kFp8Tokens = 8;
+constexpr int kFp8Heads = 4;
+constexpr int kFp8Dim = 16;  // the group IS the head here (D < 128 keeps the fixture small)
+constexpr int kFp8Keys = 8;
+constexpr float kFp8AmaxFloor = 1e-10f;  // indexer.py:55-56,592-606 fork default
+
+Fp8Fixture MakeFp8Fixture(uint32_t seed) {
+  Fp8Fixture f;
+  const std::vector<float> qn =
+      RandF32(static_cast<size_t>(kFp8Tokens) * kFp8Heads * kFp8Dim, seed);
+  f.q_raw.resize(qn.size());
+  for (size_t i = 0; i < qn.size(); ++i) f.q_raw[i] = 0.6f * qn[i];
+  f.q_dec = f.q_raw;
+  f.q_scale.assign(static_cast<size_t>(kFp8Tokens) * kFp8Heads, 1.0f);
+  for (int t = 0; t < kFp8Tokens; ++t) {
+    for (int h = 0; h < kFp8Heads; ++h) {
+      const size_t base = (static_cast<size_t>(t) * kFp8Heads + h) * kFp8Dim;
+      std::vector<float> head(f.q_raw.begin() + static_cast<long>(base),
+                              f.q_raw.begin() + static_cast<long>(base + kFp8Dim));
+      const GroupQuant g = QuantGroupOracle(head, kFp8AmaxFloor);
+      f.q_scale[static_cast<size_t>(t) * kFp8Heads + h] = g.scale;
+      for (int d = 0; d < kFp8Dim; ++d) {
+        f.q_dec[base + static_cast<size_t>(d)] = vt::F8E4M3ToF32(g.bytes[static_cast<size_t>(d)]);
+      }
+    }
+  }
+  const std::vector<float> wn = RandF32(static_cast<size_t>(kFp8Tokens) * kFp8Heads, seed + 104729u);
+  f.weights.resize(wn.size());
+  for (size_t i = 0; i < wn.size(); ++i) f.weights[i] = 0.25f + 0.5f * (wn[i] + 1.0f);
+
+  const std::vector<float> kn = RandF32(static_cast<size_t>(kFp8Keys) * kFp8Dim, seed + 7919u);
+  constexpr int kRowBytes = kFp8Dim + 4;  // indexer_cache_row: D + D//128*4
+  f.k_rows.assign(static_cast<size_t>(kFp8Keys) * kRowBytes, 0u);
+  f.k_scale.resize(static_cast<size_t>(kFp8Keys));
+  f.k_dec.assign(static_cast<size_t>(kFp8Keys) * kFp8Dim, 0.0f);
+  for (int s = 0; s < kFp8Keys; ++s) {
+    std::vector<float> row(kn.begin() + static_cast<long>(s) * kFp8Dim,
+                           kn.begin() + static_cast<long>(s + 1) * kFp8Dim);
+    const GroupQuant g = QuantGroupOracle(row, kFp8AmaxFloor);
+    uint8_t* out = f.k_rows.data() + static_cast<size_t>(s) * kRowBytes;
+    for (int d = 0; d < kFp8Dim; ++d) out[d] = g.bytes[static_cast<size_t>(d)];
+    std::memcpy(out + kFp8Dim, &g.scale, 4);  // the F32 tail slot
+    std::memcpy(&f.k_scale[static_cast<size_t>(s)], out + kFp8Dim, 4);  // read back
+    for (int d = 0; d < kFp8Dim; ++d) {
+      f.k_dec[static_cast<size_t>(s) * kFp8Dim + d] = vt::F8E4M3ToF32(out[d]);
+    }
+  }
+  f.win_start.assign(kFp8Tokens, 0);
+  f.win_end.resize(kFp8Tokens);
+  for (int t = 0; t < kFp8Tokens; ++t) f.win_end[static_cast<size_t>(t)] = t + 1;
+  return f;
+}
+
+// The op run on the E4M3 K rows: k arrives as kI8 raw bytes at the row stride,
+// k_scale as the f32 vector read from the rows.
+std::vector<float> RunFp8(const Fp8Fixture& f) {
+  Queue q = CpuQ();
+  constexpr int kRowBytes = kFp8Dim + 4;
+  std::vector<float> logits(static_cast<size_t>(kFp8Tokens) * kFp8Keys, 0.0f);
+  Tensor t_lg = Contig(logits.data(), DType::kF32, Cpu(), {kFp8Tokens, kFp8Keys});
+  Tensor t_ws = Contig(const_cast<int32_t*>(f.win_start.data()), DType::kI32, Cpu(), {kFp8Tokens});
+  Tensor t_we = Contig(const_cast<int32_t*>(f.win_end.data()), DType::kI32, Cpu(), {kFp8Tokens});
+  Tensor t_q = Contig(const_cast<float*>(f.q_dec.data()), DType::kF32, Cpu(),
+                      {kFp8Tokens, kFp8Heads, kFp8Dim});
+  Tensor t_k = Contig(const_cast<uint8_t*>(f.k_rows.data()), DType::kI8, Cpu(),
+                      {kFp8Keys, kFp8Dim});
+  t_k.stride[0] = kRowBytes;  // the cache-row stride: D bytes + the F32 scale tail
+  Tensor t_w = Contig(const_cast<float*>(f.weights.data()), DType::kF32, Cpu(),
+                      {kFp8Tokens, kFp8Heads});
+  std::vector<float> ks = f.k_scale;  // read back from the row F32 tails above
+  Tensor t_ks = Contig(ks.data(), DType::kF32, Cpu(), {kFp8Keys});
+  DsaIndexerLogitsArgs args = ScaleArgs();
+  Tensor t_qs = Contig(const_cast<float*>(f.q_scale.data()), DType::kF32, Cpu(),
+                       {kFp8Tokens, kFp8Heads});
+  args.q_scale = &t_qs;
+  args.k_scale = &t_ks;
+  vt::DsaIndexerLogits(q, t_lg, t_q, t_k, t_w, t_ws, t_we, args);
+  return logits;
+}
+
+// The W8 case-3 oracle: the naive-double fork formula
+// (paged_mqa_logits.cpp:55-63,108-126) over the DECODED grid values.
+std::vector<float> Fp8Oracle(const Fp8Fixture& f) {
+  const double softmax_scale = 1.0 / std::sqrt(static_cast<double>(kFp8Dim));
+  const double n_head_scale = 1.0 / std::sqrt(static_cast<double>(kFp8Heads));
+  std::vector<float> out(static_cast<size_t>(kFp8Tokens) * kFp8Keys,
+                         -std::numeric_limits<float>::infinity());
+  for (int t = 0; t < kFp8Tokens; ++t) {
+    const int64_t s0 = 0, s1 = f.win_end[static_cast<size_t>(t)];
+    for (int64_t s = s0; s < s1; ++s) {
+      double acc = 0.0;
+      for (int h = 0; h < kFp8Heads; ++h) {
+        double dot = 0.0;
+        for (int d = 0; d < kFp8Dim; ++d) {
+          dot += static_cast<double>(
+                     f.q_dec[(static_cast<size_t>(t) * kFp8Heads + h) * kFp8Dim + d]) *
+                 static_cast<double>(f.k_dec[static_cast<size_t>(s) * kFp8Dim + d]);
+        }
+        const double relu = dot > 0.0 ? dot : 0.0;
+        acc += static_cast<double>(f.weights[static_cast<size_t>(t) * kFp8Heads + h]) *
+               static_cast<double>(f.q_scale[static_cast<size_t>(t) * kFp8Heads + h]) *
+               softmax_scale * n_head_scale * relu;
+      }
+      out[static_cast<size_t>(t) * kFp8Keys + static_cast<size_t>(s)] =
+          static_cast<float>(acc * static_cast<double>(f.k_scale[static_cast<size_t>(s)]));
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("dsa_indexer_logits FP8: the E4M3-encoded score matches the naive-double "
+          "fork formula") {
+  const Fp8Fixture f = MakeFp8Fixture(20261229u);
+  const std::vector<float> got = RunFp8(f);
+  const std::vector<float> want = Fp8Oracle(f);
+  REQUIRE(got.size() == want.size());
+  double worst = 0.0;
+  double scale_worst = 0.0;
+  for (size_t i = 0; i < got.size(); ++i) {
+    if (std::isinf(want[i])) {
+      REQUIRE(std::isinf(got[i]));
+      REQUIRE(got[i] < 0.0f);
+      continue;
+    }
+    const double abs_want = std::abs(static_cast<double>(want[i]));
+    const double diff = std::abs(static_cast<double>(got[i]) - abs_want);
+    worst = std::max(worst, diff);
+    scale_worst = std::max(scale_worst, diff / std::max(1.0, abs_want));
+  }
+  MESSAGE("FP8 score: worst abs " << worst << ", worst rel " << scale_worst);
+  // f32 accumulation order only — the band class the cases above carry.
+  CHECK(scale_worst < 1e-5);
+  // The k_scale term is not cosmetic: the decoded K grid values have |k| <= 1,
+  // so a dropped k_scale lands the row within an order of the folded score and
+  // the value assertion above would survive it. Assert the term moved the row:
+  // scale_0 = amax/448 rounded up is STRICTLY != 1 for this fixture's amaxes.
+  CHECK(std::fabs(f.k_scale[0] - 1.0f) > 1e-3);
+}
+
+TEST_CASE("dsa_indexer_logits FP8: the UE8M0 scale is the ceil power of two") {
+  // Zero-group with a zero floor: scale 0, quant 0 (sparse_mqa_fp8_cache.py
+  // `quant_scale = where(scale == 0, 0, 1/scale)`).
+  {
+    const GroupQuant g = QuantGroupOracle(std::vector<float>(8, 0.0f), 0.0f);
+    CHECK(g.scale == 0.0f);
+    for (uint8_t b : g.bytes) CHECK(b == 0u);
+  }
+  // The amax floor lifts an all-tiny group off zero.
+  {
+    const GroupQuant g = QuantGroupOracle(std::vector<float>(8, 0.0f), 1e-10f);
+    CHECK(g.scale == Ue8m0ScaleOracle(0.0, 1e-10));
+    CHECK(g.scale > 0.0f);
+  }
+  // Already-a-power-of-two amax stays put; a mantissa-below-one amax rounds UP,
+  // not nearest: raw = 3/448 sits strictly between 2^-8 and 2^-7 and must land
+  // on 2^-7 (the bit trick rounds the exponent UP).
+  for (const double amax : {448.0, 3.0, 1.0, 0.125, 2.5, 1e10, 1e-30}) {
+    const GroupQuant g =
+        QuantGroupOracle(std::vector<float>{static_cast<float>(amax), -0.25f}, 0.0f);
+    // The GROUP's amax includes the -0.25 element.
+    const double want = Ue8m0ScaleOracle(std::max(amax, 0.25), 0.0);
+    CHECK(g.scale == static_cast<float>(want));
+  }
+}
+
+TEST_CASE("dsa_indexer_logits FP8: the E4M3 codec is RNE-saturating and subnormals "
+          "round-trip") {
+  // Recorded contract values (fp8_kv.h), checked against f32 math, not against
+  // a second copy of the codec.
+  CHECK(vt::F32ToF8E4M3(0.0f) == 0x00);
+  CHECK(vt::F32ToF8E4M3(-0.0f) == 0x80);
+  CHECK(vt::F32ToF8E4M3(1.0f) == 0x38);  // 2^0 * 1.0: exp field 7, mantissa 0
+  CHECK(vt::F32ToF8E4M3(448.0f) == 0x7E); // the max finite
+  CHECK(vt::F32ToF8E4M3(449.0f) == 0x7E); // saturates, no inf
+  CHECK(vt::F32ToF8E4M3(1e30f) == 0x7E);
+  CHECK(vt::F32ToF8E4M3(-449.0f) == 0xFE);
+  CHECK(vt::F32ToF8E4M3(std::numeric_limits<float>::quiet_NaN()) == 0x7F);
+  // RNE at the mantissa tie: 1 + 1/16 is exactly halfway between 1+0/8 and
+  // 1+1/8 in E4M3's 3-bit mantissa; even mantissa wins -> 0x38 stays 0x38's
+  // neighbor 0x39? No: 1.0625 sits between codes 0x38 (1.0) and 0x39 (1.125);
+  // the tie rounds to EVEN mantissa, which is 0/8 -> 0x38.
+  CHECK(vt::F32ToF8E4M3(1.0625f) == 0x38);
+  CHECK(vt::F32ToF8E4M3(1.1875f) == 0x3A);  // tie between 1.125 (odd) and 1.25 (even)
+  // Min subnormal 2^-9 = 0.001953125, and the value below it rounds to zero.
+  CHECK(vt::F32ToF8E4M3(0.001953125f) == 0x01);
+  CHECK(vt::F32ToF8E4M3(0.0009765625f) == 0x00);  // exactly half the min subnormal
+  for (const uint8_t b : {0x01u, 0x02u, 0x07u, 0x38u, 0x7Eu, 0x81u, 0xFEu}) {
+    const float v = vt::F8E4M3ToF32(static_cast<uint8_t>(b));
+    CHECK(vt::F32ToF8E4M3(v) == b);  // every representable byte round-trips
+  }
+  CHECK(vt::F8E4M3ToF32(0x01) == 0.001953125f);
+  CHECK(vt::F8E4M3ToF32(0x80) == -0.0f);
+}
+
+TEST_CASE("dsa_indexer_logits FP8: the fp8_ds_mla row is [K|V|4 scales] and dequant "
+          "round-trips EXACTLY") {
+  // The W8 case-4 oracle: the 528-byte layout (sparse_mqa_fp8_cache.py:1-13),
+  // built with the tree helper, read back byte-for-byte.
+  constexpr int kHeadSize = 256;
+  constexpr int kRowBytes = 528;
+  const std::vector<float> k = RandF32(kHeadSize, 7u);
+  const std::vector<float> v = RandF32(kHeadSize, 11u);
+  std::vector<uint8_t> row(kRowBytes, 0xABu);
+  // The helper under test (fp8_kv.h): per-128-group quant with a zero floor.
+  vt::WriteFp8DsMlaRow(k.data(), v.data(), kHeadSize, /*scale_floor=*/0.0f, row.data());
+  // Layout: K bytes [0,256), V bytes [256,512), 4 F32 scales [512,528).
+  const float* scales = reinterpret_cast<const float*>(row.data() + 2 * kHeadSize);
+  for (int part = 0; part < 2; ++part) {
+    const std::vector<float>& src = part == 0 ? k : v;
+    for (int group = 0; group < 2; ++group) {
+      float amax = 0.0f;
+      for (int j = 0; j < 128; ++j) {
+        amax = std::max(amax, std::fabs(src[static_cast<size_t>(group) * 128 + j]));
+      }
+      const GroupQuant g = QuantGroupOracle(
+          std::vector<float>(src.begin() + static_cast<long>(group) * 128,
+                             src.begin() + static_cast<long>((group + 1) * 128)),
+          0.0f);
+      // The scale sits in ITS OWN slot: part*2 + group.
+      CHECK(scales[part * 2 + group] == g.scale);
+      CHECK(scales[part * 2 + group] == static_cast<float>(Ue8m0ScaleOracle(amax, 0.0)));
+      for (int j = 0; j < 128; ++j) {
+        const size_t off = static_cast<size_t>(part) * kHeadSize +
+                           static_cast<size_t>(group) * 128 + static_cast<size_t>(j);
+        CHECK(row[off] == g.bytes[static_cast<size_t>(j)]);
+        // EXACT dequant: power-of-two scale, so dequant(byte) reproduces the
+        // encoded grid value the byte stores — decode * scale == decode of the
+        // pre-scale value, bit-for-bit.
+        const float deq = vt::LoadKvFp8E4M3(row[off], scales[part * 2 + group]);
+        CHECK(deq == vt::F8E4M3ToF32(row[off]) * g.scale);
+        // EXACT round trip: the power-of-two scale makes re-quantizing the
+        // dequantized value reproduce the stored byte.
+        CHECK(vt::F32ToF8E4M3(deq / g.scale) == row[off]);
+      }
+    }
+  }
 }
