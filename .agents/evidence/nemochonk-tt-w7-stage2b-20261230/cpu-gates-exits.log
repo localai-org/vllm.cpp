@@ -1,0 +1,4 @@
+test_nemochonk exit=0
+test_model_registry exit=0
+realckpt(case1) exit=0
+test_nemochonk_forward exit=0

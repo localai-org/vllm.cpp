@@ -1,0 +1,56 @@
+2026-12-30 17:56:48.826 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-30 17:56:48.826 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-30 17:56:48.826 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-30 17:56:48.826 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-30 17:56:53.829 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:56:58.829 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:57:03.829 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:57:08.829 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:57:12.061 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-30 17:57:12.062 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-30 17:57:12.062 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-30 17:57:12.063 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-30 17:57:12.063 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-30 17:57:12.063 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-30 17:57:12.064 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-30 17:57:12.176 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_realckpt.cpp:246:
+TEST CASE:  NemoChonk real checkpoint: registered deferred load-through, the W7 census ledger, the streaming window, and the arms' narrowed DSA contracts
+
+./tests/vllm/models/test_nemochonk_realckpt.cpp:301: MESSAGE: W6 load-through: duration 4.0276 s, peak RSS 28.1183 GB (VmHWM; before 0.168579 GB), target < 200 GB
+  logged: the W6 deferred load-through runs on this host: OWNED shards on a TT queue stream the experts per layer; peak RSS is asserted under ~200 GB
+
+./tests/vllm/models/test_nemochonk_realckpt.cpp:391: MESSAGE: W6 streaming window: block 7 materialized, expert 0 (3145728 floats) byte-matches the eager primitive
+  logged: the W6 deferred load-through runs on this host: OWNED shards on a TT queue stream the experts per layer; peak RSS is asserted under ~200 GB
+
+2026-12-30 17:59:45.831 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-30 17:59:45.832 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-30 17:59:45.832 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-30 17:59:45.832 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-30 17:59:46.587 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+./tests/vllm/models/test_nemochonk_realckpt.cpp:497: MESSAGE: parity step 0: cpu token 3236 (argmax gap 0.135765)  tt token 3236 (argmax gap 0.172528)  1  tt forward 248.71 s  peak RSS 105.492 GB
+  logged: the W6 deferred load-through runs on this host: OWNED shards on a TT queue stream the experts per layer; peak RSS is asserted under ~200 GB
+
+./tests/vllm/models/test_nemochonk_realckpt.cpp:497: MESSAGE: parity step 1: cpu token 3236 (argmax gap 1.78441)  tt token 3236 (argmax gap 1.83411)  1  tt forward 203.156 s  peak RSS 105.499 GB
+  logged: the W6 deferred load-through runs on this host: OWNED shards on a TT queue stream the experts per layer; peak RSS is asserted under ~200 GB
+
+./tests/vllm/models/test_nemochonk_realckpt.cpp:512: MESSAGE: W8 parity: cpu forward 133.615 s; token gate 2 steps, 0 mismatches; token ids cpu=[1 2 3 3236 3236 ] tt=[1 2 3 3236 3236 ]; peak RSS 105.499 GB
+  logged: the W6 deferred load-through runs on this host: OWNED shards on a TT queue stream the experts per layer; peak RSS is asserted under ~200 GB
+
+===============================================================================
+[doctest] test cases:       2 |       2 passed | 0 failed | 0 skipped
+[doctest] assertions: 5041720 | 5041720 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-30 18:11:32.603 | info     |    BuildKernels | JIT cache stats: 187/329 hits (56.8%) [187 cached, 315 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-30 18:11:32.603 | info     |    BuildKernels | JIT telemetry: 48 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-30 18:11:32.623 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-30 18:11:32.623 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-30 18:11:32.652 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-30 18:11:32.652 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-30 18:11:32.652 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

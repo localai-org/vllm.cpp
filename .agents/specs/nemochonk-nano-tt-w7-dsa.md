@@ -657,10 +657,13 @@ under the ritual: `flock -x $HOME/gpu.lock` held for the sweep, `luwen reset` +
 15 s settle and the `/dev/shm/TT_UMD_LOCK.*` + `tt_device_*_memory*` cleanup
 before each gate, the `~/.cache/tt-metal-cache/*` wipe at window open,
 source-root CWD, `TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/
-libexec/tt-metalium`, `taskset -c 32-63` per run. Logs and the two sweep
-scripts: `/tmp/nemochonk-tt-w7-logs/` (`device-sweep.sh`, the pass-2
-`device-sweep-pass2.sh`, per-gate `dev-*.log`, the `reset-*.log`s,
-`device-exits*.log`).
+libexec/tt-metalium`, `taskset -c 32-63` per run. The raw evidence is
+archived in-tree at `.agents/evidence/nemochonk-tt-w7-stage2b-20261230/` (the
+two sweep scripts, `device-exits*.log`, `sha256-step0.log`, the per-gate logs
+or their doctest-summary tails, a `dev-full-backend.log` excerpt, and
+NOTES.md with the band table and the pass-1 defect note); the
+`/tmp/nemochonk-tt-w7-logs/` originals were session-local and carried the
+fuller logs.
 
 - **The overlap reconciliation.** The W8 FP8 wave's parity moment (that spec's
   `## Evidence`) already measured the realckpt leg at the W8-FP8 head; the MTP
@@ -681,12 +684,18 @@ scripts: `/tmp/nemochonk-tt-w7-logs/` (`device-sweep.sh`, the pass-2
   class-A widening campaign's W20/M=9 seq=2-garbage family in the disposition
   record (`.agents/evidence/tt-unit-reds-20261220/lane/NOTES.md`; the W3 run
   read max_abs 1080 at the same seq). The sibling dispositioned cases PASSED
-  this run (M=9 repeated warm calls `bad_reps=0/50`; the RAC-seeded sweep
-  `garbage seqs = []`). This is the stage-2 shape again (146|144|2 at the
-  stage-2 attempt, 146|145|1 in W8's diag2): the dispositioned set is the only
-  failure set, nothing else regressed.
+  this run (`bad_reps=0/50` on the failing case's warm leg — the
+  unsynced-staging M=9 bfp8 repeated-warm summary at test-file `:17320`,
+  `dev-full-backend.log:1890` — and `bad_reps=0/200` on the sibling
+  `warm repeated M=9 bfp8` leg at test-file `:17118`,
+  `dev-full-backend.log:1832`; the RAC-seeded sweep `garbage seqs = []`).
+  This is the stage-2 shape again (146|144|2 at the stage-2 attempt,
+  146|145|1 in W8's diag2): the dispositioned set is the only failure set,
+  nothing else regressed.
 - **Canaries** (`dev-w1.log`, `dev-w2.log`, `dev-w3.log`): w1 3 cases | 55|55,
-  w2 4 | 188|188, w3 3 | 48|48 — the W4 baselines reproduce EXACTLY, all exit 0.
+  w2 4 | 188|188, w3 3 | 48|48 — the W4 baselines reproduce EXACTLY, each log
+  closing `[doctest] Status: SUCCESS!` (not the pass-1 `exit=0` lines, which
+  the defective capture voids — see the pass-1 defect bullet below).
 - **`test_nemochonk_tt` at HEAD, card present** (no `VT_TT_DISABLE`;
   `dev-nemochonk_tt.log`): 7 cases | 101 assertions, 0 failed, 0 SKIPPED — the
   two W4 device cases ran live on the card, the stage-2/2a/MTP host-rig cases
@@ -745,8 +754,11 @@ scripts: `/tmp/nemochonk-tt-w7-logs/` (`device-sweep.sh`, the pass-2
   config. No gate result rests on the defective capture.
 - **A records repair this edit carries**: the row-owned issue file had
   self-duplicated at `f54dafb74` (the whole file appended to itself, the seam
-  mid-line 64); this window's edit dedupes it to one canonical copy plus the
-  dated stage-2b entry.
+  mid-line 64); this window's dedupe kept the pre-W8 64-line canonical copy
+  plus the dated stage-2b entry, which dropped the 2026-12-29 W8 resolution
+  entry the fused file's second copy carried (and the period on the 12-28
+  entry's closing line). The follow-up records repair restores the dropped
+  entry byte-for-byte from `f54dafb74`'s second copy and re-adds the period.
 
 Stage 2 of `## Gates` is RUN, not queued. No gate outside the dispositioned
 set failed; no repair was needed, so no red-first capture is owed.

@@ -1,0 +1,53 @@
+# excerpt of dev-full-backend.log (2014 lines) from the stage-2b window;
+# ranges: 1-2 banner, 1826-1861 sibling 0/200 + failing case span,
+# 1884-1892 unsynced-staging 0/50 leg, 2005-2007 doctest summary
+2026-12-30 17:06:42.267 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-30 17:06:42.267 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+./tests/vt/test_tenstorrent_backend.cpp:16728: MESSAGE: 1: garbage seqs = [] / 8 swept
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17051:
+TEST CASE:  kTENSTORRENT TT-PA-SMALL-WINDOW W1: fresh cache per seq (intrinsic-to-cur_pos vs process state)
+
+./tests/vt/test_tenstorrent_backend.cpp:17118: MESSAGE: warm repeated M=9 bfp8: bad_reps=0/200
+
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17131:
+TEST CASE:  kTENSTORRENT kMatmulBT M=9 bfp8 with unsynced staging temporary
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=1: max_abs=0.001213241
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=2: max_abs=900.0591 bf16-reread max_abs=900.06
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=3: max_abs=0.04488891
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=4: max_abs=0.0008869131
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=5: max_abs=0.0007174161
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=6: max_abs=0.0005790591
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=7: max_abs=0.0005873461
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=8: max_abs=0.0005208911
+
+./tests/vt/test_tenstorrent_backend.cpp:16728: MESSAGE: 1: garbage seqs = [2 ] / 8 swept
+
+./tests/vt/test_tenstorrent_backend.cpp:17208: ERROR: CHECK( r.max_abs < kPaSweepGarbage ) is NOT correct!
+  values: CHECK( 900.059 <  0.5 )
+  logged: fresh-per-seq seq=2 max_abs=900.059
+
+2026-12-30 17:48:42.762 | info     |           Metal | Disabling and clearing program cache on MeshDevice 1 (mesh_device.cpp:1389)
+===============================================================================
+[W34-SCRATCH] new 10240x5120 addr=0x2568680
+[W34-SCRATCH] new 5120x6144 addr=0x388c680
+===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17239:
+TEST CASE:  kTENSTORRENT kMatmulBT bf16 BFP8 M=9 repeated warm calls
+
+./tests/vt/test_tenstorrent_backend.cpp:17320: MESSAGE: unsynced-staging M=9 bfp8: bad_reps=0/50
+
+===============================================================================
+[doctest] test cases:    146 |    145 passed | 1 failed | 0 skipped
+[doctest] assertions: 821760 | 821759 passed | 1 failed |
+[doctest] Status: FAILURE!

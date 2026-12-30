@@ -1,0 +1,37 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2073:
+TEST CASE:  NemoChonk CPU queue decodes a * pattern through the DSA blocks via ModelRegistry
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2146: MESSAGE: 1: max |got-want| = 0.000603322
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2146: MESSAGE: 1: max |got-want| = 0.000603322
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2242:
+TEST CASE:  NemoChonk FP8 DSA arms: the indexer score and the fp8_ds_mla consumer on the CPU forward
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2354: MESSAGE: FP8 indexer: worst rel logit deviation 5.65018e-08
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2428: MESSAGE: FP8 consumer: worst abs output deviation 3.33786e-06
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2672:
+TEST CASE:  NemoChonk W8 draft head: the Eagle projection, the megatron norms and the one decoder layer mirror the fork in double
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2707: MESSAGE: draft forward (kF32): max |got-want| = 6.49937e-08
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2721: MESSAGE: draft forward (kBF16): max |got-want| = 0.00205299
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2981:
+TEST CASE:  NemoChonk W8 reachability: a * pattern + MTP config drafts and verifies through ModelRegistry, and the accepted tokens do not change with depth
+
+./tests/vllm/models/test_nemochonk_forward.cpp:3063: MESSAGE: forwards: base=12 k1=7 k3=4; wall: base=0.00793193s k1=0.00878322s k3=0.00553629s
+
+===============================================================================
+[doctest] test cases:    32 |    32 passed | 0 failed | 0 skipped
+[doctest] assertions: 60639 | 60639 passed | 0 failed |
+[doctest] Status: SUCCESS!
+san forward exit=0

@@ -1,0 +1,30 @@
+./tests/vllm/models/test_qwen4_exp_tt_w2.cpp:303:
+TEST CASE:  kTENSTORRENT kQwen4ExpGatedResidual matches the CPU reference
+  device path, with injection
+
+./tests/vllm/models/test_qwen4_exp_tt_w2.cpp:97: MESSAGE: device-shadow probe: dev_dtype=1 device_current=1, read at 1
+
+===============================================================================
+./tests/vllm/models/test_qwen4_exp_tt_w2.cpp:383:
+TEST CASE:  kTENSTORRENT kQwen4ExpGatedResidualWriteBack matches the CPU reference
+  device path, in place
+
+./tests/vllm/models/test_qwen4_exp_tt_w2.cpp:97: MESSAGE: device-shadow probe: dev_dtype=1 device_current=1, read at 1
+
+===============================================================================
+./tests/vllm/models/test_qwen4_exp_tt_w2.cpp:444:
+TEST CASE:  kTENSTORRENT kQwen4ExpGatedResidual runs Q8_0 mix weights
+
+./tests/vllm/models/test_qwen4_exp_tt_w2.cpp:566: MESSAGE: HC Q8_0 TT vs CPU: mixed max|d| = 0.00417215, injection max|d| = 0.00482678, scale = 1.32853
+
+===============================================================================
+[doctest] test cases:   4 |   4 passed | 0 failed | 0 skipped
+[doctest] assertions: 188 | 188 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-30 17:53:55.504 | info     |    BuildKernels | JIT cache stats: 238/291 hits (81.8%) [238 cached, 188 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-30 17:53:55.504 | info     |    BuildKernels | JIT telemetry: 48 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-30 17:53:55.559 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-30 17:53:55.559 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-30 17:53:55.593 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-30 17:53:55.593 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-30 17:53:55.593 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
