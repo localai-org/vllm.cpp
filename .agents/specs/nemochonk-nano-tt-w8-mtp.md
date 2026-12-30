@@ -348,17 +348,61 @@ repository default; no `developer-preferences.md` exists in this clone).
 
 ## Evidence
 
-The census verification, this session (2026-12-28, CPU-only, read-only):
+The census verification (2026-12-28, CPU-only, read-only):
 [`.agents/evidence/nemochonk-tt-w8-mtp-census-20261228/`](../evidence/nemochonk-tt-w8-mtp-census-20261228/NOTES.md)
 — `scan_mtp_headers.py` (the header-scan script), `scan_mtp_headers.out`
 (the full `kMtpOther` listing with dtype/shape, the expert inventory
 summarized, the counts), `NOTES.md` (the method, the reconciliation against
-the fork @ `16916ca8`, the stop-condition verdicts). Every fork cite in this
-spec was read at head `16916ca8` this session; every in-tree cite was read
-at base `6484a6257` this session.
+the fork @ `16916ca8`, the stop-condition verdicts).
+
+The implementation wave (2026-12-30, CPU-only lane, branch
+`row/NEW-CANDIDATE-PORTS-nemochonk-mtp-spec` rebased on `f54dafb74`):
+
+- Work breakdown items 2-7 landed. Config: the mtp group parses
+  norm_strategy/shortcut_moe; `dspark`, `index_share_for_mtp_iteration`,
+  `mtp.dsa.sharing`, the dense ClampedReLU2 draft arm and zero
+  `n_layers`/`depth` refuse by name (cases 1 - `test_nemochonk` 330|330).
+  Reader: the un-skip with the ledger moving by exactly the un-skipped
+  names in BOTH polarities, the eager/deferred split carrying
+  `load_mtp_experts` (case 2). Draft model: `nemochonk_mtp.h/.cpp` with the
+  per-row Eagle concat, the one-stream DSA+latent-MoE layer over the
+  draft's own KV + index-key caches, and the shared lm_head — the double
+  gate measures 6.5e-8 at kF32 and 2.05e-3 at kBF16 against the
+  transcription of mtp.py:276-297 (cases 3-4; a per-block concat defect was
+  caught by exactly this gate and fixed). GDP brick: `NemoChonkGdpState*
+  ` beside the GDP forward — shape (conv_len = kernel-1+num_spec),
+  token-exact stepping (9 tokens bit-exact vs the batch forward), the
+  copy-with-geometry, and the num_spec-bounded rollback (case 5a).
+  Propose/verify: the host loop through prepare_prefill_inputs /
+  prepare_decode_inputs / update_draft_inputs and v1::RejectionSampler,
+  accept-iff-equal pinned against an independent walk, the KV rewind and
+  the paged==dense anchor (case 5b). Reachability: AttachNemoChonkMtpDraft
+  + NemoChonkMtpDecode through ModelRegistry::Forward, the hidden tap
+  riding ModelForwardInput's I5d-pre carrier (case 6). TT: the trunk MoE
+  extracted verbatim into MoeTT and ForwardNemoChonkMtpTT composed of the
+  existing ops, token-exact on the W7 host rig at 6.0e-8 after extending
+  the rig with the kAdd/kMulScalar/kClampSquareRelu/kSigmoidBiasTopK
+  providers it lacked (the real TT kAdd kernel was answering under the rig
+  and bf16-rounding — a rig gap, not an arm defect) (case 6/7 of
+  test_nemochonk_tt).
+- THE MTP TOKEN GATE: accepted tokens identical at depth 0/1/3; the
+  acceptance rig (a constant-argmax target + a zero draft, named in the
+  test) accepts at full depth — target forwards 12/7/4 per 12 tokens at
+  depth 0/1/3, wall-clock 1.71ms baseline vs 1.10ms at depth 3 (1.56x);
+  depth 1 is 1.97ms, recorded honestly (the draft prefill is not amortized
+  at depth 1 on this tiny fixture). The trained drafter's acceptance rate
+  is the real-weights anchor this spec's ## Owed carries.
+- Stage-1 gate results (this lane): `test_nemochonk` 330|330;
+  `test_nemochonk_forward` 60,639 (grown from 59,963); `test_nemochonk_tt`
+  101|101; `test_model_registry` 1299|1299; realckpt case 1 77|77. Stage 2
+  (the device card window) is untouched by this lane, per the mission.
 
 ## Now
 
-SPEC ONLY — no implementation. This spec scopes the MTP Owed item so an
-implementer can claim it as W8 after W7 lands stage 1 on `origin/main`.
-First implementation step: work breakdown item 2 (config parse + refusals).
+Stage 1 (CPU, no device) LANDED on the wave branch — cases 1-7 green, the
+MTP token gate green with the rig's acceptance at full depth. Stage 2 (the
+device card window: the TT draft forward vs the CPU arm on the pinned
+checkpoint, `vllm_spec_acceptance` counters vs the CPU run) is QUEUED, and
+the engine serve half (the runner spec loop over paged KV + the GDN state
+slots, the W1 CPU spec's loader-wiring issue) stays Owed. First follow-up
+step: the card-window gate list in ## Gates stage 2.
