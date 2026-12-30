@@ -50,6 +50,7 @@
 #include <vector>
 
 #include "vllm/model_executor/models/nemochonk_forward.h"
+#include "vllm/model_executor/models/nemochonk_mtp.h"
 #include "vt/device.h"
 
 namespace vllm {
@@ -60,5 +61,26 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
                                       const NemoChonkHostWeights& weights,
                                       const std::vector<int32_t>& token_ids,
                                       vt::Queue& queue);
+
+// The TT arm's MTP DRAFT forward - the DENSE PREFILL form of
+// NemoChonkMtpForward (the same contract, [T, H] post-mtp_norm hidden): the
+// TT ops the trunk arm serves, composed stage for stage with the fork's mtp.py
+// - embed (the TARGET's table) + megatron norm_e/norm_h (kRmsNorm), the Eagle
+// projection (kMatmulBT over the plain operand concat; the fork's TP
+// half-sharding is single-device not-implemented on both arms), the ONE
+// decoder layer as the W7 DSA composition (kLayerNorm/kMatmulBT/
+// kDsaIndexerLogits/kDsaTopkSelect/kReshapeAndCache/kQwen4ExpQsaGatherAttention
+// over the DRAFT's own indexer + MQA weights, qkv and indexer on the SAME
+// normed stream - the one-stream polarity the draft layer's fused-add residual
+// gives) + the extracted MoeTT latent MoE, and the final norm. No mixer, no
+// wide residual, no positions (the fork deletes them). The draft's
+// fp8_kv_cache=true is refused by name (the W7 Owed FP8-KV arm; the pinned
+// draft carries false).
+std::vector<float> ForwardNemoChonkMtpTT(const NemoChonkConfig& config,
+                                         const NemoChonkHostWeights& target,
+                                         const NemoChonkMtpWeights& mtp,
+                                         const std::vector<int32_t>& input_ids,
+                                         const std::vector<float>& eagle_hidden,
+                                         vt::Queue& queue);
 
 }  // namespace vllm
