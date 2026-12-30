@@ -688,7 +688,9 @@ struct ModelForwardInput {
   // AND moves the full [num_actual_tokens, H] post-final-norm hidden into
   // `*hidden_tap` for the MTP drafter. When null (every spec-off run) the
   // forward takes the current ModelRegistry::Forward path and is byte-identical.
-  // Models other than Qwen3.5 ignore this field.
+  // Models other than Qwen3.5 ignore this field - except NemoChonk (the W8 MTP
+  // wave), whose HOST forward fills it the same way: a CPU vt::Tensor over the
+  // post-final-norm [T, H] host hidden, with byte-identical logits.
   Qwen3_5MTPHiddenStates* hidden_tap = nullptr;
   // SPEC-DFLASH D1 (DF-AUX-TAPS) multi-layer aux hidden taps. When non-null (only
   // the DFlash spec verify forward sets it, D4), the Qwen3.5 dense/MoE forward

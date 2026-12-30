@@ -12,11 +12,13 @@
 // decay/beta, host wide-residual scalars) are the recorded default, not a
 // defect.
 #include "vllm/model_executor/models/nemochonk_tt_forward.h"
+#include "vllm/model_executor/models/nemochonk_mtp.h"
 #include "vllm/model_executor/models/nemochonk_weights.h"  // the W6 deferred residency ops
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -708,6 +710,122 @@ std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
   return LinearTT(be, q, attn, tokens, w.wo, heads * hd, hidden, dtype);
 }
 
+// ─── the latent MoE, shared by the trunk block and the draft layer ──────────
+// Extracted verbatim from ForwardNemoChonkTT's inline block (the W8 draft
+// layer composes it too; the trunk call site is behavior-preserving - the
+// same stages in the same order over the same operands). The routed loop is
+// host-orchestrated at this scale (per-expert kMatmulBT pairs; the pinned
+// 512-expert scale needs a grouped carrier no NemoChonk arm claims - the
+// spec's Owed). `materialize` is the W6 residency interleave: non-null means
+// the experts are DEFERRED and this call materializes them before the expert
+// GEMMs and frees after (the trunk passes load_layer_experts bound to its
+// block; the draft passes load_mtp_experts).
+std::vector<float> MoeTT(vt::Backend& be, Queue& q, const NemoChonkConfig& config,
+                         NemoChonkMoEWeights& moe, const std::vector<float>& routed_in,
+                         const std::vector<float>& ffn_input, int64_t tokens,
+                         NemoChonkDType dtype,
+                         const std::function<void(NemoChonkMoEWeights&)>& materialize) {
+  const int64_t hidden = config.dim;
+  const int64_t experts = config.moe.num_experts;
+  const int64_t top_k = config.moe.num_experts_per_tok;
+  const int64_t latent = config.moe.expert_latent_dim;
+  const int64_t inter = config.moe.expert_hidden_dim;
+
+  // Router logits at kF32 (the CPU stage runs at NemoChonkDType::kF32,
+  // nemochonk_forward.cpp:142) - no model-dtype rounding.
+  const std::vector<float> logits =
+      LinearTT(be, q, routed_in, tokens, moe.gate, hidden, experts, NemoChonkDType::kF32);
+  // The selection keys: sigmoid scores in score space (the pinned and
+  // tiny configs), raw logits in logit space, scores with a zero bias
+  // when the config carries no bias (moe.py:314-318's None).
+  std::vector<float> scores(static_cast<size_t>(tokens * experts));
+  for (size_t i = 0; i < scores.size(); ++i) scores[i] = Sigmoid(logits[i]);
+  const bool score_space =
+      moe.router_bias.empty() || config.moe.router_bias_space == "score";
+  const std::vector<float>& keys = score_space ? scores : logits;
+  const std::vector<float> zero_bias(static_cast<size_t>(experts), 0.0F);
+  const std::vector<float>& bias = moe.router_bias.empty() ? zero_bias : moe.router_bias;
+  const std::vector<int32_t> ids = RouterSelectTT(be, q, keys, bias, tokens, experts, top_k);
+
+  // The weight post-processing, host then device: sigmoid of the
+  // UNBIASED logit at each id, renormalize, and the routed_scale
+  // multiply on device (kMulScalar). Bit-identical to the CPU arm's
+  // (weight / sum) * routed_scale at f32.
+  std::vector<float> weights_out(static_cast<size_t>(tokens * top_k));
+  for (int64_t t = 0; t < tokens; ++t) {
+    float sum = 0.0F;
+    for (int64_t j = 0; j < top_k; ++j) {
+      const int64_t e = ids[static_cast<size_t>(t * top_k + j)];
+      const float s = scores[static_cast<size_t>(t * experts + e)];
+      weights_out[static_cast<size_t>(t * top_k + j)] = s;
+      sum += s;
+    }
+    VT_CHECK(sum > 0.0F, "NemoChonk router: the selected scores sum to zero");
+    for (int64_t j = 0; j < top_k; ++j) {
+      weights_out[static_cast<size_t>(t * top_k + j)] /= sum;
+    }
+  }
+  weights_out = MulScalarTT(be, q, weights_out, tokens, top_k, config.moe.routed_scale);
+
+  // Routed down projection, then the per-expert clamped squared-ReLU MLPs.
+  const std::vector<float> routed_x = LinearTT(be, q, routed_in, tokens, moe.down, hidden,
+                                               latent, dtype);
+  // The W6 deferred residency interleave (the Qwen3.5 per-layer shape,
+  // qwen3_5.cpp:9506-9518): materialize this block's routed experts to f32
+  // from the packed shard mmap immediately before its expert GEMMs, free
+  // after, so at most one block's ~13 GB coexists on the host. The dequant is
+  // the eager branch's own - the same packed bytes through Mxfp4ToF32 - so
+  // the device residents are byte-identical to the eager load.
+  const bool streaming = materialize != nullptr;
+  if (streaming) {
+    materialize(moe);
+  }
+  std::vector<float> routed(static_cast<size_t>(tokens * latent), 0.0F);
+  std::vector<float> row, h, expert_out;
+  for (int64_t t = 0; t < tokens; ++t) {
+    row.assign(routed_x.begin() + t * latent, routed_x.begin() + (t + 1) * latent);
+    for (int64_t j = 0; j < top_k; ++j) {
+      const int64_t e = ids[static_cast<size_t>(t * top_k + j)];
+      const float weight = weights_out[static_cast<size_t>(t * top_k + j)];
+      const NemoChonkExpertWeights& ew = moe.experts[static_cast<size_t>(e)];
+      h = LinearTT(be, q, row, 1, ew.w1, latent, inter, dtype);
+      h = ClampSquareReluTT(be, q, h, 1, inter,
+                            static_cast<float>(config.squared_relu_tanh_clamp_scale), dtype);
+      expert_out = LinearTT(be, q, h, 1, ew.w2, inter, latent, dtype);
+      for (int64_t d = 0; d < latent; ++d) {
+        routed[static_cast<size_t>(t * latent + d)] +=
+            weight * expert_out[static_cast<size_t>(d)];
+      }
+    }
+  }
+  // The after-GEMM half of the interleave: the expert copies are dead the
+  // moment the routed loop ends.
+  if (streaming) {
+    NemoChonkFreeLayerExperts(&moe);
+  }
+  // The latent RMSNorm (whole-row: kRmsNorm's job) and the up projection;
+  // no rounding after the norm - the next Linear rounds, exactly the CPU
+  // arm (nemochonk_forward.cpp:180-182).
+  const std::vector<float> normed =
+      RmsNormTT(be, q, routed, tokens, moe.norm, config.norm_eps, NemoChonkDType::kF32);
+  std::vector<float> routed_up = LinearTT(be, q, normed, tokens, moe.up, latent, hidden, dtype);
+
+  // The shared expert (moe.py:431-452's shared term): w1 ->
+  // kClampSquareRelu -> w2.
+  const int64_t shared_hidden = config.moe.expert_hidden_dim * config.moe.num_shared_experts;
+  const std::vector<float> shared_h =
+      LinearTT(be, q, ffn_input, tokens, moe.shared_w1, hidden, shared_hidden, dtype);
+  const std::vector<float> shared_act =
+      ClampSquareReluTT(be, q, shared_h, tokens, shared_hidden,
+                        static_cast<float>(config.squared_relu_tanh_clamp_scale), dtype);
+  const std::vector<float> shared =
+      LinearTT(be, q, shared_act, tokens, moe.shared_w2, shared_hidden, hidden, dtype);
+
+  // routed + shared on device (kAdd); no rounding after - the caller rounds
+  // at its own store point.
+  return AddTT(be, q, routed_up, shared, tokens, hidden);
+}
+
 }  // namespace
 
 // ─── the decoder (nemochonk_forward.cpp:534-638, stage for stage) ───────────
@@ -806,115 +924,19 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
                             static_cast<float>(config.squared_relu_tanh_clamp_scale), dtype);
       update = LinearTT(be, queue, act, tokens, bw.dense_w2, config.hidden_dim, hidden, dtype);
     } else {
-      // The latent MoE (moe.py:277, :431-452). The routed loop is
-      // host-orchestrated at this scale (per-expert kMatmulBT pairs; the
-      // pinned 512-expert scale needs a grouped carrier no NemoChonk arm
-      // claims - the spec's Owed).
-      const int64_t experts = config.moe.num_experts;
-      const int64_t top_k = config.moe.num_experts_per_tok;
-      const int64_t latent = config.moe.expert_latent_dim;
-      const int64_t inter = config.moe.expert_hidden_dim;
-
-      // Router logits at kF32 (the CPU stage runs at NemoChonkDType::kF32,
-      // nemochonk_forward.cpp:142) - no model-dtype rounding.
-      const std::vector<float> logits =
-          LinearTT(be, queue, shortcut, tokens, bw.moe.gate, hidden, experts, NemoChonkDType::kF32);
-      // The selection keys: sigmoid scores in score space (the pinned and
-      // tiny configs), raw logits in logit space, scores with a zero bias
-      // when the config carries no bias (moe.py:314-318's None).
-      std::vector<float> scores(static_cast<size_t>(tokens * experts));
-      for (size_t i = 0; i < scores.size(); ++i) scores[i] = Sigmoid(logits[i]);
-      const bool score_space = bw.moe.router_bias.empty() ||
-                               config.moe.router_bias_space == "score";
-      const std::vector<float>& keys = score_space ? scores : logits;
-      const std::vector<float> zero_bias(static_cast<size_t>(experts), 0.0F);
-      const std::vector<float>& bias = bw.moe.router_bias.empty() ? zero_bias : bw.moe.router_bias;
-      const std::vector<int32_t> ids =
-          RouterSelectTT(be, queue, keys, bias, tokens, experts, top_k);
-
-      // The weight post-processing, host then device: sigmoid of the
-      // UNBIASED logit at each id, renormalize, and the routed_scale
-      // multiply on device (kMulScalar). Bit-identical to the CPU arm's
-      // (weight / sum) * routed_scale at f32.
-      std::vector<float> weights_out(static_cast<size_t>(tokens * top_k));
-      for (int64_t t = 0; t < tokens; ++t) {
-        float sum = 0.0F;
-        for (int64_t j = 0; j < top_k; ++j) {
-          const int64_t e = ids[static_cast<size_t>(t * top_k + j)];
-          const float s = scores[static_cast<size_t>(t * experts + e)];
-          weights_out[static_cast<size_t>(t * top_k + j)] = s;
-          sum += s;
-        }
-        VT_CHECK(sum > 0.0F, "NemoChonk router: the selected scores sum to zero");
-        for (int64_t j = 0; j < top_k; ++j) {
-          weights_out[static_cast<size_t>(t * top_k + j)] /= sum;
-        }
-      }
-      weights_out = MulScalarTT(be, queue, weights_out, tokens, top_k, config.moe.routed_scale);
-
-      // Routed down projection, then the per-expert clamped squared-ReLU MLPs.
-      const std::vector<float> routed_x =
-          LinearTT(be, queue, shortcut, tokens, bw.moe.down, hidden, latent, dtype);
-      // The W6 deferred residency interleave (the Qwen3.5 per-layer shape,
-      // qwen3_5.cpp:9506-9518): materialize this block's routed experts to f32
-      // from the packed shard mmap immediately before its expert GEMMs, free
-      // after, so at most one block's ~13 GB coexists on the host instead of
-      // all MoE blocks (~361 GB). The dequant is the eager branch's own - the
-      // same packed bytes through Mxfp4ToF32 - so the device residents are
-      // byte-identical to the W5 eager load and the token-exact synthetic
-      // gate cannot move unless this plumbing is wrong. `bw` is a const view;
-      // the materialization is a residency op (the qwen3_5 const_cast shape).
+      // The latent MoE - the extracted MoeTT helper above (the same stages in
+      // the same order the inline block ran; the trunk call site is
+      // behavior-preserving). The materializer is THIS block's residency
+      // interleave, bound to `b`.
       const bool streaming = weights.load_layer_experts != nullptr;
+      std::function<void(NemoChonkMoEWeights&)> materialize;
       if (streaming) {
-        weights.load_layer_experts(b, const_cast<NemoChonkMoEWeights&>(bw.moe));
+        materialize = [&weights, b](NemoChonkMoEWeights& moe) {
+          weights.load_layer_experts(b, moe);
+        };
       }
-      std::vector<float> routed(static_cast<size_t>(tokens * latent), 0.0F);
-      std::vector<float> row, h, expert_out;
-      for (int64_t t = 0; t < tokens; ++t) {
-        row.assign(routed_x.begin() + t * latent, routed_x.begin() + (t + 1) * latent);
-        for (int64_t j = 0; j < top_k; ++j) {
-          const int64_t e = ids[static_cast<size_t>(t * top_k + j)];
-          const float weight = weights_out[static_cast<size_t>(t * top_k + j)];
-          const NemoChonkExpertWeights& ew = bw.moe.experts[static_cast<size_t>(e)];
-          h = LinearTT(be, queue, row, 1, ew.w1, latent, inter, dtype);
-          h = ClampSquareReluTT(be, queue, h, 1, inter,
-                                static_cast<float>(config.squared_relu_tanh_clamp_scale), dtype);
-          expert_out = LinearTT(be, queue, h, 1, ew.w2, inter, latent, dtype);
-          for (int64_t d = 0; d < latent; ++d) {
-            routed[static_cast<size_t>(t * latent + d)] +=
-                weight * expert_out[static_cast<size_t>(d)];
-          }
-        }
-      }
-      // The after-GEMM half of the interleave: the block's expert copies are
-      // dead the moment the routed loop ends (the latent norm, up projection
-      // and shared expert below read only eagerly-loaded weights), so free
-      // them here rather than carrying them to the next block.
-      if (streaming) {
-        NemoChonkFreeLayerExperts(&const_cast<NemoChonkMoEWeights&>(bw.moe));
-      }
-      // The latent RMSNorm (whole-row: kRmsNorm's job) and the up projection;
-      // no rounding after the norm - the next Linear rounds, exactly the CPU
-      // arm (nemochonk_forward.cpp:180-182).
-      const std::vector<float> normed =
-          RmsNormTT(be, queue, routed, tokens, bw.moe.norm, config.norm_eps, NemoChonkDType::kF32);
-      std::vector<float> routed_up = LinearTT(be, queue, normed, tokens, bw.moe.up, latent, hidden, dtype);
-
-      // The shared expert (moe.py:431-452's shared term): w1 ->
-      // kClampSquareRelu -> w2 - another of the op's FIRST production callers.
-      const int64_t shared_hidden =
-          config.moe.expert_hidden_dim * config.moe.num_shared_experts;
-      const std::vector<float> shared_h = LinearTT(be, queue, ffn_norm, tokens, bw.moe.shared_w1,
-                                                   hidden, shared_hidden, dtype);
-      const std::vector<float> shared_act =
-          ClampSquareReluTT(be, queue, shared_h, tokens, shared_hidden,
-                            static_cast<float>(config.squared_relu_tanh_clamp_scale), dtype);
-      const std::vector<float> shared = LinearTT(be, queue, shared_act, tokens, bw.moe.shared_w2,
-                                                 shared_hidden, hidden, dtype);
-
-      // routed + shared on device (kAdd); no rounding after - the wide write
-      // rounds, exactly the CPU arm (nemochonk_forward.cpp:623-624).
-      update = AddTT(be, queue, routed_up, shared, tokens, hidden);
+      update = MoeTT(be, queue, config, const_cast<NemoChonkMoEWeights&>(bw.moe), shortcut,
+                     ffn_norm, tokens, dtype, materialize);
     }
     NemoChonkWideWrite(residual, update, tokens, hidden, bw.ffn_conn, max_forget, dtype, &written);
     residual = std::move(written);
@@ -928,6 +950,102 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
   // The lm_head at kF32 - f32 because the CPU arm's final Linear runs at
   // NemoChonkDType::kF32 and does not round (nemochonk_forward.cpp:637).
   return LinearTT(be, queue, normed, tokens, weights.output, hidden, vocab, NemoChonkDType::kF32);
+}
+
+// ─── the TT arm's MTP draft forward (nemochonk_mtp.cpp, stage for stage) ───
+
+std::vector<float> ForwardNemoChonkMtpTT(const NemoChonkConfig& config,
+                                         const NemoChonkHostWeights& target,
+                                         const NemoChonkMtpWeights& mtp,
+                                         const std::vector<int32_t>& input_ids,
+                                         const std::vector<float>& eagle_hidden,
+                                         vt::Queue& queue) {
+  VT_CHECK(target.materialized && mtp.materialized,
+           "NemoChonk MTP TT forward: the target and draft weights must be "
+           "materialized (the loader never ran)");
+  VT_CHECK(!config.mtp.dsa.fp8_kv_cache,
+           "NemoChonk MTP (TT): fp8_kv_cache is refused by name on the draft "
+           "layer - the pinned draft carries false and the draft FP8-KV arm is "
+           "the W7 Owed item");
+  vt::Backend* backend = vt::TryGetBackend(queue.device);
+  VT_CHECK(backend != nullptr, "NemoChonk MTP TT forward: the queue's device has "
+                               "no registered backend");
+  vt::Backend& be = *backend;
+
+  const int64_t tokens = static_cast<int64_t>(input_ids.size());
+  VT_CHECK(tokens > 0, "NemoChonk MTP TT forward: empty token batch");
+  VT_CHECK(static_cast<int64_t>(eagle_hidden.size()) == tokens * config.dim,
+           "NemoChonk MTP TT forward: the Eagle hidden input must carry one "
+           "row per token");
+  const int64_t hidden = config.dim;
+  const int64_t vocab = config.vocab_size;
+  const NemoChonkDType dtype = target.dtype;
+
+  // mtp.py:276-283: the target's embedding table (kEmbedding), the megatron
+  // norm_e/norm_h (kRmsNorm); eagle polarity: no norms. Positions deleted.
+  std::vector<float> embedded = EmbeddingTT(be, queue, target.embed, vocab, hidden, input_ids);
+  std::vector<float> normed_e = embedded;
+  std::vector<float> normed_h = eagle_hidden;
+  if (config.mtp.norm_strategy == "megatron") {
+    normed_e = RmsNormTT(be, queue, embedded, tokens, mtp.norm_e, config.norm_eps, dtype);
+    normed_h = RmsNormTT(be, queue, eagle_hidden, tokens, mtp.norm_h, config.norm_eps, dtype);
+  }
+
+  // mtp.py:104-117 + :235-243: concat + one [H, 2H] -> H matmul (kMatmulBT;
+  // the fork's TP half-sharding is single-device not-implemented, recorded on
+  // the CPU arm too).
+  // The per-ROW concat: row t is [normed_e[t] | normed_h[t]] (a flat block
+  // memcpy would lay the two halves out as two token blocks, scrambling the
+  // rows the projection reads).
+  std::vector<float> concat(static_cast<size_t>(tokens * 2 * hidden));
+  for (int64_t t = 0; t < tokens; ++t) {
+    std::memcpy(concat.data() + static_cast<size_t>(t * 2 * hidden),
+                normed_e.data() + static_cast<size_t>(t * hidden),
+                sizeof(float) * static_cast<size_t>(hidden));
+    std::memcpy(concat.data() + static_cast<size_t>(t * 2 * hidden + hidden),
+                normed_h.data() + static_cast<size_t>(t * hidden),
+                sizeof(float) * static_cast<size_t>(hidden));
+  }
+  const std::vector<float> x = LinearTT(be, queue, concat, tokens, mtp.eagle_linear,
+                                        2 * hidden, hidden, dtype);
+
+  // mtp.py:167-192, the ONE decoder layer: input_layernorm (kRmsNorm) on the
+  // fresh residual, the DSA stage over the SAME normed stream (the one-stream
+  // polarity - qkv and indexer read it; the W7 composition with the DRAFT's
+  // own indexer + MQA weights through the draft's dsa config view), then the
+  // fused-add residual and post_attention_layernorm.
+  const std::vector<float> normed_attn =
+      RmsNormTT(be, queue, x, tokens, mtp.layer_attn_norm, config.norm_eps, dtype);
+  NemoChonkConfig draft_cfg = config;
+  draft_cfg.dsa = config.mtp.dsa;  // the draft's own indexer + topk plan
+  const std::vector<float> attn_out =
+      DsaTT(be, queue, draft_cfg, mtp.layer_dsa, normed_attn, normed_attn, tokens, dtype);
+  std::vector<float> r2 = AddTT(be, queue, attn_out, x, tokens, hidden);
+  RoundVec(&r2, dtype);  // the residual store the fused-add norm makes
+  const std::vector<float> normed_ffn =
+      RmsNormTT(be, queue, r2, tokens, mtp.layer_ffn_norm, config.norm_eps, dtype);
+
+  // mtp.py:183-190 with latent_moe_shortcut: the router + routed-latent read
+  // shortcut_moe_pre_norm(pre-attention residual); the shared experts read
+  // the FFN-normed stream. The extracted MoeTT, materializing the draft's
+  // routed experts through load_mtp_experts when the load deferred them.
+  const std::vector<float> routed_in =
+      RmsNormTT(be, queue, x, tokens, mtp.layer_shortcut_norm, config.norm_eps, dtype);
+  std::function<void(NemoChonkMoEWeights&)> materialize;
+  if (mtp.load_mtp_experts != nullptr) {
+    materialize = [&mtp](NemoChonkMoEWeights& moe) { mtp.load_mtp_experts(moe); };
+  }
+  std::vector<float> ffn_out =
+      MoeTT(be, queue, config, const_cast<NemoChonkMoEWeights&>(mtp.layer_moe), routed_in,
+            normed_ffn, tokens, dtype, materialize);
+  RoundVec(&ffn_out, dtype);  // the FFN-out store the CPU arm makes before the fuse
+
+  // mtp.py:291-294: the final norm fuses x + residual (one layer ran); the
+  // residual store rounds, then the norm output rounds - the CPU arm's two
+  // rounding points (NemoChonkMtpForwardStep's MtpRoundVec sites).
+  std::vector<float> fused = AddTT(be, queue, ffn_out, r2, tokens, hidden);
+  RoundVec(&fused, dtype);
+  return RmsNormTT(be, queue, fused, tokens, mtp.norm, config.norm_eps, dtype);
 }
 
 }  // namespace vllm
