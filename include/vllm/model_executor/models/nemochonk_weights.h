@@ -59,7 +59,8 @@ NemoChonkNameKind ClassifyNemoChonkTensorName(const std::string& name);
 NemoChonkHostWeights LoadNemoChonkSafetensors(
     const NemoChonkConfig& config, const std::vector<SafetensorsFile>& shards,
     const std::shared_ptr<const std::vector<SafetensorsFile>>& shards_owner =
-        nullptr);
+        nullptr,
+    struct NemoChonkMtpWeights* mtp = nullptr);
 
 // Free one block's DEFERRED routed experts (the W6 forward's after-GEMM half:
 // materialize before the expert GEMMs, free after, at most one block resident).
