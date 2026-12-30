@@ -835,6 +835,7 @@ add_library(vllm STATIC
   src/vllm/model_executor/models/maxwell_config.cpp
   src/vllm/model_executor/models/nemochonk_config.cpp
   src/vllm/model_executor/models/nemochonk_census.cpp
+  src/vllm/model_executor/models/nemochonk_mtp.cpp
   src/vllm/model_executor/models/nemochonk_forward.cpp
   src/vllm/model_executor/models/nemochonk_tt_forward.cpp
   src/vllm/model_executor/models/nemochonk_weights.cpp
