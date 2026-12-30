@@ -1,0 +1,19 @@
+2026-12-30T17:06:15+01:00 flock acquired (pid 129544)
+2026-12-30T17:06:26+01:00 tt-metal-cache wiped (window open)
+2026-12-30T17:06:27+01:00 reset(full) exit=0
+2026-12-30T17:51:32+01:00 full exit=0
+2026-12-30T17:51:33+01:00 reset(w1) exit=0
+2026-12-30T17:52:40+01:00 w1 exit=0
+2026-12-30T17:52:41+01:00 reset(w2) exit=0
+2026-12-30T17:53:55+01:00 w2 exit=0
+2026-12-30T17:53:56+01:00 reset(w3) exit=0
+2026-12-30T17:54:50+01:00 w3 exit=0
+2026-12-30T17:54:51+01:00 reset(nemochonktt) exit=0
+2026-12-30T17:56:15+01:00 nemochonk_tt exit=0
+2026-12-30T17:56:16+01:00 reset(ttcpu) exit=0
+2026-12-30T17:56:31+01:00 tt-test_nemochonk exit=0
+2026-12-30T17:56:31+01:00 tt-test_model_registry exit=0
+2026-12-30T17:56:31+01:00 tt-test_nemochonk_forward exit=0
+2026-12-30T17:56:33+01:00 reset(realckpt) exit=0
+2026-12-30T18:11:32+01:00 realckpt exit=0
+2026-12-30T18:11:32+01:00 sweep complete

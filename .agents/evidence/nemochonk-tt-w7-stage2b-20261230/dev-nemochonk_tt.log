@@ -1,0 +1,79 @@
+2026-12-30 17:55:06.836 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-30 17:55:06.836 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-30 17:55:06.836 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-30 17:55:06.836 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-30 17:55:11.839 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:55:16.839 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:55:21.839 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:55:26.839 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-30 17:55:31.601 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-30 17:55:31.601 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-30 17:55:31.602 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-30 17:55:31.602 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-30 17:55:31.602 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-30 17:55:31.602 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-30 17:55:31.604 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-30 17:55:31.716 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+2026-12-30 17:55:31.721 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-30 17:55:31.721 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-30 17:55:31.721 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-30 17:55:31.721 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+2026-12-30 17:55:32.468 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:298:
+TEST CASE:  nemochonk tt W4: ModelRegistry::Forward on a TENSTORRENT queue greedy-decodes a tiny synthetic NemoChonk config to the same tokens as the CPU queue
+
+./tests/vllm/models/test_nemochonk_tt.cpp:335: MESSAGE: step 0: cpu token 10 tt token 10 cpu argmax gap 0.0122658 tt argmax gap 0.0120543
+
+./tests/vllm/models/test_nemochonk_tt.cpp:335: MESSAGE: step 1: cpu token 2 tt token 2 cpu argmax gap 0.0353583 tt argmax gap 0.0349557
+
+./tests/vllm/models/test_nemochonk_tt.cpp:335: MESSAGE: step 2: cpu token 3 tt token 3 cpu argmax gap 0.0363485 tt argmax gap 0.0361299
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:349:
+TEST CASE:  nemochonk tt W4: the CPU-vs-TT per-step last-row logits stay inside the recorded bands
+
+./tests/vllm/models/test_nemochonk_tt.cpp:377: MESSAGE: step 0: last-row max_abs=0.000573583 band=0.001
+
+./tests/vllm/models/test_nemochonk_tt.cpp:377: MESSAGE: step 1: last-row max_abs=0.00052397 band=0.001
+
+./tests/vllm/models/test_nemochonk_tt.cpp:377: MESSAGE: step 2: last-row max_abs=0.000250865 band=0.001
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:681:
+TEST CASE:  nemochonk tt W7 stage-2: a non-FP8 ** pattern decodes on the TT arm through the DSA composition, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:715: MESSAGE: step 0: cpu token 4 tt token 4 last-row max_abs=2.23517e-08
+
+./tests/vllm/models/test_nemochonk_tt.cpp:715: MESSAGE: step 1: cpu token 2 tt token 2 last-row max_abs=1.49012e-08
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:751:
+TEST CASE:  nemochonk tt W8: an FP8 ** pattern decodes on the TT arm through the FP8 arms, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:785: MESSAGE: step 0: cpu token 6 tt token 6 last-row max_abs=3.07336e-08
+
+./tests/vllm/models/test_nemochonk_tt.cpp:785: MESSAGE: step 1: cpu token 6 tt token 6 last-row max_abs=2.23517e-08
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:873:
+TEST CASE:  nemochonk tt W8: the MTP draft forward composes on the TT arm, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:910: MESSAGE: mtp draft tt: max_abs=5.96046e-08
+
+===============================================================================
+[doctest] test cases:   7 |   7 passed | 0 failed | 0 skipped
+[doctest] assertions: 101 | 101 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-30 17:56:15.084 | info     |    BuildKernels | JIT cache stats: 134/187 hits (71.7%) [134 cached, 234 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-30 17:56:15.084 | info     |    BuildKernels | JIT telemetry: 48 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-30 17:56:15.101 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-30 17:56:15.101 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-30 17:56:15.126 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-30 17:56:15.126 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-30 17:56:15.126 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

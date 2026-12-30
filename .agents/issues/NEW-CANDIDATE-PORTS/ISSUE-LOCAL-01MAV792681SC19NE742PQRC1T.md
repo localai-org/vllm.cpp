@@ -61,13 +61,24 @@ The W1-W6 waves refuse every DSA sublayer by name on both arms (NemoChonkRefuseD
   registrars so a held card cannot abort the binary at static init; the CPU
   tier unchanged (25|59,963 / 19|238 / 24|1299, realckpt 1|77), sanitized
   forward clean. The stage-2 DEVICE gates (the queued list in the spec's
-  ## Gates) stay OPEN with the issue: the card was held all session
+  ## Gates) stay OPEN with the issue: the card was held all session.
+- 2026-12-29 (the W8 change): the narrowed refusal this issue left standing is
+  DISCHARGED. The FP8 arms landed (the op's k_scale + the E4M3 K-input kind,
+  the UE8M0/row helpers, the CPU and TT arms behind the same flags), the
+  `fp8_indexer || fp8_kv_cache` refusal is REMOVED, and the pinned
+  checkpoint's DSA sublayers serve end to end: the real-weights CPU-vs-TT
+  token gate this issue's stage-2 capstone waited on ran GREEN on the pinned
+  artifact (token-exact, 2 steps, 0 mismatches, 2026-12-29, spec
+  nemochonk-nano-tt-w8-fp8-arms.md ## Evidence for the measured values and
+  the W8 issue ISSUE-LOCAL-01MB04Y08EQVBBVT7FZJRX3PVY for the change).
 - 2026-12-30 (stage 2b, the queued device window — this change): the queued
   gate list in the spec's ## Gates RAN on the P150 at head 41e38ae53 under the
   recorded ritual (flock -x $HOME/gpu.lock; luwen reset + 15 s; the
   TT_UMD_LOCK and tt_device shm cleanup; the tt-metal-cache wipe at window
   open; TT_METAL_RUNTIME_ROOT on the pinned install; taskset -c 32-63 per run;
-  logs /tmp/nemochonk-tt-w7-logs/). FULL test_tenstorrent_backend 146 cases |
+  logs /tmp/nemochonk-tt-w7-logs/, archived in-tree at
+  .agents/evidence/nemochonk-tt-w7-stage2b-20261230/). FULL
+  test_tenstorrent_backend 146 cases |
   145 passed | 1 failed (assertions 821,760 | 821,759 | 1) — the single
   failure is the dispositioned intermittent, `kTENSTORRENT kMatmulBT M=9 bfp8
   with unsynced staging temporary`'s fresh-per-seq PA arm (`:17208 CHECK(r.
@@ -75,8 +86,11 @@ The W1-W6 waves refuse every DSA sublayer by name on both arms (NemoChonkRefuseD
   seqs = [2]/8 — the class-A widening campaign's W20/M=9 seq=2-garbage family
   in .agents/evidence/tt-unit-reds-20261220/lane/NOTES.md; the same case read
   max_abs 1080 at the same seq in the W3 run), while the sibling dispositioned
-  cases PASSED this run (M=9 repeated warm calls bad_reps=0/50; the RAC-seeded
-  sweep garbage seqs = []). Canaries reproduce the W4 baselines exactly (w1
+  cases PASSED this run (bad_reps=0/50 on the failing case's warm leg — the
+  unsynced-staging M=9 bfp8 repeated-warm summary at dev-full-backend.log:1890
+  — and 0/200 on the sibling warm-repeated M=9 bfp8 leg at
+  dev-full-backend.log:1832; the RAC-seeded sweep garbage seqs = []). Canaries
+  reproduce the W4 baselines exactly (w1
   3|55, w2 4|188, w3 3|48). test_nemochonk 20|330, test_model_registry
   1299|1299 (24 cases, 1 skipped — its own env gate, skipped in the CPU build
   too), test_nemochonk_forward 32|60,639 — all 0 failed, from the TT-enabled
@@ -111,4 +125,8 @@ The W1-W6 waves refuse every DSA sublayer by name on both arms (NemoChonkRefuseD
   issue stays OPEN for the operator to close after review. Full evidence: the
   spec's ## Evidence stage-2b entry. The row-owned issue file had
   self-duplicated at f54dafb74 (the whole file appended to itself, the seam
-  mid-line 64); this edit dedupes it to one canonical copy plus this entry.
+  mid-line 64); the stage-2b dedupe kept the pre-W8 64-line canonical copy
+  plus this entry and dropped the 2026-12-29 W8 entry above, which the
+  follow-up records repair restores byte-for-byte from f54dafb74's second
+  copy (it also restores the closing period the dedupe dropped from the
+  2026-12-28 entry's last line).

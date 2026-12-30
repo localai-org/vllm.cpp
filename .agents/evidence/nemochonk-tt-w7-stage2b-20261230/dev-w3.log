@@ -1,0 +1,30 @@
+TEST CASE:  kTENSTORRENT kQwen4ExpPleGate matches the CPU reference
+  device path, bf16 out
+
+./tests/vllm/models/test_qwen4_exp_tt_w3.cpp:94: MESSAGE: device-shadow probe: dev_dtype=1 device_current=1, read at 1
+
+===============================================================================
+./tests/vllm/models/test_qwen4_exp_tt_w3.cpp:412:
+TEST CASE:  kTENSTORRENT kQwen4ExpPleConv matches the CPU reference
+  device path, one sequence
+
+./tests/vllm/models/test_qwen4_exp_tt_w3.cpp:94: MESSAGE: device-shadow probe: dev_dtype=1 device_current=1, read at 1
+
+===============================================================================
+./tests/vllm/models/test_qwen4_exp_tt_w3.cpp:412:
+TEST CASE:  kTENSTORRENT kQwen4ExpPleConv matches the CPU reference
+  device path, two indexed sequences
+
+./tests/vllm/models/test_qwen4_exp_tt_w3.cpp:94: MESSAGE: device-shadow probe: dev_dtype=1 device_current=1, read at 1
+
+===============================================================================
+[doctest] test cases:  3 |  3 passed | 0 failed | 0 skipped
+[doctest] assertions: 48 | 48 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2026-12-30 17:54:50.647 | info     |    BuildKernels | JIT cache stats: 125/141 hits (88.7%) [125 cached, 133 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-30 17:54:50.647 | info     |    BuildKernels | JIT telemetry: 48 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-30 17:54:50.700 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-30 17:54:50.700 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-30 17:54:50.717 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-30 17:54:50.717 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-30 17:54:50.717 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
