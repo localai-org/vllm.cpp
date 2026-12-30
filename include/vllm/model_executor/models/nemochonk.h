@@ -96,6 +96,14 @@ struct NemoChonkMtpConfig {
   int64_t n_layers = 0;
   int64_t depth = 0;
   bool is_moe = false;
+  // `mtp.norm_strategy`: optional, the fork defaults "eagle"
+  // (`mtp.get("norm_strategy", "eagle")`, configs/mistral.py:858) and maps it
+  // onto norm_e/norm_h (mtp.py:226-234). "megatron" is the pinned value.
+  std::string norm_strategy;
+  // `mtp.shortcut_moe`: optional, the fork defaults false
+  // (`mtp.get("shortcut_moe", False)`, configs/mistral.py:899) and maps it onto
+  // latent_moe_shortcut. The pinned value is true.
+  bool shortcut_moe = false;
   NemoChonkDsaConfig dsa;
 };
 

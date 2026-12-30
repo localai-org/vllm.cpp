@@ -294,10 +294,51 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
 
   {
     const json& mtp = ReqObject(params, "mtp", "params");
+    // The fork refuses a non-sequential draft outright
+    // (configs/mistral.py:849-856): a missing block raises the same ValueError
+    // the ReqObject above already raises, and a `dspark` block raises it with
+    // this message, so this refusal names the fork's rule.
+    const auto dspark = mtp.find("dspark");
+    if (dspark != mtp.end() && !dspark->is_null()) {
+      Bad("mtp.dspark is set: Mistral Large 5 MTP requires a sequential `mtp` "
+          "block in params.json, and the fork refuses a `dspark` block for the "
+          "sequential path (configs/mistral.py:851-856)");
+    }
+    // The fork refuses this flag at the params.json loader
+    // (configs/mistral.py:639-645).
+    const auto share = mtp.find("index_share_for_mtp_iteration");
+    if (share != mtp.end() && !share->is_null() && share->get<bool>()) {
+      Bad("mtp.index_share_for_mtp_iteration is set: Mistral Large 5 MTP does "
+          "not support index_share_for_mtp_iteration (the fork refuses it, "
+          "configs/mistral.py:641-645)");
+    }
     c.mtp.n_layers = ReqInt(mtp, "n_layers", "mtp");
     c.mtp.depth = ReqInt(mtp, "depth", "mtp");
     c.mtp.is_moe = ReqBool(mtp, "is_moe", "mtp");
+    // Optional, the fork's defaults: "eagle" (mistral.py:858) and false
+    // (mistral.py:899).
+    const auto strategy = mtp.find("norm_strategy");
+    if (strategy != mtp.end() && !strategy->is_null()) {
+      if (!strategy->is_string()) Bad("mtp.norm_strategy is not a string");
+      c.mtp.norm_strategy = strategy->get<std::string>();
+    }
+    const auto shortcut = mtp.find("shortcut_moe");
+    if (shortcut != mtp.end() && !shortcut->is_null()) {
+      if (!shortcut->is_boolean()) Bad("mtp.shortcut_moe is not a boolean");
+      c.mtp.shortcut_moe = shortcut->get<bool>();
+    }
     c.mtp.dsa = ParseDsa(mtp, "mtp");
+    // The fork refuses a draft indexer sharing plan
+    // (configs/mistral.py:906-908): the draft's layers are
+    // `index_topk_pattern = ["F"] * n_layers` — every draft sublayer carries
+    // its own full indexer.
+    const json& mtp_dsa = ReqObject(mtp, "dsa", "mtp");
+    const auto draft_sharing = mtp_dsa.find("sharing");
+    if (draft_sharing != mtp_dsa.end() && !draft_sharing->is_null()) {
+      Bad("mtp.dsa.sharing is set: invalid mtp.dsa draft config - mtp.dsa."
+          "sharing is not supported (the fork refuses it, "
+          "configs/mistral.py:906-908)");
+    }
   }
 
   {
@@ -362,6 +403,30 @@ NemoChonkConfig ParseNemoChonkParamsJson(const nlohmann::json& params) {
   }
   if (c.mtp.dsa.topk <= 0 || c.mtp.dsa.topk > 2048) {
     Bad("mtp.dsa.topk must be in (0, 2048], got " + std::to_string(c.mtp.dsa.topk));
+  }
+  // The fork validates the norm strategy against the two-value domain and
+  // refuses every other value (configs/mistral.py:857-861).
+  if (c.mtp.norm_strategy != "eagle" && c.mtp.norm_strategy != "megatron") {
+    Bad("mtp.norm_strategy '" + c.mtp.norm_strategy +
+        "' is not a Mistral Large 5 MTP norm strategy: Mistral's vLLM fork "
+        "supports \"eagle\" (no draft norms) and \"megatron\" (norm_e/norm_h) "
+        "and refuses every other value (configs/mistral.py:857-861)");
+  }
+  // The dense ClampedReLU2 draft arm is a fork-implemented path this row does
+  // not implement (the fork builds ClampedReLU2FeedForward when is_moe is
+  // false, mtp.py:183-190). The pinned checkpoint carries is_moe true; refuse
+  // the dense arm by name until a checkpoint that needs it is pinned.
+  if (!c.mtp.is_moe) {
+    Bad("mtp.is_moe false is not implemented: the dense ClampedReLU2 draft arm "
+        "(ClampedReLU2FeedForward, mtp.py:183-190) is owed to row "
+        "NEW-CANDIDATE-PORTS; this checkpoint's MTP head is refused by name "
+        "until a dense-draft checkpoint is pinned");
+  }
+  if (c.mtp.n_layers < 1) {
+    Bad("mtp.n_layers must be >= 1, got " + std::to_string(c.mtp.n_layers));
+  }
+  if (c.mtp.depth < 1) {
+    Bad("mtp.depth must be >= 1, got " + std::to_string(c.mtp.depth));
   }
   if (c.dsa.sharing.size() != static_cast<size_t>(c.n_layers)) {
     Bad("dsa.sharing has " + std::to_string(c.dsa.sharing.size()) +

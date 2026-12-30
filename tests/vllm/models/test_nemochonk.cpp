@@ -929,3 +929,74 @@ TEST_CASE("NemoChonk census validation fails when a count class is wrong") {
   CHECK_THROWS_AS(vllm::ValidateNemoChonkCensus(config, mutated),
                   std::runtime_error);
 }
+
+// ─── W8: the MTP group's parse and the fork's refusals ─────────────────────
+
+TEST_CASE("NemoChonk mtp group: the draft config parses and the fork's "
+          "refusals fire by name") {
+  // The W8 wave's config half (spec cases 1): the pinned mtp group parses
+  // with the fork's field map (configs/mistral.py:849-963), and every field
+  // the fork validates that a future checkpoint could set to an unsupported
+  // value is refused BY NAME.
+  const json pinned = LoadJson(FixturePath("params.json"));
+  CHECK_NOTHROW(PinnedConfig());
+  const NemoChonkConfig config = PinnedConfig();
+  CHECK(config.mtp.n_layers == 1);
+  CHECK(config.mtp.depth == 3);
+  CHECK(config.mtp.norm_strategy == "megatron");
+  CHECK(config.mtp.shortcut_moe);
+  CHECK(config.mtp.is_moe);
+  CHECK(config.mtp.dsa.topk == 2048);
+  CHECK(config.mtp.dsa.n_heads == 4);
+  CHECK(config.mtp.dsa.head_dim == 128);
+  CHECK(config.mtp.dsa.fp8_indexer);
+  CHECK_FALSE(config.mtp.dsa.fp8_kv_cache);
+
+  SUBCASE("mtp.dspark set is refused (the sequential path only)") {
+    json mutated = pinned;
+    mutated["mtp"]["dspark"] = {{"n_layers", 1}};
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         doctest::Contains("dspark"), std::runtime_error);
+  }
+  SUBCASE("mtp.index_share_for_mtp_iteration is refused") {
+    json mutated = pinned;
+    mutated["mtp"]["index_share_for_mtp_iteration"] = true;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         doctest::Contains("index_share_for_mtp_iteration"),
+                         std::runtime_error);
+  }
+  SUBCASE("mtp.norm_strategy outside {eagle, megatron} is refused") {
+    json mutated = pinned;
+    mutated["mtp"]["norm_strategy"] = "conv";
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         doctest::Contains("norm_strategy"), std::runtime_error);
+  }
+  SUBCASE("mtp.dsa.sharing is refused (every draft layer carries its own indexer)") {
+    json mutated = pinned;
+    mutated["mtp"]["dsa"]["sharing"] = "full";
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         doctest::Contains("mtp.dsa.sharing"), std::runtime_error);
+  }
+  SUBCASE("mtp.is_moe false refuses the dense ClampedReLU2 draft arm by name") {
+    json mutated = pinned;
+    mutated["mtp"]["is_moe"] = false;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         doctest::Contains("ClampedReLU2"), std::runtime_error);
+  }
+  SUBCASE("mtp.n_layers 0 and mtp.depth 0 are refused") {
+    json mutated = pinned;
+    mutated["mtp"]["n_layers"] = 0;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         doctest::Contains("mtp.n_layers"), std::runtime_error);
+    json mutated2 = pinned;
+    mutated2["mtp"]["depth"] = 0;
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated2),
+                         doctest::Contains("mtp.depth"), std::runtime_error);
+  }
+  SUBCASE("a missing mtp block is refused (the fork's own ValueError)") {
+    json mutated = pinned;
+    mutated.erase("mtp");
+    CHECK_THROWS_WITH_AS(vllm::ParseNemoChonkParamsJson(mutated),
+                         doctest::Contains("'mtp'"), std::runtime_error);
+  }
+}
