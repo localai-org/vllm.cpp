@@ -56,6 +56,8 @@
 #include "vllm/model_executor/models/nemochonk.h"
 #include "vllm/model_executor/models/nemochonk_forward.h"
 #include "vllm/model_executor/models/nemochonk_tt_forward.h"  // the TT arm (case 3)
+#include "vllm/model_executor/models/nemochonk_mtp.h"
+#include "vllm/model_executor/models/nemochonk_tt_forward.h"
 #include "vllm/model_executor/models/nemochonk_weights.h"
 #include "vllm/model_executor/models/qwen3_5.h"  // ForwardLogits (the step carrier)
 #include "vllm/transformers_utils/hf_config.h"
@@ -502,6 +504,39 @@ void ProvReshapeAndCache(vt::Queue& q, const vt::Tensor& k, const vt::Tensor& v,
   ForwardToCpu<vt::ReshapeAndCacheFn>(vt::OpId::kReshapeAndCache, "ReshapeAndCache",
                                       q, k, v, k_cache, v_cache, slot_mapping);
 }
+void ProvAdd(vt::Queue& q, vt::Tensor& out, const vt::Tensor& a,
+             const vt::Tensor& b) {
+  ForwardToCpu<vt::AddFn>(vt::OpId::kAdd, "Add", q, out, a, b);
+}
+void ProvMulScalar(vt::Queue& q, vt::Tensor& out, const vt::Tensor& x,
+                   double scalar) {
+  ForwardToCpu<vt::MulScalarFn>(vt::OpId::kMulScalar, "MulScalar", q, out, x,
+                                scalar);
+}
+// kClampSquareRelu has no portable CPU kernel to forward to (the CPU tier is
+// its SOURCE, nemochonk_tt_forward.cpp's ClampSquareReluTT note), so this
+// provider IS the reference formula the TT kernel mirrors: the clamped
+// squared ReLU, relu(clamp*tanh(x/clamp))^2 (moe.py:195-199, the same body
+// NemoChonkClampedRelu2 carries on the CPU arm).
+void ProvClampSquareRelu(vt::Queue& q, vt::Tensor& out, const vt::Tensor& x,
+                         float clamp) {
+  (void)q;
+  HostOpCensus()["ClampSquareRelu"] += 1;
+  const float* src = static_cast<const float*>(x.data);
+  float* dst = static_cast<float*>(out.data);
+  const int64_t n = x.shape[0] * x.shape[1];
+  for (int64_t i = 0; i < n; ++i) {
+    const float clamped = clamp * std::tanh(src[i] / clamp);
+    const float relu = clamped > 0.0f ? clamped : 0.0f;
+    dst[i] = relu * relu;
+  }
+}
+void ProvSigmoidBiasTopK(vt::Queue& q, vt::Tensor& weights, vt::Tensor& indices,
+                         const vt::Tensor& logits, const vt::Tensor& bias,
+                         int top_k) {
+  ForwardToCpu<vt::SigmoidBiasTopKFn>(vt::OpId::kSigmoidBiasTopK, "SigmoidBiasTopK",
+                                      q, weights, indices, logits, bias, top_k);
+}
 void ProvQsaGatherAttention(vt::Queue& q, vt::Tensor& out,
                             const vt::Tensor& query, const vt::Tensor& key,
                             const vt::Tensor& value, const vt::Tensor& block_ids,
@@ -538,6 +573,16 @@ void RegisterHostOps() {
     reg(vt::OpId::kReshapeAndCache,
         reinterpret_cast<void*>(static_cast<vt::ReshapeAndCacheFn>(
             &ProvReshapeAndCache)));
+    reg(vt::OpId::kAdd,
+        reinterpret_cast<void*>(static_cast<vt::AddFn>(&ProvAdd)));
+    reg(vt::OpId::kMulScalar,
+        reinterpret_cast<void*>(static_cast<vt::MulScalarFn>(&ProvMulScalar)));
+    reg(vt::OpId::kClampSquareRelu,
+        reinterpret_cast<void*>(static_cast<vt::ClampSquareReluFn>(
+            &ProvClampSquareRelu)));
+    reg(vt::OpId::kSigmoidBiasTopK,
+        reinterpret_cast<void*>(static_cast<vt::SigmoidBiasTopKFn>(
+            &ProvSigmoidBiasTopK)));
     reg(vt::OpId::kQwen4ExpQsaGatherAttention,
         reinterpret_cast<void*>(static_cast<vt::Qwen4ExpQsaGatherAttentionFn>(
             &ProvQsaGatherAttention)));
@@ -760,4 +805,145 @@ TEST_CASE("nemochonk tt W8: an FP8 ** pattern decodes on the TT arm through the 
   CHECK(HostOpCensus()["QsaGatherAttention"] >= 2);
 }
 
+// ─── the W8 MTP TT composition (the host rig the W7 stage-2 lane built) ─────
+
+namespace {
+
+// Hand-built draft weights at the tiny dims (the W8 forward-test's builder;
+// the TT draft composes the DRAFT's own indexer + MQA + MoE stores).
+vllm::NemoChonkMtpWeights MtpTinyWeightsTT(const vllm::NemoChonkConfig& c, int seed) {
+  vllm::NemoChonkMtpWeights m;
+  const int64_t hidden = c.dim;
+  const int64_t ih = c.mtp.dsa.n_heads;
+  const int64_t id = c.mtp.dsa.head_dim;
+  const int64_t mqa_q = c.n_heads * c.head_dim;
+  const int64_t latent = c.moe.expert_latent_dim;
+  const int64_t inter = c.moe.expert_hidden_dim;
+  const int64_t shared_hidden = inter * c.moe.num_shared_experts;
+  uint32_t s = static_cast<uint32_t>(seed) * 7919u;
+  auto fill = [&](size_t n) {
+    std::vector<float> v(n);
+    for (float& x : v) x = nemochonk_test::Synth(s, 0.6f);
+    ++s;
+    return v;
+  };
+  m.eagle_linear = fill(static_cast<size_t>(hidden * 2 * hidden));
+  m.norm = fill(static_cast<size_t>(hidden));
+  m.norm_e = fill(static_cast<size_t>(hidden));
+  m.norm_h = fill(static_cast<size_t>(hidden));
+  m.layer_attn_norm = fill(static_cast<size_t>(hidden));
+  m.layer_ffn_norm = fill(static_cast<size_t>(hidden));
+  m.layer_shortcut_norm = fill(static_cast<size_t>(hidden));
+  m.layer_dsa.q_input_norm = fill(static_cast<size_t>(hidden));
+  m.layer_dsa.q_input_norm_bias = fill(static_cast<size_t>(hidden));
+  m.layer_dsa.k_norm = fill(static_cast<size_t>(id));
+  m.layer_dsa.k_norm_bias = fill(static_cast<size_t>(id));
+  m.layer_dsa.wq_b = fill(static_cast<size_t>(ih * id * hidden));
+  m.layer_dsa.index_wk = fill(static_cast<size_t>(id * hidden));
+  m.layer_dsa.weights_proj = fill(static_cast<size_t>(ih * hidden));
+  m.layer_dsa.wq = fill(static_cast<size_t>(mqa_q * hidden));
+  m.layer_dsa.wk = fill(static_cast<size_t>(c.head_dim * hidden));
+  m.layer_dsa.wv = fill(static_cast<size_t>(c.head_dim * hidden));
+  m.layer_dsa.wo = fill(static_cast<size_t>(hidden * mqa_q));
+  m.layer_moe.gate = fill(static_cast<size_t>(c.moe.num_experts * hidden));
+  m.layer_moe.router_bias = fill(static_cast<size_t>(c.moe.num_experts));
+  m.layer_moe.down = fill(static_cast<size_t>(latent * hidden));
+  m.layer_moe.norm = fill(static_cast<size_t>(latent));
+  m.layer_moe.up = fill(static_cast<size_t>(hidden * latent));
+  m.layer_moe.shared_w1 = fill(static_cast<size_t>(shared_hidden * hidden));
+  m.layer_moe.shared_w2 = fill(static_cast<size_t>(hidden * shared_hidden));
+  m.layer_moe.experts.resize(static_cast<size_t>(c.moe.num_experts));
+  for (auto& ew : m.layer_moe.experts) {
+    ew.w1 = fill(static_cast<size_t>(inter * latent));
+    ew.w2 = fill(static_cast<size_t>(latent * inter));
+  }
+  m.materialized = true;
+  return m;
+}
+
+}  // namespace
+
+// Case 6, the W8 TT draft: the draft head composed on the TT arm (the host
+// rig - no device executes; every op the arm calls is intercepted at priority
+// 100 and handed the registered CPU reference, exactly the W7 stage-2 lane's
+// shape) decodes token-exact against the CPU arm's draft forward. The
+// non-FP8 REFERENCE config: the pinned draft's fp8_indexer is true and the
+// tiny dims have no FP8 row format, so both arms take the flags-off reading
+// the W7/W8 reference branch takes.
+TEST_CASE("nemochonk tt W8: the MTP draft forward composes on the TT arm, "
+          "token-exact vs the CPU arm") {
+  vllm::NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
+  config.mtp.dsa.fp8_indexer = false;
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+
+  vllm::NemoChonkMtpWeights mtp = MtpTinyWeightsTT(config, 11);
+  vllm::NemoChonkHostWeights target = DsaPatternWeights(config);
+  REQUIRE(target.materialized);
+  // 6 tokens, past the draft indexer's short-context all-select.
+  const std::vector<int32_t> ids{3, 1, 4, 1, 5, 9};
+  const int64_t tokens = static_cast<int64_t>(ids.size());
+  std::vector<float> eagle_hidden(static_cast<size_t>(tokens * config.dim));
+  {
+    uint32_t fs = 7100;
+    for (float& x : eagle_hidden) x = nemochonk_test::Synth(fs, 0.4f);
+  }
+
+  const std::vector<float> cpu_hidden =
+      vllm::NemoChonkMtpForward(config, mtp, target, ids, eagle_hidden);
+  std::vector<float> tt_hidden;
+  std::string tt_error;
+  try {
+    tt_hidden = vllm::ForwardNemoChonkMtpTT(config, target, mtp, ids, eagle_hidden, tt_q);
+  } catch (const std::exception& e) {
+    tt_error = e.what();
+  }
+  REQUIRE_MESSAGE(tt_error.empty(),
+                  "the TT arm refused the MTP draft forward: " << tt_error);
+  REQUIRE(tt_hidden.size() == cpu_hidden.size());
+  float worst = 0.0f;
+  for (size_t i = 0; i < cpu_hidden.size(); ++i) {
+    worst = std::max(worst, std::fabs(cpu_hidden[i] - tt_hidden[i]));
+  }
+  MESSAGE("mtp draft tt: max_abs=" << worst);
+  CHECK(std::isfinite(worst));
+  constexpr float kBand = 1e-5f;  // both sides run the registered CPU references
+  CHECK(worst <= kBand);
+  // THE COMPOSITION CENSUS: the draft's op sequence fired (a deleted call
+  // site fails here before the token assertions can pass by luck).
+  CHECK(HostOpCensus()["LayerNorm"] >= 2);       // the draft indexer's two norms
+  CHECK(HostOpCensus()["DsaIndexerLogits"] >= 1);
+  CHECK(HostOpCensus()["DsaTopkSelect"] >= 1);
+  CHECK(HostOpCensus()["ReshapeAndCache"] >= 1);
+  CHECK(HostOpCensus()["QsaGatherAttention"] >= 1);
+  CHECK(HostOpCensus()["RmsNorm"] >= 6);  // norm_e/norm_h, attn/ffn/shortcut, final
+}
+
+// Case 7: the draft's fp8_kv_cache=true is refused BY NAME on the TT arm
+// (the W7 Owed FP8-KV arm; the pinned draft carries false).
+TEST_CASE("nemochonk tt W8: a draft fp8_kv_cache config refuses by name") {
+  vllm::NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
+  config.mtp.dsa.fp8_indexer = false;
+  config.mtp.dsa.fp8_kv_cache = true;
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+  vllm::NemoChonkMtpWeights mtp = MtpTinyWeightsTT(config, 13);
+  vllm::NemoChonkHostWeights target = DsaPatternWeights(config);
+  const std::vector<int32_t> ids{3, 1, 4};
+  const std::vector<float> eh(static_cast<size_t>(ids.size() * config.dim), 0.25f);
+  std::string tt_message;
+  try {
+    (void)vllm::ForwardNemoChonkMtpTT(config, target, mtp, ids, eh, tt_q);
+  } catch (const std::exception& e) {
+    tt_message = e.what();
+  }
+  REQUIRE_MESSAGE(!tt_message.empty(), "the TT arm served a draft fp8_kv_cache config");
+  CHECK(tt_message.find("fp8_kv_cache") != std::string::npos);
+}
+
 }  // namespace nemochonk_tt_w4
+
