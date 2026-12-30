@@ -252,6 +252,16 @@ void ValidateNemoChonkCensus(const NemoChonkConfig& config,
   if (config.mtp.is_moe) {
     expect("MTP expert tensors", census.Count(NemoChonkTensorClass::kMtpExpert),
            config.moe.num_experts * 4);
+    // The W8 census: the draft head's non-expert inventory at the pinned
+    // sidecar plan - the top-level Eagle projection, its qscale sidecar and
+    // the three norms (5), and per draft layer the 16 attention tensors (4
+    // MQA weights + 4 qscale sidecars + the 8 indexer), the 2 residual norms
+    // and the 10 MoE non-expert tensors (gate, router_biases, the 3
+    // routed-latent, the 4 shared-expert incl. its 2 qscale sidecars,
+    // shortcut_moe_pre_norm). The dense draft arm is refused at parse, so
+    // every parsed config is is_moe.
+    expect("MTP other tensors", census.Count(NemoChonkTensorClass::kMtpOther),
+           5 + config.mtp.n_layers * 28);
   }
   const int64_t experts = static_cast<int64_t>(census.moe_layers.size());
   expect("routed expert tensors", census.Count(NemoChonkTensorClass::kMoeExperts),
