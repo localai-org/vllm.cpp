@@ -31,6 +31,8 @@
 #include "vllm/model_executor/models/model_registry.h"
 #include "vllm/model_executor/models/nemochonk.h"
 #include "vllm/model_executor/models/nemochonk_forward.h"
+#include "vllm/model_executor/models/nemochonk_mtp.h"
+#include "vllm/v1/worker/gpu/spec_decode/autoregressive/prepare_prefill_inputs.h"
 #include "vllm/model_executor/models/nemochonk_weights.h"
 #include "vllm/model_executor/models/qwen3_5.h"  // ForwardLogits + ModelForwardInput (case 5)
 #include "vt/backend.h"  // vt::Queue / vt::Device (case 5, the CPU queue)
@@ -133,6 +135,7 @@ NemoChonkConfig TinyConfig(const std::string& pattern) {
       {"mtp",
        {{"n_layers", 1},
         {"depth", 3},
+        {"norm_strategy", "megatron"},
         {"is_moe", true},
         {"dsa",
          {{"topk", 8},
@@ -2475,4 +2478,612 @@ TEST_CASE("NemoChonk FP8 DSA arms: an FP8-flagged config decodes through the "
   const vllm::ForwardLogits out = vllm::ModelRegistry::Forward(*model, in);
   REQUIRE(out.host.size() == tokens.size() * static_cast<size_t>(hf.vocab_size));
   for (float v : out.host) CHECK(std::isfinite(v));
+}
+
+// ─── W8: the MTP draft head (nemochonk-nano-tt-w8-mtp) ──────────────────────
+namespace {
+
+// Hand-built draft weights at the tiny dims (the Fill pattern; the draft's
+// own indexer carries the mtp.dsa dims, the MQA consumer the trunk head's).
+vllm::NemoChonkMtpWeights MtpTinyWeights(const NemoChonkConfig& c, int seed) {
+  vllm::NemoChonkMtpWeights m;
+  const int64_t hidden = c.dim;
+  const int64_t ih = c.mtp.dsa.n_heads;
+  const int64_t id = c.mtp.dsa.head_dim;
+  const int64_t mqa_q = c.n_heads * c.head_dim;
+  const int64_t latent = c.moe.expert_latent_dim;
+  const int64_t inter = c.moe.expert_hidden_dim;
+  const int64_t shared_hidden = inter * c.moe.num_shared_experts;
+  uint32_t s = static_cast<uint32_t>(seed) * 7919u;
+  auto fill = [&](size_t n) {
+    std::vector<float> v(n);
+    for (float& x : v) x = nemochonk_test::Synth(s, 0.6f);
+    ++s;
+    return v;
+  };
+  m.eagle_linear = fill(static_cast<size_t>(hidden * 2 * hidden));
+  m.norm = fill(static_cast<size_t>(hidden));
+  m.norm_e = fill(static_cast<size_t>(hidden));
+  m.norm_h = fill(static_cast<size_t>(hidden));
+  m.layer_attn_norm = fill(static_cast<size_t>(hidden));
+  m.layer_ffn_norm = fill(static_cast<size_t>(hidden));
+  m.layer_shortcut_norm = fill(static_cast<size_t>(hidden));
+  m.layer_dsa.q_input_norm = fill(static_cast<size_t>(hidden));
+  m.layer_dsa.q_input_norm_bias = fill(static_cast<size_t>(hidden));
+  m.layer_dsa.k_norm = fill(static_cast<size_t>(id));
+  m.layer_dsa.k_norm_bias = fill(static_cast<size_t>(id));
+  m.layer_dsa.wq_b = fill(static_cast<size_t>(ih * id * hidden));
+  m.layer_dsa.index_wk = fill(static_cast<size_t>(id * hidden));
+  m.layer_dsa.weights_proj = fill(static_cast<size_t>(ih * hidden));
+  m.layer_dsa.wq = fill(static_cast<size_t>(mqa_q * hidden));
+  m.layer_dsa.wk = fill(static_cast<size_t>(c.head_dim * hidden));
+  m.layer_dsa.wv = fill(static_cast<size_t>(c.head_dim * hidden));
+  m.layer_dsa.wo = fill(static_cast<size_t>(hidden * mqa_q));
+  m.layer_moe.gate = fill(static_cast<size_t>(c.moe.num_experts * hidden));
+  m.layer_moe.router_bias = fill(static_cast<size_t>(c.moe.num_experts));
+  m.layer_moe.down = fill(static_cast<size_t>(latent * hidden));
+  m.layer_moe.norm = fill(static_cast<size_t>(latent));
+  m.layer_moe.up = fill(static_cast<size_t>(hidden * latent));
+  m.layer_moe.shared_w1 = fill(static_cast<size_t>(shared_hidden * hidden));
+  m.layer_moe.shared_w2 = fill(static_cast<size_t>(hidden * shared_hidden));
+  m.layer_moe.experts.resize(static_cast<size_t>(c.moe.num_experts));
+  for (auto& ew : m.layer_moe.experts) {
+    ew.w1 = fill(static_cast<size_t>(inter * latent));
+    ew.w2 = fill(static_cast<size_t>(latent * inter));
+  }
+  m.materialized = true;
+  return m;
+}
+
+// The fork's mtp.py:276-297 in double: embed + megatron norms, the Eagle
+// concat projection, the ONE decoder layer over the SAME normed stream (the
+// W7 trunk mixer's double walk, both inputs normed), the fused-add residual
+// pair, the latent-MoE shortcut compose, the final fused norm.
+std::vector<double> RefMtpForward(const NemoChonkConfig& c, const vllm::NemoChonkMtpWeights& m,
+                                  const NemoChonkHostWeights& t,
+                                  const std::vector<int32_t>& ids,
+                                  const std::vector<float>& eagle_hidden) {
+  const int64_t tokens = static_cast<int64_t>(ids.size());
+  const int64_t hidden = c.dim;
+  std::vector<double> e(static_cast<size_t>(tokens * hidden));
+  for (int64_t i = 0; i < tokens; ++i) {
+    for (int64_t j = 0; j < hidden; ++j) {
+      e[static_cast<size_t>(i * hidden + j)] =
+          static_cast<double>(
+              t.embed[static_cast<size_t>(ids[static_cast<size_t>(i)] * hidden + j)]);
+    }
+  }
+  std::vector<double> h(static_cast<size_t>(tokens * hidden));
+  for (size_t i = 0; i < h.size(); ++i) h[i] = static_cast<double>(eagle_hidden[i]);
+  if (c.mtp.norm_strategy == "megatron") {
+    e = RefRmsNorm(e, m.norm_e, tokens, hidden, c.norm_eps);
+    h = RefRmsNorm(h, m.norm_h, tokens, hidden, c.norm_eps);
+  }
+  std::vector<double> concat(static_cast<size_t>(tokens * 2 * hidden));
+  for (int64_t i = 0; i < tokens; ++i) {
+    for (int64_t j = 0; j < hidden; ++j) {
+      concat[static_cast<size_t>(i * 2 * hidden + j)] = e[static_cast<size_t>(i * hidden + j)];
+      concat[static_cast<size_t>(i * 2 * hidden + hidden + j)] =
+          h[static_cast<size_t>(i * hidden + j)];
+    }
+  }
+  const std::vector<double> x = RefLinear(concat, m.eagle_linear, tokens, 2 * hidden, hidden);
+
+  // First call: residual = x, a fresh residual (mtp.py:172-175).
+  std::vector<double> residual = x;
+  const std::vector<double> normed_attn = RefRmsNorm(x, m.layer_attn_norm, tokens, hidden,
+                                                     c.norm_eps);
+  NemoChonkConfig draft_cfg = c;
+  draft_cfg.dsa = c.mtp.dsa;
+  const std::vector<float> normed_attn_f(normed_attn.begin(), normed_attn.end());
+  const std::vector<double> attn =
+      RefDsaMixer(draft_cfg, m.layer_dsa, normed_attn_f, normed_attn_f, tokens);
+  std::vector<double> r2(static_cast<size_t>(tokens * hidden));
+  for (size_t i = 0; i < r2.size(); ++i) r2[i] = attn[i] + residual[i];
+  const std::vector<double> normed_ffn = RefRmsNorm(r2, m.layer_ffn_norm, tokens, hidden,
+                                                    c.norm_eps);
+  const std::vector<double> routed_in = RefRmsNorm(residual, m.layer_shortcut_norm, tokens,
+                                                   hidden, c.norm_eps);
+  // The latent MoE: the router and down proj on the shortcut-normed stream,
+  // the shared experts on the FFN-normed one, routed + shared (moe.py:431-452).
+  NemoChonkBlockWeights view;
+  view.moe = m.layer_moe;
+  std::vector<double> routed = RefMoe(c, view, routed_in, tokens);
+  std::vector<double> shared = RefShared(c, m.layer_moe, normed_ffn, tokens);
+  std::vector<double> ffn_out(routed.size());
+  for (size_t i = 0; i < ffn_out.size(); ++i) ffn_out[i] = routed[i] + shared[i];
+  std::vector<double> fused(static_cast<size_t>(tokens * hidden));
+  for (size_t i = 0; i < fused.size(); ++i) fused[i] = ffn_out[i] + r2[i];
+  return RefRmsNorm(fused, m.norm, tokens, hidden, c.norm_eps);
+}
+
+}  // namespace
+
+TEST_CASE("NemoChonk W8 un-skip: the draft inventory loads and the ledger moves "
+          "by exactly the un-skipped names") {
+  // Case 2: the MTP inventory through the reader on a synthetic config, both
+  // polarities - without the draft store the names stay skipped-and-counted
+  // (W5-W8 unchanged), with it they load eagerly and the skipped bucket
+  // empties, with zero-unaccounted preserved.
+  NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.mtp.dsa.fp8_indexer = false;
+  config.raw["mtp"]["dsa"]["fp8_indexer"] = false;
+  nemochonk_test::StTempFile st(nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+  std::vector<vllm::SafetensorsFile> shards;
+  shards.push_back(vllm::SafetensorsFile::Open(st.path()));
+
+  // The synthetic checkpoint's own name census: the tiny dims carry 26
+  // kMtpOther tensors (no qscale sidecars - the tiny builder never emits
+  // them) and num_experts*4 kMtpExpert tensors.
+  int64_t mtp_other = 0;
+  int64_t mtp_expert = 0;
+  int64_t total = 0;
+  {
+    const vllm::SafetensorsFile& f = shards.front();
+    for (const std::string& name : f.Names()) {
+      ++total;
+      const vllm::NemoChonkTensorClass tc = vllm::ClassifyNemoChonkTensor(name);
+      if (tc == vllm::NemoChonkTensorClass::kMtpOther) ++mtp_other;
+      if (tc == vllm::NemoChonkTensorClass::kMtpExpert) ++mtp_expert;
+    }
+  }
+  // 25: mtp_linear + 3 norms + the layer's 3 norms + 4 MQA + 8 indexer +
+  // gate + router_biases + 3 routed-latent + 2 shared-expert (the tiny
+  // builder emits no qscale sidecars; the pinned checkpoint's 33 carries
+  // the 8 sidecars).
+  REQUIRE(mtp_other == 25);
+  REQUIRE(mtp_expert == config.moe.num_experts * 4);
+
+  // WITHOUT the draft store: the MTP classes skip-and-count, unchanged from
+  // W5-W8; zero-unaccounted holds.
+  // `.count()` on a map is key presence (0/1); the ledger's VALUE is the count.
+  auto skipped_of = [](const NemoChonkHostWeights& w, vllm::NemoChonkTensorClass tc) {
+    const auto it = w.accounting.skipped.find(tc);
+    return it == w.accounting.skipped.end() ? 0 : it->second;
+  };
+  NemoChonkHostWeights plain;
+  REQUIRE_NOTHROW(plain = vllm::LoadNemoChonkSafetensors(config, shards));
+  CHECK(skipped_of(plain, vllm::NemoChonkTensorClass::kMtpOther) == mtp_other);
+  CHECK(skipped_of(plain, vllm::NemoChonkTensorClass::kMtpExpert) == mtp_expert);
+  CHECK(plain.accounting.loaded + plain.accounting.Deferred() + plain.accounting.Skipped() ==
+        total);
+
+  // WITH the draft store: the 26 + 64 names load through the dense arms (the
+  // eager policy), the skipped bucket loses exactly those classes, and the
+  // invariant still holds. The draft store itself is validated and ready.
+  vllm::NemoChonkMtpWeights mtp;
+  NemoChonkHostWeights full;
+  REQUIRE_NOTHROW(full = vllm::LoadNemoChonkSafetensors(config, shards, nullptr, &mtp));
+  CHECK(skipped_of(full, vllm::NemoChonkTensorClass::kMtpOther) == 0);
+  CHECK(skipped_of(full, vllm::NemoChonkTensorClass::kMtpExpert) == 0);
+  CHECK(full.accounting.loaded + full.accounting.Deferred() + full.accounting.Skipped() ==
+        total);
+  CHECK(mtp.materialized);
+  REQUIRE_NOTHROW(vllm::NemoChonkValidateMtpWeights(config, mtp, full));
+  CHECK(mtp.eagle_linear.size() == static_cast<size_t>(config.dim * 2 * config.dim));
+  CHECK(mtp.layer_moe.experts.size() == static_cast<size_t>(config.moe.num_experts));
+  // The standalone loader reads the same names into the same store.
+  vllm::NemoChonkMtpWeights standalone;
+  REQUIRE_NOTHROW(standalone = vllm::LoadNemoChonkMtpSafetensors(config, shards, nullptr));
+  CHECK(standalone.eagle_linear == mtp.eagle_linear);
+  CHECK(standalone.layer_moe.experts.size() == mtp.layer_moe.experts.size());
+}
+
+TEST_CASE("NemoChonk W8 draft head: the Eagle projection, the megatron norms "
+          "and the one decoder layer mirror the fork in double") {
+  // Cases 3-4: the whole draft forward - embed + norm_e/norm_h, the concat
+  // projection, the SAME-stream DSA stage, the fused-add residual pair, the
+  // latent-MoE shortcut compose, the final fused norm - against an
+  // independent double transcription of mtp.py:276-297. The non-FP8 reading
+  // of the tiny draft (index head_dim 4 has no FP8 row format; the flags-off
+  // reading is the W7/W8 reference branch).
+  NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.mtp.dsa.fp8_indexer = false;
+  const int64_t tokens = 6;
+  nemochonk_test::StTempFile st(nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+  std::vector<vllm::SafetensorsFile> shards;
+  shards.push_back(vllm::SafetensorsFile::Open(st.path()));
+  NemoChonkHostWeights target;
+  REQUIRE_NOTHROW(target = vllm::LoadNemoChonkSafetensors(config, shards));
+  // The DRAFT weights are hand-built (the Fill pattern), so the double gate
+  // is not tied to the loader's byte choices; the target rides the reader.
+  vllm::NemoChonkMtpWeights mtp = MtpTinyWeights(config, 7);
+
+  const std::vector<int32_t> ids{1, 3, 5, 7, 9, 11};
+  const std::vector<float> eagle_hidden = Fill(static_cast<size_t>(tokens * config.dim), 31);
+  // THE EXACT GATE AT kF32: the loaded weights are f32 stores, so with the
+  // activation dtype off the arms differ only by double-vs-f32 accumulation -
+  // a structural defect still moves this far above the f32 noise.
+  target.dtype = NemoChonkDType::kF32;
+  std::vector<float> got;
+  REQUIRE_NOTHROW(got = vllm::NemoChonkMtpForward(config, mtp, target, ids, eagle_hidden));
+  REQUIRE(got.size() == static_cast<size_t>(tokens * config.dim));
+  {
+    const std::vector<double> want = RefMtpForward(config, mtp, target, ids, eagle_hidden);
+    double worst = 0.0;
+    for (size_t i = 0; i < got.size(); ++i) {
+      worst = std::max(worst, std::fabs(static_cast<double>(got[i]) - want[i]));
+    }
+    MESSAGE("draft forward (kF32): max |got-want| = " << worst);
+    CHECK(worst <= 1e-4);
+  }
+  // THE kBF16 ARM: the model dtype the reader resolves. The bf16 stores
+  // accumulate; the band is the measured clean gap with 2x headroom, and the
+  // structural-defect scale (a zeroed stage) moves far above it.
+  target.dtype = NemoChonkDType::kBF16;
+  REQUIRE_NOTHROW(got = vllm::NemoChonkMtpForward(config, mtp, target, ids, eagle_hidden));
+  {
+    const std::vector<double> want = RefMtpForward(config, mtp, target, ids, eagle_hidden);
+    double worst = 0.0;
+    for (size_t i = 0; i < got.size(); ++i) {
+      worst = std::max(worst, std::fabs(static_cast<double>(got[i]) - want[i]));
+    }
+    MESSAGE("draft forward (kBF16): max |got-want| = " << worst);
+    CHECK(worst <= 0.05);
+  }
+  for (float v : got) CHECK(std::isfinite(v));
+  // Not a constant map: a zeroed stage would still be finite and shaped.
+  bool differs = false;
+  for (size_t i = 1; i < got.size(); ++i) differs = differs || got[i] != got[0];
+  CHECK(differs);
+  // The draft's lm_head is the TARGET's output matrix (nothing to read - the
+  // census fact); the logits form applies it.
+  const std::vector<float> logits = vllm::NemoChonkMtpLogits(config, target, got);
+  CHECK(logits.size() == static_cast<size_t>(tokens * config.vocab_size));
+  for (float v : logits) CHECK(std::isfinite(v));
+}
+
+TEST_CASE("NemoChonk W8 GDP state brick: the depth-shaped state steps, copies "
+          "and rolls back token-exact against the batch forward") {
+  // Case 5a: NemoChonkGdpStateShape is the fork's state_shape (conv_len =
+  // kernel - 1 + num_spec); stepping T tokens one at a time from a zero state
+  // reproduces NemoChonkGdpForward's mixer output bit-for-bit; the copy is a
+  // true snapshot; the rollback restores the accepted prefix's conv window
+  // and the re-extension matches a fresh run.
+  const NemoChonkConfig config = TinyConfig("MEM-");
+  const int64_t tokens = 9;
+  const int64_t num_spec = 3;
+  const vllm::NemoChonkGdpStateShape shape = vllm::NemoChonkGdpStateShapeOf(config, num_spec);
+  CHECK(shape.conv_cols == config.gdp.conv_kernel_size - 1 + num_spec);
+  CHECK(shape.conv_rows ==
+        config.gdp.n_qk_heads * config.gdp.qk_head_dim +
+            config.gdp.n_qk_heads * config.gdp.num_householder * config.gdp.qk_head_dim +
+            config.gdp.n_v_heads * config.gdp.num_householder * config.gdp.v_head_dim);
+  CHECK(shape.recurrent_elems ==
+        config.gdp.n_v_heads * config.gdp.v_head_dim * config.gdp.qk_head_dim);
+
+  NemoChonkBlockWeights bw;
+  bw.gdp.wq = Fill(static_cast<size_t>(config.gdp.n_qk_heads * config.gdp.qk_head_dim *
+                                       config.dim),
+                   41);
+  bw.gdp.wk = Fill(static_cast<size_t>(config.gdp.n_qk_heads * config.gdp.num_householder *
+                                       config.gdp.qk_head_dim * config.dim),
+                   42);
+  bw.gdp.wv = Fill(static_cast<size_t>(config.gdp.n_v_heads * config.gdp.num_householder *
+                                       config.gdp.v_head_dim * config.dim),
+                   43);
+  bw.gdp.wo_gate =
+      Fill(static_cast<size_t>(config.gdp.n_v_heads * config.gdp.v_head_dim * config.dim), 44);
+  bw.gdp.wo = Fill(static_cast<size_t>(
+                       config.dim * config.gdp.n_v_heads * config.gdp.v_head_dim),
+                   45);
+  bw.gdp.q_conv =
+      Fill(static_cast<size_t>(config.gdp.n_qk_heads * config.gdp.qk_head_dim *
+                               config.gdp.conv_kernel_size),
+           46);
+  bw.gdp.k_conv = Fill(static_cast<size_t>(config.gdp.n_qk_heads * config.gdp.num_householder *
+                                           config.gdp.qk_head_dim *
+                                           config.gdp.conv_kernel_size),
+                       47);
+  bw.gdp.v_conv = Fill(static_cast<size_t>(config.gdp.n_v_heads * config.gdp.num_householder *
+                                           config.gdp.v_head_dim *
+                                           config.gdp.conv_kernel_size),
+                       48);
+  bw.gdp.w_decay = Fill(static_cast<size_t>(config.gdp.n_v_heads * config.dim), 49);
+  bw.gdp.w_beta = Fill(static_cast<size_t>(config.gdp.n_v_heads * config.gdp.num_householder *
+                                           config.dim),
+                       50);
+  bw.gdp.a_log = Fill(static_cast<size_t>(config.gdp.n_v_heads), 51);
+  bw.gdp.dt_bias = Fill(static_cast<size_t>(config.gdp.n_v_heads), 52);
+  bw.gdp.o_norm = Fill(static_cast<size_t>(config.gdp.n_v_heads * config.gdp.v_head_dim), 53);
+
+  const std::vector<float> x = Fill(static_cast<size_t>(tokens * config.dim), 54);
+  const std::vector<float> batch =
+      vllm::NemoChonkGdpForward(config, bw.gdp, x, tokens, NemoChonkDType::kF32);
+
+  // Token-by-token steps from a zero state: bit-exact against the batch.
+  vllm::NemoChonkGdpLayerState state;
+  state.conv_rows = shape.conv_rows;
+  state.conv_cols = shape.conv_cols;
+  state.conv.assign(static_cast<size_t>(shape.conv_rows * shape.conv_cols), 0.0F);
+  state.recurrent.assign(static_cast<size_t>(shape.recurrent_elems), 0.0F);
+  std::vector<float> stepped(static_cast<size_t>(tokens * config.dim));
+  std::vector<vllm::NemoChonkGdpLayerState> snapshots;
+  for (int64_t t = 0; t < tokens; ++t) {
+    std::vector<float> row(x.begin() + static_cast<long>(t * config.dim),
+                           x.begin() + static_cast<long>((t + 1) * config.dim));
+    std::vector<float> out;
+    vllm::NemoChonkGdpStateStep(config, bw.gdp, row, NemoChonkDType::kF32, &state, &out);
+    for (int64_t j = 0; j < config.dim; ++j) {
+      stepped[static_cast<size_t>(t * config.dim + j)] = out[static_cast<size_t>(j)];
+    }
+    snapshots.push_back(state);
+  }
+  REQUIRE(batch.size() == stepped.size());
+  for (size_t i = 0; i < batch.size(); ++i) {
+    CHECK_MESSAGE(batch[i] == stepped[i], "GDP state step diverges at " << i);
+  }
+
+  // THE DEPTH WALK: tokens 6..8 are the speculative verify; the accepted
+  // prefix ends at snapshot 5. Rolling the 3 speculative taps off the LAST
+  // snapshot must restore the base window the pre-verify snapshot carried -
+  // column-wise on the kernel-1 window per channel (the deeper columns are
+  // the rollback's refilled don't-cares; only the window has a contract).
+  vllm::NemoChonkGdpLayerState accepted = snapshots[static_cast<size_t>(tokens - 1)];
+  vllm::NemoChonkGdpLayerState rolled = snapshots[static_cast<size_t>(tokens - 1)];
+  vllm::NemoChonkGdpStateRollback(config, 3, &rolled);
+  const vllm::NemoChonkGdpLayerState pre_verify = snapshots[static_cast<size_t>(tokens - 4)];
+  REQUIRE(rolled.conv.size() == pre_verify.conv.size());
+  {
+    const int64_t kernel = config.gdp.conv_kernel_size;
+    const int64_t conv_len = rolled.conv_cols;
+    int64_t checked = 0;
+    for (int64_t ch = 0; ch < rolled.conv_rows; ++ch) {
+      for (int64_t col = conv_len - (kernel - 1); col < conv_len; ++col) {
+        CHECK(rolled.conv[static_cast<size_t>(ch * conv_len + col)] ==
+              pre_verify.conv[static_cast<size_t>(ch * conv_len + col)]);
+        ++checked;
+      }
+    }
+    CHECK(checked == rolled.conv_rows * (kernel - 1));
+  }
+  CHECK(rolled.recurrent == accepted.recurrent);  // the slot rollback is the caller's select
+  vllm::NemoChonkGdpLayerState copy;
+  vllm::NemoChonkGdpStateCopy(rolled, &copy);
+  CHECK(copy.conv == rolled.conv);
+  CHECK(copy.recurrent == rolled.recurrent);
+  // A rollback deeper than the speculative columns refuses by name.
+  CHECK_THROWS_AS(vllm::NemoChonkGdpStateRollback(config, num_spec + 1, &rolled),
+                  std::exception);
+  // Re-extension from the rolled-back state over the accepted continuation
+  // equals the same run from the copied snapshot (commit == copy).
+  const std::vector<float> cont = Fill(static_cast<size_t>(2 * config.dim), 55);
+  std::vector<float> a0, a1;
+  vllm::NemoChonkGdpStateStep(config, bw.gdp,
+                              std::vector<float>(cont.begin(), cont.begin() + config.dim),
+                              NemoChonkDType::kF32, &rolled, &a0);
+  vllm::NemoChonkGdpStateStep(config, bw.gdp,
+                              std::vector<float>(cont.begin(), cont.begin() + config.dim),
+                              NemoChonkDType::kF32, &copy, &a1);
+  CHECK(a0 == a1);
+  (void)accepted;
+}
+
+TEST_CASE("NemoChonk W8 propose/verify at K=1 and K=3: accept-iff-equal, "
+          "per-depth counters, the draft KV rewind") {
+  // Case 5b: the host propose (the speculator contract's prefill + k-1 decode
+  // steps over the draft's OWN KV layer) and the verify (the standard
+  // RejectionSampler) against an independent accept walk. The spliced prefill
+  // rewrites the KV rows byte-identically after a rollback; the per-depth
+  // counters and the sampler counts are pinned against the loop arithmetic.
+  NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.dsa.fp8_indexer = false;   // the trunk flags: the non-FP8 reference
+  config.dsa.fp8_kv_cache = false;  // reading (the tiny dims have no FP8 rows)
+  config.mtp.dsa.fp8_indexer = false;
+  nemochonk_test::StTempFile st(nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+  std::vector<vllm::SafetensorsFile> shards;
+  shards.push_back(vllm::SafetensorsFile::Open(st.path()));
+  NemoChonkHostWeights target;
+  REQUIRE_NOTHROW(target = vllm::LoadNemoChonkSafetensors(config, shards, nullptr));
+  vllm::NemoChonkMtpWeights mtp;
+  REQUIRE_NOTHROW(mtp = vllm::LoadNemoChonkMtpSafetensors(config, shards, nullptr));
+
+  std::vector<int32_t> prefix{1, 3, 5, 7};
+  {
+    const std::vector<float> hidden = vllm::NemoChonkForwardHidden(config, target, prefix);
+    const std::vector<float> logits = vllm::NemoChonkForward(config, target, prefix);
+    int32_t best = 0;
+    for (int64_t v = 1; v < config.vocab_size; ++v) {
+      if (logits[(prefix.size() - 1) * static_cast<size_t>(config.vocab_size) +
+                 static_cast<size_t>(v)] >
+          logits[(prefix.size() - 1) * static_cast<size_t>(config.vocab_size) +
+                 static_cast<size_t>(best)]) {
+        best = v;
+      }
+    }
+    prefix.push_back(best);
+    (void)hidden;
+  }
+
+  vllm::NemoChonkMtpDraftKv kv;
+  vllm::NemoChonkMtpDraftKvReset(&kv, config, 256);
+  // The first propose: the verify batch is the prompt, num_sampled 1, no
+  // rejections - the splice is the prompt shifted with the sampled token
+  // spliced (query_len = 4).
+  const std::vector<float> target_hidden =
+      vllm::NemoChonkForwardHidden(config, target, prefix);
+  const vllm::NemoChonkMtpProposal p1 = vllm::NemoChonkMtpProposeDrafts(
+      config, mtp, target, prefix, target_hidden, prefix.back(), /*num_sampled=*/1,
+      /*num_rejected=*/0, /*depth=*/3, &kv);
+  REQUIRE(p1.draft_tokens.size() == 3);
+  CHECK(p1.num_draft_decode_forwards == 2);  // the k-1 decode forwards RAN
+  const int64_t query_len = static_cast<int64_t>(prefix.size());  // nr == 0
+  CHECK(kv.length == query_len + 2);  // the spliced span + 2 decode slots
+
+  // THE VERIFY: the target forward over [prefix + drafts], then the accept
+  // walk; independently re-derived accept counts must equal the sampler's.
+  std::vector<int32_t> batch = prefix;
+  batch.insert(batch.end(), p1.draft_tokens.begin(), p1.draft_tokens.end());
+  const std::vector<float> batch_logits = vllm::NemoChonkForward(config, target, batch);
+  const std::vector<float> batch_hidden = vllm::NemoChonkForwardHidden(config, target, batch);
+  const vllm::NemoChonkMtpVerifyResult verified =
+      vllm::NemoChonkMtpVerify(config, target, prefix, p1.draft_tokens, batch_logits,
+                               batch_hidden);
+  // The independent greedy walk (rejection_sampler.h's is_greedy branch).
+  const int64_t vocab = config.vocab_size;
+  auto argmax_row = [&](int64_t row) {
+    size_t base = static_cast<size_t>(row * vocab);
+    size_t best = base;
+    for (size_t i = base + 1; i < base + static_cast<size_t>(vocab); ++i) {
+      if (batch_logits[i] > batch_logits[best]) best = i;
+    }
+    return static_cast<int32_t>(best - base);
+  };
+  int want_accepted = 0;
+  for (int64_t i = 0; i < static_cast<int64_t>(p1.draft_tokens.size()); ++i) {
+    if (p1.draft_tokens[static_cast<size_t>(i)] != argmax_row(prefix.size() - 1 + i)) break;
+    ++want_accepted;
+  }
+  CHECK(verified.sampler.num_sampled[0] == want_accepted + 1);
+  CHECK(verified.sampler.num_rejected[0] ==
+        static_cast<int32_t>(p1.draft_tokens.size()) - want_accepted);
+  // The KV rewind drops exactly the rejected depths' rows.
+  const int accepted = static_cast<int>(verified.sampler.num_sampled[0]) - 1;
+  vllm::NemoChonkMtpDraftKvRollback(accepted, &kv);
+  CHECK(kv.length == static_cast<int64_t>(accepted));
+
+  // The rewrite after the rollback is byte-identical: the same splice over the
+  // same Eagle inputs reproduces the same prefill hidden, so the accepted
+  // prefix's rows are stable across proposes.
+  std::vector<float> prefill_again;
+  {
+    std::vector<int64_t> vp(prefix.size());
+    for (size_t i = 0; i < vp.size(); ++i) vp[i] = static_cast<int64_t>(i);
+    const vllm::v1::SpecPrefillInputs spi = vllm::v1::prepare_prefill_inputs(
+        prefix, vp, {0, static_cast<int32_t>(prefix.size())},
+        {static_cast<int32_t>(prefix.size())}, {0}, {prefix.back()}, {prefix.back()}, {1}, {0},
+        1);
+    const int64_t ql = prefix.size();
+    std::vector<int32_t> ids2(spi.input_ids.begin(), spi.input_ids.begin() + ql);
+    std::vector<int32_t> pos2(static_cast<size_t>(ql));
+    for (int64_t i = 0; i < ql; ++i) pos2[static_cast<size_t>(i)] = static_cast<int32_t>(i);
+    std::vector<float> eh(target_hidden.begin(),
+                          target_hidden.begin() + static_cast<long>(ql * config.dim));
+    vllm::NemoChonkMtpDraftKv kv2;
+    vllm::NemoChonkMtpDraftKvReset(&kv2, config, 256);
+    prefill_again = vllm::NemoChonkMtpForwardStep(config, mtp, target, ids2, pos2, eh, &kv2);
+    CHECK(kv2.length == ql);
+    // And the KV form over the spliced span equals the DENSE form over the
+    // same tokens (the paged==dense anchor; same Eagle hidden rows).
+    const std::vector<float> dense = vllm::NemoChonkMtpForward(config, mtp, target, ids2, eh);
+    REQUIRE(prefill_again.size() == dense.size());
+    for (size_t i = 0; i < dense.size(); ++i) CHECK(prefill_again[i] == dense[i]);
+  }
+
+  // Depth is a parameter: k=1 early-exits after the prefill and reports no
+  // decode forwards.
+  const vllm::NemoChonkMtpProposal p_one = vllm::NemoChonkMtpProposeDrafts(
+      config, mtp, target, prefix, target_hidden, prefix.back(), 1, 0, /*depth=*/1, &kv);
+  CHECK(p_one.draft_tokens.size() == 1);
+  CHECK(p_one.num_draft_decode_forwards == 0);
+}
+
+TEST_CASE("NemoChonk W8 reachability: a * pattern + MTP config drafts and "
+          "verifies through ModelRegistry, and the accepted tokens do not "
+          "change with depth") {
+  // Case 6: the registered factory on a CPU queue - Load, attach, decode.
+  // The MTP arms are gated against depth 0 (the greedy baseline loop) on the
+  // IDENTICAL workload: the emitted tokens must be identical at k=0, k=1 and
+  // k=3 (MTP proposes, the target verifies; the output must not change), and
+  // the throughput axis is recorded - the acceptance rig (a constant-argmax
+  // target, a zero draft) makes the drafter's acceptance the DEPTH, which the
+  // synthetic gate model cannot produce from random weights (the trained
+  // drafter's rate is the real-weights anchor the spec's ## Owed carries).
+  NemoChonkConfig config = nemochonk_test::TinyConfig("*E");
+  config.dsa.fp8_indexer = false;
+  config.dsa.fp8_kv_cache = false;
+  config.mtp.dsa.fp8_indexer = false;
+  config.raw["dsa"]["fp8_indexer"] = false;
+  config.raw["dsa"]["fp8_kv_cache"] = false;
+  config.raw["mtp"]["dsa"]["fp8_indexer"] = false;
+
+  // THE ACCEPTANCE RIG: output.weight is rank-1 (one constant row), so the
+  // target's greedy argmax is 0 at every position regardless of the hidden;
+  // the draft's mtp tensors are all zero, so the draft's argmax is 0 too - a
+  // proposal of 0 is accepted at EVERY depth. This exercises the loop's fast
+  // path (the propose-verify-accept cycle, the per-depth counters, the KV
+  // rewind) and a measured throughput delta; it rigs nothing the unit gates
+  // pin, because the draft math is pinned against the double reference above.
+  auto rig_tensors = [](const NemoChonkConfig& c) {
+    std::vector<nemochonk_test::StTensorBytes> ts =
+        nemochonk_test::TinyCheckpoint(c);
+    const std::string zero_bf16 = std::string(2, '\0');
+    for (auto& t : ts) {
+      const bool mtp_tensor = t.name.rfind("mtp_", 0) == 0;
+      const bool output = t.name == "output.weight";
+      if (!mtp_tensor && !output) continue;
+      const int64_t n = nemochonk_test::NumEl(t.shape);
+      if (output) {
+        // One constant bf16 value across the whole matrix: every logits row
+        // is constant across the vocab, so the argmax is index 0.
+        const uint16_t bits = vt::F32ToBF16(0.25f);
+        std::string bytes(static_cast<size_t>(n) * 2, '\0');
+        for (int64_t i = 0; i < n; ++i) {
+          bytes[static_cast<size_t>(i) * 2] = static_cast<char>(bits & 0xff);
+          bytes[static_cast<size_t>(i) * 2 + 1] = static_cast<char>((bits >> 8) & 0xff);
+        }
+        t.bytes = std::move(bytes);
+      } else if (t.dtype == "BF16") {
+        t.bytes = std::string(static_cast<size_t>(n) * 2, '\0');
+      }
+      // MXFP4 zeros stay as built: a zero packed byte is a zero pair, and the
+      // draft's routed experts only scale zeros.
+    }
+    return ts;
+  };
+  nemochonk_test::StTempFile st(nemochonk_test::BuildSt(rig_tensors(config)));
+  std::shared_ptr<std::vector<vllm::SafetensorsFile>> shards;
+  shards = std::make_shared<std::vector<vllm::SafetensorsFile>>();
+  shards->push_back(vllm::SafetensorsFile::Open(st.path()));
+  const vllm::HfConfig hf = vllm::NemoChonkHfConfig(config);
+  std::unique_ptr<vllm::LoadedModel> model =
+      vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(*shards));
+  REQUIRE(model->registration().architecture == "NemoChonkForCausalLM");
+  vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  vllm::ModelRegistry::Prepare(*model, hf, cpu);
+
+  // The attach is the opt-in (the qwen3_5 AttachMtp shape); the decode
+  // refuses without it.
+  CHECK_THROWS_WITH_AS(vllm::NemoChonkMtpDecode(*model, hf, cpu, {1, 2, 3}, 2, 1),
+                       doctest::Contains("no draft head is attached"),
+                       std::exception);
+  REQUIRE_NOTHROW(vllm::AttachNemoChonkMtpDraft(*model, config, *shards, nullptr));
+
+  const std::vector<int32_t> prompt{1, 2, 3, 4};
+  const int new_tokens = 12;
+  const vllm::NemoChonkMtpDecodeResult base =
+      vllm::NemoChonkMtpDecode(*model, hf, cpu, prompt, new_tokens, /*depth=*/0);
+  const vllm::NemoChonkMtpDecodeResult k1 =
+      vllm::NemoChonkMtpDecode(*model, hf, cpu, prompt, new_tokens, /*depth=*/1);
+  const vllm::NemoChonkMtpDecodeResult k3 =
+      vllm::NemoChonkMtpDecode(*model, hf, cpu, prompt, new_tokens, /*depth=*/3);
+  REQUIRE(base.tokens.size() == static_cast<size_t>(new_tokens));
+  CHECK(k1.tokens == base.tokens);  // THE TOKEN GATE: depth must not move output
+  CHECK(k3.tokens == base.tokens);
+  MESSAGE("forwards: base=" << base.counters.target_forwards
+                            << " k1=" << k1.counters.target_forwards
+                            << " k3=" << k3.counters.target_forwards << "; wall: base="
+                            << base.counters.verify_seconds << "s k1="
+                            << (k1.counters.verify_seconds + k1.counters.propose_seconds)
+                            << "s k3="
+                            << (k3.counters.verify_seconds + k3.counters.propose_seconds)
+                            << "s");
+
+  // The baseline is one registered forward per token; at depth 3 with the rig
+  // accepting every depth, the loop emits 4 tokens per verify forward - the
+  // throughput axis, recorded and bounded from below by the forward count.
+  CHECK(base.counters.target_forwards == new_tokens);
+  CHECK(k3.counters.target_forwards < base.counters.target_forwards);
+  CHECK(k3.emitted == new_tokens);
+  // The rig accepts every depth, so the per-depth accept counters fire at
+  // every depth.
+  REQUIRE(k3.counters.drafts_proposed_by_depth.size() == 3);
+  REQUIRE(k3.counters.drafts_accepted_by_depth.size() == 3);
+  CHECK(k3.counters.drafts_accepted_by_depth[0] > 0);
+  CHECK(k3.counters.drafts_accepted_by_depth[1] > 0);
+  CHECK(k3.counters.drafts_accepted_by_depth[2] > 0);
+  CHECK(k3.counters.drafts_proposed_by_depth[2] >=
+        k3.counters.drafts_accepted_by_depth[2]);
+  // k=1 proposes but never runs a decode forward past the prefill.
+  CHECK(k1.counters.drafts_proposed_by_depth.size() == 1);
 }

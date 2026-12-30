@@ -114,7 +114,10 @@ inline nlohmann::json TinyParams(const std::string& pattern) {
       {"mtp",
        {{"n_layers", 1},
         {"depth", 3},
+        {"norm_strategy", "megatron"},
+        {"dspark", nullptr},
         {"is_moe", true},
+        {"shortcut_moe", true},
         {"dsa",
          {{"topk", 8},
           {"n_heads", 2},
@@ -381,6 +384,49 @@ inline std::vector<StTensorBytes> TinyCheckpoint(const vllm::NemoChonkConfig& c)
         ts.push_back(Mxfp4Packed(E + "w2.weight", latent, expert_hidden, next()));
         ts.push_back(Mxfp4Scale(E + "w2.weight_scale", latent, expert_hidden));
       }
+    }
+  }
+
+  // The W8 MTP inventory (the draft head's census classes at the tiny dims;
+  // the same names the pinned checkpoint carries, minus the qscale sidecars
+  // the tiny builder never emits). The draft's OWN indexer carries the
+  // mtp.dsa dims; the MQA consumer shares the trunk's head geometry.
+  {
+    const int64_t ih = c.mtp.dsa.n_heads;
+    const int64_t id = c.mtp.dsa.head_dim;
+    const int64_t mqa_q = c.n_heads * c.head_dim;
+    const std::string L = "mtp_layers.0.";
+    ts.push_back(Bf16("mtp_linear.weight", {hidden, 2 * hidden}, next()));
+    ts.push_back(Bf16("mtp_norm.weight", {hidden}, next()));
+    ts.push_back(Bf16("mtp_norm_e.weight", {hidden}, next()));
+    ts.push_back(Bf16("mtp_norm_h.weight", {hidden}, next()));
+    ts.push_back(Bf16(L + "attention_norm.weight", {hidden}, next()));
+    ts.push_back(Bf16(L + "ffn_norm.weight", {hidden}, next()));
+    ts.push_back(Bf16(L + "shortcut_moe_pre_norm.weight", {hidden}, next()));
+    ts.push_back(Bf16(L + "attention.wq.weight", {mqa_q, hidden}, next()));
+    ts.push_back(Bf16(L + "attention.wk.weight", {c.head_dim, hidden}, next()));
+    ts.push_back(Bf16(L + "attention.wv.weight", {c.head_dim, hidden}, next()));
+    ts.push_back(Bf16(L + "attention.wo.weight", {hidden, mqa_q}, next()));
+    ts.push_back(Bf16(L + "attention.indexer.q_input_norm.weight", {hidden}, next()));
+    ts.push_back(Bf16(L + "attention.indexer.q_input_norm.bias", {hidden}, next()));
+    ts.push_back(Bf16(L + "attention.indexer.k_norm.weight", {id}, next()));
+    ts.push_back(Bf16(L + "attention.indexer.k_norm.bias", {id}, next()));
+    ts.push_back(Bf16(L + "attention.indexer.wq_b.weight", {ih * id, hidden}, next()));
+    ts.push_back(Bf16(L + "attention.indexer.wk.weight", {id, hidden}, next()));
+    ts.push_back(Bf16(L + "attention.indexer.weights_proj.weight", {ih, hidden}, next()));
+    ts.push_back(Bf16(L + "gate.weight", {c.moe.num_experts, hidden}, next()));
+    ts.push_back(Bf16(L + "router_biases", {c.moe.num_experts}, next()));
+    ts.push_back(Bf16(L + "routed_expert_down_proj.weight", {latent, hidden}, next()));
+    ts.push_back(Bf16(L + "routed_expert_norm.weight", {latent}, next()));
+    ts.push_back(Bf16(L + "routed_expert_up_proj.weight", {hidden, latent}, next()));
+    ts.push_back(Bf16(L + "shared_experts.w1.weight", {shared_hidden, hidden}, next()));
+    ts.push_back(Bf16(L + "shared_experts.w2.weight", {hidden, shared_hidden}, next()));
+    for (int64_t e = 0; e < c.moe.num_experts; ++e) {
+      const std::string E = L + "experts." + std::to_string(e) + ".";
+      ts.push_back(Mxfp4Packed(E + "w1.weight", expert_hidden, latent, next()));
+      ts.push_back(Mxfp4Scale(E + "w1.weight_scale", expert_hidden, latent));
+      ts.push_back(Mxfp4Packed(E + "w2.weight", latent, expert_hidden, next()));
+      ts.push_back(Mxfp4Scale(E + "w2.weight_scale", latent, expert_hidden));
     }
   }
   return ts;
