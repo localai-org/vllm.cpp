@@ -831,9 +831,13 @@ void NemoChonkValidateWeights(const NemoChonkConfig& config, const NemoChonkHost
 
 // ─── the decoder ──────────────────────────────────────────────────────────
 
-std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
-                                    const NemoChonkHostWeights& weights,
-                                    const std::vector<int32_t>& token_ids) {
+namespace {
+
+// The shared decoder body: returns [tokens, hidden] post-final-norm hidden
+// states (the tap NemoChonkForwardHidden publishes and the logits form reads).
+std::vector<float> NemoChonkForwardBody(const NemoChonkConfig& config,
+                                        const NemoChonkHostWeights& weights,
+                                        const std::vector<int32_t>& token_ids) {
   VT_CHECK(weights.materialized,
            "NemoChonkForCausalLM forward: the weights are not materialized "
            "(the loader never ran). Refused by name rather than computing on "
@@ -844,7 +848,6 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
   VT_CHECK(tokens > 0, "NemoChonk forward: empty token batch");
   const int64_t hidden = config.dim;
   const int64_t streams = config.residual.num_residuals;
-  const int64_t vocab = config.vocab_size;
   const NemoChonkDType dtype = weights.dtype;
   const double max_forget = config.residual.max_forget;
 
@@ -852,7 +855,8 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
   std::vector<float> residual(static_cast<size_t>(tokens * streams * hidden));
   for (int64_t t = 0; t < tokens; ++t) {
     const int64_t id = token_ids[static_cast<size_t>(t)];
-    VT_CHECK(id >= 0 && id < vocab, "NemoChonk forward: token id out of range");
+    VT_CHECK(id >= 0 && id < config.vocab_size,
+             "NemoChonk forward: token id out of range");
     for (int64_t s = 0; s < streams; ++s) {
       std::memcpy(residual.data() + (t * streams + s) * hidden, weights.embed.data() + id * hidden,
                   sizeof(float) * static_cast<size_t>(hidden));
@@ -936,14 +940,212 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
     residual = std::move(written);
   }
 
-  // Final readout + norm + untied lm_head (model.py:750-768, :831).
+  // Final readout + norm (model.py:750-768, :831) - the tap.
   std::vector<float> final_hidden;
   NemoChonkWideReadout(residual, tokens, hidden, weights.readout.read_logit, &final_hidden);
   std::vector<float> normed(static_cast<size_t>(tokens * hidden));
   NemoChonkRmsNorm(final_hidden.data(), weights.final_norm.data(), normed.data(), tokens, hidden,
                    config.norm_eps);
   RoundVec(&normed, dtype);
-  return Linear(normed, weights.output, tokens, hidden, vocab, NemoChonkDType::kF32);
+  return normed;
+}
+
+}  // namespace
+
+std::vector<float> NemoChonkForwardHidden(const NemoChonkConfig& config,
+                                          const NemoChonkHostWeights& weights,
+                                          const std::vector<int32_t>& token_ids) {
+  return NemoChonkForwardBody(config, weights, token_ids);
+}
+
+std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
+                                    const NemoChonkHostWeights& weights,
+                                    const std::vector<int32_t>& token_ids) {
+  const std::vector<float> hidden = NemoChonkForwardBody(config, weights, token_ids);
+  const int64_t tokens = static_cast<int64_t>(token_ids.size());
+  return Linear(hidden, weights.output, tokens, config.dim, config.vocab_size,
+                NemoChonkDType::kF32);
+}
+
+// ─── the GDP speculative-state brick (the W8 MTP wave) ─────────────────────
+
+namespace {
+
+// The conv-state tap widths, in the order the brick concatenates them.
+int64_t GdpQWidth(const NemoChonkConfig& c) { return c.gdp.n_qk_heads * c.gdp.qk_head_dim; }
+int64_t GdpKWidth(const NemoChonkConfig& c) {
+  return c.gdp.n_qk_heads * c.gdp.num_householder * c.gdp.qk_head_dim;
+}
+int64_t GdpVWidth(const NemoChonkConfig& c) {
+  return c.gdp.n_v_heads * c.gdp.num_householder * c.gdp.v_head_dim;
+}
+
+}  // namespace
+
+NemoChonkGdpStateShape NemoChonkGdpStateShapeOf(const NemoChonkConfig& c, int64_t num_spec) {
+  // gdp.py::state_shape @ 16916ca8: `conv_len = kernel - 1 + num_spec`, the
+  // conv_dim the three raw projections share, and the recurrent
+  // [v_heads, v_head_dim, qk_head_dim].
+  VT_CHECK(num_spec >= 0, "NemoChonk GDP state shape: num_spec must be >= 0");
+  NemoChonkGdpStateShape shape;
+  shape.conv_rows = GdpQWidth(c) + GdpKWidth(c) + GdpVWidth(c);
+  shape.conv_cols = c.gdp.conv_kernel_size - 1 + num_spec;
+  shape.recurrent_elems = c.gdp.n_v_heads * c.gdp.v_head_dim * c.gdp.qk_head_dim;
+  return shape;
+}
+
+void NemoChonkGdpStateStep(const NemoChonkConfig& c, const NemoChonkGdpWeights& w,
+                           const std::vector<float>& x, NemoChonkDType dtype,
+                           NemoChonkGdpLayerState* state, std::vector<float>* out) {
+  const int64_t hidden = c.dim;
+  const int64_t heads = c.gdp.n_v_heads;
+  const int64_t qk_dim = c.gdp.qk_head_dim;
+  const int64_t v_dim = c.gdp.v_head_dim;
+  const int64_t householder = c.gdp.num_householder;
+  const int64_t kernel = c.gdp.conv_kernel_size;
+  const int64_t q_width = GdpQWidth(c);
+  const int64_t k_width = GdpKWidth(c);
+  const int64_t v_width = GdpVWidth(c);
+  const int64_t gate_width = heads * v_dim;
+  VT_CHECK(static_cast<int64_t>(x.size()) == hidden,
+           "NemoChonk GDP state step: x is not one [hidden] row");
+  const int64_t channels = state->conv_rows;
+  const int64_t conv_len = state->conv_cols;
+  VT_CHECK(channels == q_width + k_width + v_width,
+           "NemoChonk GDP state step: conv_rows " + std::to_string(channels) +
+               " is not the conv_dim " + std::to_string(q_width + k_width + v_width));
+  VT_CHECK(conv_len >= kernel,
+           "NemoChonk GDP state step: the conv window is shorter than the kernel");
+  VT_CHECK(static_cast<int64_t>(state->conv.size()) == channels * conv_len,
+           "NemoChonk GDP state step: the conv window is not [conv_rows, conv_cols]");
+  VT_CHECK(static_cast<int64_t>(state->recurrent.size()) == heads * v_dim * qk_dim,
+           "NemoChonk GDP state step: the recurrent slot is not [heads, v_dim, qk_dim]");
+
+  // The raw projections (gdp.py's in_proj split; the batch form's
+  // nemochonk_forward.cpp:228-231). One token, so the Linear stores round the
+  // same values the batch form's whole-sequence Linear call rounds.
+  const std::vector<float> q_raw = Linear(x, w.wq, 1, hidden, q_width, dtype);
+  const std::vector<float> k_raw = Linear(x, w.wk, 1, hidden, k_width, dtype);
+  const std::vector<float> v_raw = Linear(x, w.wv, 1, hidden, v_width, dtype);
+  const std::vector<float> gate = Linear(x, w.wo_gate, 1, hidden, gate_width, dtype);
+
+  // The conv window advance: shift every channel's row left by one and append
+  // this token's raw tap at the end; the output reads the last `kernel`
+  // columns. The taps are the RAW projections - the state the fork's conv
+  // cache carries (causal_conv1d's conv_state), not the activated outputs.
+  float* conv = state->conv.data();
+  for (int64_t ch = 0; ch < channels; ++ch) {
+    float* row = conv + ch * conv_len;
+    std::memmove(row, row + 1, sizeof(float) * static_cast<size_t>(conv_len - 1));
+  }
+  // Each channel's new tap lands at THAT channel's row end (a flat memcpy
+  // here would run across the channel rows and scramble the windows).
+  for (int64_t i = 0; i < q_width; ++i) {
+    conv[static_cast<size_t>(i * conv_len + (conv_len - 1))] = q_raw[static_cast<size_t>(i)];
+  }
+  for (int64_t i = 0; i < k_width; ++i) {
+    conv[static_cast<size_t>((q_width + i) * conv_len + (conv_len - 1))] =
+        k_raw[static_cast<size_t>(i)];
+  }
+  for (int64_t i = 0; i < v_width; ++i) {
+    conv[static_cast<size_t>((q_width + k_width + i) * conv_len + (conv_len - 1))] =
+        v_raw[static_cast<size_t>(i)];
+  }
+
+  // The conv + SiLU over the last `kernel` columns, per section (the batch
+  // form's CausalConvSilu at nemochonk_forward.cpp:93-107, one token of it).
+  std::vector<float> q_conv(static_cast<size_t>(q_width));
+  std::vector<float> k_conv(static_cast<size_t>(k_width));
+  std::vector<float> v_conv(static_cast<size_t>(v_width));
+  auto conv_silu = [&](const float* taps, const std::vector<float>& cw, int64_t width,
+                       std::vector<float>* dst) {
+    for (int64_t ch = 0; ch < width; ++ch) {
+      const float* crow = taps + ch * conv_len;
+      float acc = 0.0F;
+      for (int64_t j = 0; j < kernel; ++j) {
+        acc += cw[static_cast<size_t>(ch * kernel + j)] *
+               crow[conv_len - kernel + j];
+      }
+      (*dst)[static_cast<size_t>(ch)] = RoundStore(Silu(acc), dtype);
+    }
+  };
+  conv_silu(conv, w.q_conv, q_width, &q_conv);
+  conv_silu(conv + q_width * conv_len, w.k_conv, k_width, &k_conv);
+  conv_silu(conv + (q_width + k_width) * conv_len, w.v_conv, v_width, &v_conv);
+
+  // The decay and beta (the batch form's nemochonk_forward.cpp:238-258).
+  const std::vector<float> decay_raw = Linear(x, w.w_decay, 1, hidden, heads, NemoChonkDType::kF32);
+  const std::vector<float> beta_raw =
+      Linear(x, w.w_beta, 1, hidden, heads * householder, NemoChonkDType::kF32);
+  std::vector<float> g(static_cast<size_t>(heads));
+  for (int64_t h = 0; h < heads; ++h) {
+    const float decay = decay_raw[static_cast<size_t>(h)];
+    float log_decay = -std::exp(w.a_log[static_cast<size_t>(h)]) *
+                      Softplus(decay + w.dt_bias[static_cast<size_t>(h)]);  // gdp.py:678
+    if (c.gdp.decay_lower_bound) {
+      log_decay = std::max(log_decay, static_cast<float>(*c.gdp.decay_lower_bound));
+    }
+    g[static_cast<size_t>(h)] = log_decay;
+  }
+  std::vector<float> beta(static_cast<size_t>(heads * householder));
+  for (size_t i = 0; i < beta.size(); ++i) beta[i] = Sigmoid(beta_raw[i]);
+
+  // The Householder recurrence through the persistent slot (tokens = 1: decay
+  // applies on the first step and q reads on the last, exactly as the batch
+  // loop's per-token body runs).
+  std::vector<float> core;
+  NemoChonkGdpRecurrence(q_conv, k_conv, v_conv, g, beta, /*tokens=*/1, heads, householder, qk_dim,
+                         v_dim, &state->recurrent, &core);
+
+  // o_norm (norm_before_gate = false) then wo (the batch form's :265-270).
+  std::vector<float> gated(core.size());
+  for (size_t i = 0; i < core.size(); ++i) gated[i] = core[i] * Silu(gate[i]);
+  std::vector<float> normed;
+  RmsNormGroups(gated, w.o_norm, 1, v_dim, c.norm_eps, dtype, &normed);
+  *out = Linear(normed, w.wo, 1, gate_width, hidden, dtype);
+}
+
+void NemoChonkGdpStateCopy(const NemoChonkGdpLayerState& src, NemoChonkGdpLayerState* dst) {
+  // gated_delta_net_state_copy_func: BOTH states, by value - the conv window
+  // (with its geometry: a slot without conv_rows/conv_cols cannot step) and
+  // the recurrent slot. The depth-slot snapshot the engine wave composes.
+  VT_CHECK(dst != nullptr, "NemoChonk GDP state copy: null destination");
+  dst->conv_rows = src.conv_rows;
+  dst->conv_cols = src.conv_cols;
+  dst->conv = src.conv;
+  dst->recurrent = src.recurrent;
+}
+
+void NemoChonkGdpStateRollback(const NemoChonkConfig& c, int64_t num_rejected,
+                               NemoChonkGdpLayerState* state) {
+  VT_CHECK(state != nullptr, "NemoChonk GDP state rollback: null state");
+  const int64_t channels = state->conv_rows;
+  const int64_t conv_len = state->conv_cols;
+  VT_CHECK(channels > 0 && conv_len > 0 &&
+               static_cast<int64_t>(state->conv.size()) == channels * conv_len,
+           "NemoChonk GDP state rollback: the state carries no conv window");
+  VT_CHECK(num_rejected >= 0,
+           "NemoChonk GDP state rollback: num_rejected must be >= 0");
+  // The extra columns beyond kernel - 1 exist for exactly this
+  // (gdp.py:958-960): a rollback shifts the window right, so the last
+  // kernel-1 columns hold again the taps the accepted prefix left. Deeper
+  // than the window, the vacated columns are don't-care; they are refilled
+  // with the row's oldest survivor so the state stays a pure function of the
+  // accepted sequence.
+  if (num_rejected == 0) return;
+  // The speculative capacity is the columns beyond the kernel - 1 base
+  // window: rolling back more taps than the state kept is a caller bug.
+  const int64_t capacity = conv_len - (c.gdp.conv_kernel_size - 1);
+  VT_CHECK(num_rejected <= capacity,
+           "NemoChonk GDP state rollback: num_rejected " + std::to_string(num_rejected) +
+               " exceeds the conv window's speculative columns " + std::to_string(capacity));
+  float* conv = state->conv.data();
+  for (int64_t ch = 0; ch < channels; ++ch) {
+    float* row = conv + ch * conv_len;
+    std::memmove(row + num_rejected, row,
+                 sizeof(float) * static_cast<size_t>(conv_len - num_rejected));
+    for (int64_t i = 0; i < num_rejected; ++i) row[i] = row[num_rejected];
+  }
 }
 
 }  // namespace vllm

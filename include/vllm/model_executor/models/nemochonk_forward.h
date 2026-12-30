@@ -266,6 +266,75 @@ std::vector<float> NemoChonkForward(const NemoChonkConfig& config,
                                     const NemoChonkHostWeights& weights,
                                     const std::vector<int32_t>& token_ids);
 
+// The same forward's final hidden states: [tokens, hidden] f32, the
+// post-final-norm readout before the lm_head - the tap the MTP drafter
+// consumes as its `hidden_states` input (the fork's ForwardDeviceTap output,
+// qwen3_5_mtp.py:129-140). Same numerics as NemoChonkForward's internal walk;
+// the logits form shares this body rather than a second decoder.
+std::vector<float> NemoChonkForwardHidden(const NemoChonkConfig& config,
+                                          const NemoChonkHostWeights& weights,
+                                          const std::vector<int32_t>& token_ids);
+
+// ─── the GDP speculative-state brick (the W8 MTP wave) ─────────────────────
+// The fork makes depth a first-class parameter of the linear-attention state:
+// the conv state carries `num_spec` extra taps so a speculative step can roll
+// back to its accepted prefix (gdp.py::state_shape, `conv_len = kernel - 1 +
+// num_spec`), and the copy funcs are gated_delta_net_state_copy_func
+// (model.py:847-860). The recurrent state is per-depth-slotted by the runner's
+// k+1 state slots (the spec_state_indices_tensor contract, gdn_attn.h:161-169;
+// the rollback selector reads slot num_accepted-1). vllm.cpp has no engine
+// state surface on this row yet (the registry refuses cache-driven calls, the
+// serve half is Owed), so the brick is the HOST form: the shape, the one-token
+// stateful step, the copy, and the rollback - the pieces the engine wave
+// composes, each token-exact against the batch forward.
+
+// One GDP layer's speculative state. `conv` is [conv_rows, conv_cols] with
+// conv_rows = q_width + k_width + v_width (the fork's conv_dim: the RAW
+// pre-activation projections one conv reads) and conv_cols = kernel - 1 +
+// num_spec; the newest tap is the last column. `recurrent` is
+// [heads, v_dim, qk_dim] - one slot; the depth slots are the caller's copies.
+struct NemoChonkGdpLayerState {
+  int64_t conv_rows = 0;
+  int64_t conv_cols = 0;
+  std::vector<float> conv;
+  std::vector<float> recurrent;
+};
+
+struct NemoChonkGdpStateShape {
+  int64_t conv_rows = 0;      // channels (conv_dim)
+  int64_t conv_cols = 0;      // kernel - 1 + num_spec
+  int64_t recurrent_elems = 0;  // heads * v_dim * qk_dim
+};
+// gdp.py::state_shape with num_spec factored in - the fork's own sizing.
+NemoChonkGdpStateShape NemoChonkGdpStateShapeOf(const NemoChonkConfig& config,
+                                                 int64_t num_spec);
+
+// One-token stateful GDP forward: the projections, the conv window advance
+// (the state's last kernel columns), the softplus decay / sigmoid beta, the
+// Householder recurrence through `state->recurrent`, the gated o_norm and
+// `wo`. `x` is [hidden]; `out` receives [hidden]. Token-exact against
+// NemoChonkGdpForward: stepping T tokens from a zero state reproduces the
+// batch forward bit-for-bit (the same helpers at the same rounding points).
+void NemoChonkGdpStateStep(const NemoChonkConfig& config,
+                           const NemoChonkGdpWeights& weights,
+                           const std::vector<float>& x, NemoChonkDType dtype,
+                           NemoChonkGdpLayerState* state, std::vector<float>* out);
+
+// gated_delta_net_state_copy_func: copy BOTH states (the conv window and the
+// recurrent slot). This is a depth-slot snapshot; the caller owns the slots.
+void NemoChonkGdpStateCopy(const NemoChonkGdpLayerState& src,
+                           NemoChonkGdpLayerState* dst);
+
+// Roll back `num_rejected` speculative conv taps: shift the window right, so
+// the last kernel-1 columns hold again the taps the accepted prefix left. The
+// extra `num_spec` columns exist for exactly this (gdp.py:958-960 - the state
+// "keeps num_spec more inputs so that a speculative step can roll back");
+// refuses num_rejected > num_spec by name. The RECURRENT rollback is the
+// caller's slot select (copy slot num_accepted-1 back); the engine's
+// spec_state_indices_tensor carries that selection.
+void NemoChonkGdpStateRollback(const NemoChonkConfig& config, int64_t num_rejected,
+                               NemoChonkGdpLayerState* state);
+
 // ─── DSA mixer mechanisms (the W7 wave) ───────────────────────────────────
 
 // One biased LayerNorm (torch nn.LayerNorm: mean-subtracted, BIASED variance,
