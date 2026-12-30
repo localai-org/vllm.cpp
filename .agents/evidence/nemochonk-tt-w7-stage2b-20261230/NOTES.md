@@ -26,7 +26,7 @@ records repair after head `175cb03d7`).
 | `cpu-gates-exits.log` | the CPU-build per-binary exits |
 | `cpu-realckpt-case1.log` | the CPU-build realckpt case-1 summary |
 | `san-test_nemochonk_forward.log` | the sanitized FULL forward re-run (ASan+UBSan, `VT_POOL_BYPASS=1`) |
-| `dev-full-backend.excerpt.log` | excerpt of the 2014-line FULL `test_tenstorrent_backend` log: banner (1-2), the sibling `0/200` leg + the failing case's full span (1826-1861), the unsynced-staging `0/50` leg (1884-1892), the doctest summary (2005-2007) |
+| `dev-full-backend.excerpt.log` | excerpt of the 2014-line FULL `test_tenstorrent_backend` log: banner (1-2), the sibling `0/200` leg + the failing case's full span + the RAC-seeded sweep + the unsynced-staging `0/50` leg (1826-1892), the doctest summary (2005-2007) |
 
 Tail policy: `dev-w*.log` are the last 30 lines of their originals; the
 dropped head matter is per-case doctest output the records do not cite.
@@ -58,8 +58,8 @@ The doctest summaries in the per-gate logs are the authoritative per-gate
 results; the affected gates were RE-RUN in pass 2 (`device-sweep-pass2.sh`,
 per-command `rc=$?` capture; `device-exits2.log`) after building the three
 targets in the TT config. No gate result rests on the defective capture: the
-canary claims rest on each log's `[doctest] Status: SUCCESS!` (dev-w1 :75,
-dev-w2 :71, dev-w3 :65 in the archived tails), not on pass-1 exits.
+canary claims rest on each log's `[doctest] Status: SUCCESS!` at tail :23 in
+each archived tail (original-log :75/:71/:65), not on pass-1 exits.
 
 ## The single FULL `test_tenstorrent_backend` failure (dispositioned)
 
@@ -71,13 +71,15 @@ CHECK(r.max_abs < kPaSweepGarbage)`, fresh-per-seq seq=2 max_abs 900.059,
 seq=2-garbage family (`.agents/evidence/tt-unit-reds-20261220/lane/NOTES.md`;
 the W3 run read max_abs 1080 at the same seq). The excerpt carries the whole
 neighborhood: the failing case's header, its eight per-seq messages, the
-garbage-seq summary and the ERROR (`dev-full-backend.excerpt.log`, from log
-lines 1836-1858); the sibling legs — `bad_reps=0/50` on the failing case's
+garbage-seq summary and the ERROR through its `logged:` line
+(`dev-full-backend.excerpt.log` :16-:38, log lines 1836-1858); the sibling
+legs — `bad_reps=0/50` on the failing case's
 warm leg, the unsynced-staging M=9 bfp8 repeated-warm summary at test-file
 `:17320` (log line 1890, excerpt from log lines 1888-1890) — and
 `bad_reps=0/200` on the sibling `warm repeated M=9 bfp8` leg at test-file
 `:17118` (log line 1832, excerpt from log lines 1830-1832); and the
-RAC-seeded sweep `garbage seqs = []` (log lines 1826 and 1881). The final
+RAC-seeded sweep `garbage seqs = []` (log lines 1826 and 1881, excerpt :6 and
+:61). The final
 doctest summary reads `Status: FAILURE!` (log line 2007) because of this one
 dispositioned case; nothing outside the dispositioned set failed.
 

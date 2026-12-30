@@ -1,6 +1,6 @@
 # excerpt of dev-full-backend.log (2014 lines) from the stage-2b window;
-# ranges: 1-2 banner, 1826-1861 sibling 0/200 + failing case span,
-# 1884-1892 unsynced-staging 0/50 leg, 2005-2007 doctest summary
+# ranges: 1-2 banner, 1826-1892 sibling 0/200 + failing case span + RAC-seeded
+# sweep + unsynced-staging 0/50 leg, 2005-2007 doctest summary
 2026-12-30 17:06:42.267 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
 2026-12-30 17:06:42.267 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
 ./tests/vt/test_tenstorrent_backend.cpp:16728: MESSAGE: 1: garbage seqs = [] / 8 swept
@@ -39,6 +39,28 @@ TEST CASE:  kTENSTORRENT kMatmulBT M=9 bfp8 with unsynced staging temporary
 
 2026-12-30 17:48:42.762 | info     |           Metal | Disabling and clearing program cache on MeshDevice 1 (mesh_device.cpp:1389)
 ===============================================================================
+./tests/vt/test_tenstorrent_backend.cpp:17212:
+TEST CASE:  kTENSTORRENT TT-PA-SMALL-WINDOW W1: RAC-seeded sweep with the program cache disabled (cache-hit run-args class)
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=1: max_abs=0.001210051
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=2: max_abs=0.06038251
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=3: max_abs=0.04124251
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=4: max_abs=0.03099561
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=5: max_abs=0.02476811
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=6: max_abs=0.0210311
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=7: max_abs=0.01813891
+
+./tests/vt/test_tenstorrent_backend.cpp:16724: MESSAGE: 1 seq=8: max_abs=0.01569721
+
+./tests/vt/test_tenstorrent_backend.cpp:16728: MESSAGE: 1: garbage seqs = [] / 8 swept
+
+2026-12-30 17:48:43.235 | info     |           Metal | Enabling program cache on MeshDevice 1 (mesh_device.cpp:1379)
 [W34-SCRATCH] new 10240x5120 addr=0x2568680
 [W34-SCRATCH] new 5120x6144 addr=0x388c680
 ===============================================================================
