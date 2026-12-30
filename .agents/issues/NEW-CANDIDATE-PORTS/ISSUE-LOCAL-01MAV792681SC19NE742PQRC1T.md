@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MAV792681SC19NE742PQRC1T
 Title: NemoChonk TT W7: the DSA indexer and sparse MQA — CPU-first, then the TT composition
 Row: NEW-CANDIDATE-PORTS
-State: OPEN
+State: CLOSED
 Kind: feature
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-27
 Updated: 2026-12-30
-Closed: -
+Closed: 2026-12-30
 
 ## Problem
 
@@ -130,3 +130,27 @@ The W1-W6 waves refuse every DSA sublayer by name on both arms (NemoChonkRefuseD
   follow-up records repair restores byte-for-byte from f54dafb74's second
   copy (it also restores the closing period the dedupe dropped from the
   2026-12-28 entry's last line).
+- 2026-12-30 (the operator close — this change): the review loop converged and
+  the device half is discharged; the State flip rides the landing PR. The
+  window (commit 175cb03d7) ran the queued gate list at 41e38ae53 on the P150
+  under the recorded ritual: FULL test_tenstorrent_backend 146|145+1 (the 1
+  the dispositioned M=9 bfp8 fresh-per-seq PA intermittent, seq=2 max_abs
+  900.059), canaries w1 3|55 / w2 4|188 / w3 3|48, test_nemochonk_tt 7|101
+  with 0 skipped at the card, TT-tree test_nemochonk 20|330 /
+  test_model_registry 1299|1299 / test_nemochonk_forward 32|60,639, a
+  sanitized ASan+UBSan FULL 32|60,639 with zero findings, and the realckpt
+  leg (sha256 six pins; census zero-unaccounted over 60,861 names; refusal
+  gone both arms; the real-weights CPU-vs-TT token gate
+  cpu=[1 2 3 3236 3236] = tt=[1 2 3 3236 3236], 2 steps 0 mismatches — the
+  W5 ## Owed capstone this issue existed to unblock). The full review
+  returned FAIL on three records findings (a dropped unique 2026-12-29
+  resolution entry, a misattributed bad_reps value, /tmp-only evidence),
+  repaired in be17ed75a; the scoped re-review returned PASS with one LOW
+  evidence-pointer finding, repaired in eaf554f06 (the excerpt extended to
+  1826-1892 with exact header arithmetic; that repair also falsified the
+  finding's 1859 coordinate — `logged:` sits at original 1858, 1859 is
+  blank). Durable evidence:
+  .agents/evidence/nemochonk-tt-w7-stage2b-20261230/. Residual DSA scope
+  stays Owed in the spec's ## Owed: the device (TT) indexer
+  score/selection arm (the host-staged default serves today) and the
+  fork-parity anchor riding the W6 mxfp8-requant item.
