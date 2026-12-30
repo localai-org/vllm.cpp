@@ -649,6 +649,108 @@ The TT forward composes a DSA sublayer stage-for-stage after the CPU arm
   sublayer 5 — until the FP8 arms land (## Owed). Stage 2's device window
   (the queued gate list in ## Gates) is unchanged and still owed.
 
+### Stage 2b (the queued device window) — DONE 2026-12-30
+
+The window ran on this host's P150 at head `41e38ae53` (this worktree's base ==
+its HEAD; the branch is `row/NEW-CANDIDATE-PORTS-nemochonk-tt-w7-dsa-stage2b`),
+under the ritual: `flock -x $HOME/gpu.lock` held for the sweep, `luwen reset` +
+15 s settle and the `/dev/shm/TT_UMD_LOCK.*` + `tt_device_*_memory*` cleanup
+before each gate, the `~/.cache/tt-metal-cache/*` wipe at window open,
+source-root CWD, `TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/
+libexec/tt-metalium`, `taskset -c 32-63` per run. Logs and the two sweep
+scripts: `/tmp/nemochonk-tt-w7-logs/` (`device-sweep.sh`, the pass-2
+`device-sweep-pass2.sh`, per-gate `dev-*.log`, the `reset-*.log`s,
+`device-exits*.log`).
+
+- **The overlap reconciliation.** The W8 FP8 wave's parity moment (that spec's
+  `## Evidence`) already measured the realckpt leg at the W8-FP8 head; the MTP
+  commits between that run and this HEAD (`f54dafb74..41e38ae53`) touch the
+  trunk files, so this window RE-MEASURED the leg at HEAD instead of citing it
+  — and reproduced W8's numbers exactly (token ids and argmax gaps identical
+  to the digit; below). The CPU tier W8 had already measured at HEAD too
+  (238|238 → now 330; 1299|1299; 60,189 → now 60,639 with the MTP cases) —
+  re-run here anyway, same result.
+- **sha256 step 0** (`sha256-step0.log`): all six staged files match the W5
+  pins digit-for-digit, exit 0.
+- **FULL `test_tenstorrent_backend`** (`dev-full-backend.log`, 45 min):
+  146 cases | 145 passed | 1 failed, assertions 821,760 | 821,759 | 1,
+  0 skipped. The single failure is the dispositioned intermittent:
+  `kTENSTORRENT kMatmulBT M=9 bfp8 with unsynced staging temporary`'s
+  fresh-per-seq PA arm — `:17208 CHECK(r.max_abs < kPaSweepGarbage)`,
+  fresh-per-seq seq=2 max_abs 900.059, `garbage seqs = [2 ] / 8 swept` — the
+  class-A widening campaign's W20/M=9 seq=2-garbage family in the disposition
+  record (`.agents/evidence/tt-unit-reds-20261220/lane/NOTES.md`; the W3 run
+  read max_abs 1080 at the same seq). The sibling dispositioned cases PASSED
+  this run (M=9 repeated warm calls `bad_reps=0/50`; the RAC-seeded sweep
+  `garbage seqs = []`). This is the stage-2 shape again (146|144|2 at the
+  stage-2 attempt, 146|145|1 in W8's diag2): the dispositioned set is the only
+  failure set, nothing else regressed.
+- **Canaries** (`dev-w1.log`, `dev-w2.log`, `dev-w3.log`): w1 3 cases | 55|55,
+  w2 4 | 188|188, w3 3 | 48|48 — the W4 baselines reproduce EXACTLY, all exit 0.
+- **`test_nemochonk_tt` at HEAD, card present** (no `VT_TT_DISABLE`;
+  `dev-nemochonk_tt.log`): 7 cases | 101 assertions, 0 failed, 0 SKIPPED — the
+  two W4 device cases ran live on the card, the stage-2/2a/MTP host-rig cases
+  kept their contracts.
+- **The W4 blast-radius CPU tier from the TT-enabled build** (`dev-tt-*.log`,
+  and pass 2 after the missing-binaries correction below): `test_nemochonk`
+  20|330, `test_model_registry` 24 cases | 1299|1299 (1 skipped — its own env
+  gate, skipped identically in the CPU build), `test_nemochonk_forward`
+  32|60,639 — all 0 failed; the CPU-build runs (`cpu-*.log`) read the same
+  counts.
+- **The band table, measured at the window** (the W4 policy: loose first,
+  tightened to the measured table — today's measurement lands ON the recorded
+  tables, so no assertion was added or tightened and no mutation set is owed):
+  the device last-row band reads 5.73583e-4 / 5.23970e-4 / 2.50865e-4 against
+  its 1e-3 band (the recorded 5.7e-4 table reproduced; the mutation set moves
+  ≥1.2e-2, so the band keeps its separation); the host-rig stage-2 cases read
+  2.23517e-8 / 1.49012e-8 (non-FP8 `**`; recorded 2.2e-8/1.5e-8),
+  3.07336e-8 / 2.23517e-8 (FP8 `**`; recorded 3.07e-8/2.24e-8) and 5.96046e-8
+  (the MTP draft; recorded 6.0e-8) against their 1e-5 bands.
+- **The sanitized FULL re-run once at HEAD** (CPU build,
+  `VLLM_CPP_SANITIZE='address,undefined'`, `VT_POOL_BYPASS=1`;
+  `san-test_nemochonk_forward.log`): 32 | 60,639, 0 failed, ZERO sanitizer
+  findings.
+- **The realckpt leg at HEAD** — the W5 `## Owed` capstone this wave unblocked
+  (`dev-realckpt.log`): the registered deferred load-through 4.03 s at
+  28.1183 GB peak RSS (W8's cold read 77.5 s / 28.26 GB — the shard page cache
+  was warm from the sha256 read; the RESIDENT is the same), the census ledger
+  zero-unaccounted over all 60,861 names asserted against the index-derived
+  oracle, the streaming window (block 7, expert 0) byte-matching the eager
+  primitive, and the DSA refusal GONE on BOTH arms at sublayer 5 — case 1 pins
+  `first_dsa == 5`, case 2 forwards the FP8-flagged sublayers on the CPU queue
+  AND the TT queue through the registered entry — with the token gate greedy,
+  2 steps, 0 mismatches, token ids `cpu=[1 2 3 3236 3236] tt=[1 2 3 3236
+  3236]`, cpu forward 133.6 s, tt forwards 248.7 s / 203.2 s, whole-forward
+  peak RSS 105.499 GB. W8's ids AND argmax gaps reproduce to the digit (cpu
+  0.135765/1.78441, tt 0.172528/1.83411), so the MTP delta moved no trunk byte
+  the parity leg can see. The leg reads 2 cases | 5,041,720 assertions,
+  0 failed.
+- **The build recipe, deviations re-checked and DROPPED**: the recorded
+  `-Wno-error=deprecated-declarations -Wno-error=cpp` flags are NOT needed at
+  this tree — the TT configure builds clean without any of them (gcc 16.2.1,
+  exit 0; the only warnings are the documented gcc-15+ libstdc++ array-bounds
+  false-positive class, already demoted in `cmake/CompilerWarnings.cmake:52`).
+  The recipe that ran: `cmake -S . -B <dir> -DVLLM_CPP_TENSTORRENT=ON
+  -DCMAKE_PREFIX_PATH="/tmp/ttmetal-freshen-20261218/install/lib64/cmake;/
+  tmp/ttmetal-freshen-20261218/install/share/cmake"
+  -DVLLM_CPP_WITH_DIARIZATION=OFF -DCMAKE_BUILD_TYPE=Release`, then
+  `cmake --build <dir> --target ...`.
+- **A pass-1 script defect, recorded honestly**: the first sweep's exit-status
+  capture expanded `$?` after a command substitution in the same word, which
+  writes 0 regardless of the child's status, and its TT-build CPU-tier leg
+  called three binaries that build dir had never built (`taskset: failed to
+  execute ...`). The doctest summaries above are the authoritative per-gate
+  results; the affected gates were RE-RUN in pass 2 from a corrected script
+  (per-command `rc=$?` capture) after building the three targets in the TT
+  config. No gate result rests on the defective capture.
+- **A records repair this edit carries**: the row-owned issue file had
+  self-duplicated at `f54dafb74` (the whole file appended to itself, the seam
+  mid-line 64); this window's edit dedupes it to one canonical copy plus the
+  dated stage-2b entry.
+
+Stage 2 of `## Gates` is RUN, not queued. No gate outside the dispositioned
+set failed; no repair was needed, so no red-first capture is owed.
+
 ## Now
 
 STAGE 2a (the TT composition, CPU-side) DONE 2026-12-28 following stage 1 (CPU) DONE 2026-12-27 on branch
@@ -674,3 +776,28 @@ window — card 0 was held all session (the stage-2 runs go through
 `VT_TT_DISABLE=1`, which keeps the binary off the held device) — and remain
 the wave's capstone with the FP8 arms and the real-weights token gate. No
 push from this session.
+
+STAGE 2b (the queued device window) DONE 2026-12-30 on branch
+`row/NEW-CANDIDATE-PORTS-nemochonk-tt-w7-dsa-stage2b` (base == HEAD ==
+`41e38ae53`, worktree `/home/lu_zero/Sources/vllm.cpp-stage2b`): the queued
+device gate list RAN on the P150 at HEAD under the recorded ritual and the
+records carry it (`## Evidence` stage 2b). FULL `test_tenstorrent_backend`
+146|145 with the single failure inside the dispositioned M=9/PA
+fresh-per-seq intermittent family (the sibling dispositioned cases passed
+this run); canaries w1 55|55, w2 188|188, w3 48|48 exact;
+`test_nemochonk` 330, `test_model_registry` 1299|1299,
+`test_nemochonk_forward` 60,639, `test_nemochonk_tt` 7|101 with 0 skipped at
+the card — all 0 failed; the sanitized forward re-run clean with zero
+findings; and the realckpt leg re-measured at HEAD reproduces W8's parity
+moment to the digit (load 28.12 GB, census zero-unaccounted, the refusal gone
+on BOTH arms at sublayer 5, the token gate `cpu=[1 2 3 3236 3236] tt=[1 2 3
+3236 3236]`, 2 steps, 0 mismatches, 2|5,041,720, peak RSS 105.5 GB). The
+band table reproduced every recorded measured value, so no assertion was
+added or tightened. The recorded `-Wno-error` build deviations are DROPPED
+(the TT configure builds clean without them at this tree). The W5 `## Owed`
+capstone and the stage-2 device gates this issue carried are discharged and
+measured; the issue stays OPEN for the operator to close after review. What
+remains Owed is unchanged: the device SFPU selection arm, the real-weights
+fork-parity anchor (riding the W6 mxfp8-requant item), the engine serve
+half, MXFP4 keep-quant, the vision tower, GGUF k-quants. No push from this
+session.
