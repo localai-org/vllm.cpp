@@ -108,4 +108,30 @@ authored against this spike's evidence and carries its own issue.
 
 ## Evidence
 
-(filled by the spike run)
+2026-12-31, this branch, worktree `/home/lu_zero/Sources/vllm.cpp-w9` —
+**GO**. `.agents/evidence/nemochonk-tt-w9-spike-20261231/` carries the full
+report: `NOTES.md` (verdict + numbers), `enumeration.md` (the surface table
+with file:line citations at pin `9cca6a3e893`), the probe sources (scratch,
+inside this evidence directory, built by an explicit standalone-CMake
+invocation, registered nowhere), and the raw run logs.
+Summary of the measured answer: the pin exposes `FP8_E4M3` storage
+(ROW_MAJOR-only, `tensor_spec.cpp:172` @ pin) with a device `typecast` arm in
+both directions, and the DeepSeek DSA attention op
+`transformer::sparse_sdpa` / `sparse_sdpa_msa` ("Blackhole single-chip")
+accepts `FP8_E4M3` and `SCALED_FP8` rows — per-token packed FP8 with
+per-128-group power-of-two FP32 scales, the fork's own scheme
+(`sparse_sdpa.hpp:57-61`); generic `matmul` has NO FP8 arm (bfp8_b only).
+Measured: device E4M3 decode is byte-exact against the in-tree codec for
+every normal code (max_abs 0); device E4M3 ENCODE truncates toward zero where
+the codec is RNE (1262/4096 bytes differ on the probe fixture) and overflows
+to the NaN code 0x7F; NaN codes 0x7F/0xFF decode as ±511.75 finite;
+bfp8_b's per-16 data-derived exponents (roundtrip max_abs 7.08e-06 on the
+contrast row) cannot carry the fork's per-128 UE8M0 scale placement (max_abs
+2.34e-05 on the same row) — the granularity mismatch the spec named, with
+numbers. bfp8_b matmul [128³] vs a CPU double reference over the same decoded
+operands: max_abs 0 (fp32 accumulate, dyadic fixture). Implication recorded
+for the W9 wave: parity requires quant host-side (or a re-baselined device
+quant gate); the SCALED_FP8 row scheme is the natural surface, under a
+geometry adaptation. The distributional-gate question was not opened. IMP-MUTATE:
+the probe's decode comparison was corrupted in a scratch build and flagged
+(`byte=0x38 want=2 got=1`, FAIL), then restored byte-identical (PASS).

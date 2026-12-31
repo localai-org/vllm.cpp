@@ -1,0 +1,231 @@
++ /home/lu_zero/Sources/tt/luwen/target/release/reset
+Found 1 chips to reset
+Resetting chips
+Waiting for reset to complete
+New chip! We now have 1 chips
+Chip initialization complete (found )
+Chip initializing complete...
+ ARC
+
+ [8/8] DRAM
+
+ [14/14] ETH
+
+ [4/4] CPU
+
+Chip detection complete (found )
++ echo 'reset exit=0'
+reset exit=0
++ sleep 15
++ rm -f /dev/shm/TT_UMD_LOCK.ARC_MSG_0_PCIe /dev/shm/TT_UMD_LOCK.CHIP_IN_USE_0_PCIe /dev/shm/TT_UMD_LOCK.MEM_BARRIER_0_PCIe /dev/shm/TT_UMD_LOCK.PCIE_DMA_0_PCIe '/dev/shm/tt_device_*_memory*'
++ rm -rf /home/lu_zero/.cache/tt-metal-cache/5758191688338305858 /home/lu_zero/.cache/tt-metal-cache/pch
++ cd /home/lu_zero/Sources/vllm.cpp-w9
++ export TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium
++ TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium
++ echo '=== probe2 clean ==='
+=== probe2 clean ===
++ taskset -c 32-63 /tmp/nemochonk-tt-w9-build/probe_elementwise_fp8
+2026-12-31 04:52:33.503 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-31 04:52:33.503 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-31 04:52:33.503 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-31 04:52:33.503 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-31 04:52:38.506 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-31 04:52:43.506 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-31 04:52:48.506 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-31 04:52:53.506 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2026-12-31 04:52:57.422 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-31 04:52:57.422 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-31 04:52:57.423 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-31 04:52:57.423 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-31 04:52:57.423 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-31 04:52:57.423 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-31 04:52:57.425 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-31 04:52:57.537 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+2026-12-31 04:52:57.537 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-31 04:52:57.537 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-31 04:52:57.537 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-31 04:52:57.538 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+Building brisc, compile step:
+/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/ -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/ttnn -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels -include /home/lu_zero/.cache/tt-metal-cache/pch/d2438358971bece7/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=0 -DCOMPILE_FOR_BRISC -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DDISPATCH_CORE_NOC_X=14 -DDISPATCH_CORE_NOC_Y=3 -DDISPATCH_RECORDS_ADDR=113024 -DDISPATCH_RECORD_RD_IDX_ADDR=113540 -DREALTIME_PROFILER_MSG_ADDR=113008 -DRING_BUFFER_ADDR=114048 -DNOC_INDEX=0 -DNOC_MODE=0 -DFULL_KERNEL_NAME="cq_realtime_profiler/8408807620606914303/" -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/cq_realtime_profiler/8408807620606914303/brisc/brisck.7474174547165181175_30692.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/brisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/cq_realtime_profiler/8408807620606914303/brisc/brisck.7474174547165181175_30692.d
+In file included from ../kernel_includes.hpp:2,
+                 from /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/brisck.cc:23:
+/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler.cpp: In function 'void realtime_profiler_sync()':
+/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler.cpp:159:14: warning: variable 'sync_count' set but not used [-Wunused-but-set-variable=]
+  159 |     uint32_t sync_count = 0;
+      |              ^~~~~~~~~~
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+probe2-decode: normals_max_abs=0 normal_mismatches=32 subnormals_max_abs=0.0137 subnormal_divergences=224 (of 56 subnormal codes)
+2026-12-31 04:53:19.073 | critical |          Always | TT_FATAL: Unsupported data type for to_vector: got DataType::FP8_E4M3, expected: DataType::UINT8 (assert.hpp:104)
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  TT_FATAL @ /tmp/ttmetal-freshen-20261218/src/tt_metal/impl/tensor/host_tensor_factory.cpp:220: tensor.dtype() == convert_to_data_type<T>()
+info:
+Unsupported data type for to_vector: got DataType::FP8_E4M3, expected: DataType::UINT8
+backtrace:
+ --- void tt::assert::detail::tt_throw<tt::tt_metal::PageConfig, tt::tt_metal::PageConfig>(char const*, int, char const*, char const*, fmt::v11::fstring<tt::tt_metal::PageConfig const&, tt::tt_metal::PageConfig const&>::t, tt::tt_metal::PageConfig const&, tt::tt_metal::PageConfig const&)
+ --- std::vector<unsigned char, std::allocator<unsigned char> > tt::tt_metal::HostTensor::to_vector<unsigned char>() const
+ --- std::vector<unsigned char, std::allocator<unsigned char> > ttnn::Tensor::to_vector<unsigned char>(std::optional<ttsl::StrongType<unsigned char, ttnn::QueueIdTag> >) const
+ --- /tmp/nemochonk-tt-w9-build/probe_elementwise_fp8(main+0x7c4) [0xaaacbd393524]
+ --- /usr/lib64/libc.so.6(+0x22e34) [0xfffc19832e34]
+ --- /usr/lib64/libc.so.6(__libc_start_main+0x98) [0xfffc19832f78]
+ --- /tmp/nemochonk-tt-w9-build/probe_elementwise_fp8(_start+0x30) [0xaaacbd394130]
+
+bash: line 10: 30692 Aborted                    taskset -c 32-63 /tmp/nemochonk-tt-w9-build/probe_elementwise_fp8
++ echo 'probe2-clean exit=134'
+probe2-clean exit=134
++ echo '=== probe2 corrupted (IMP-MUTATE) ==='
+=== probe2 corrupted (IMP-MUTATE) ===
++ taskset -c 32-63 /tmp/nemochonk-tt-w9-build/probe_elementwise_corrupt
+2026-12-31 04:53:19.157 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-31 04:53:19.157 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-31 04:53:19.158 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-31 04:53:19.158 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-31 04:53:19.160 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-31 04:53:19.160 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-31 04:53:19.161 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-31 04:53:19.161 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-31 04:53:19.161 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-31 04:53:19.161 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-31 04:53:19.162 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-31 04:53:19.241 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+2026-12-31 04:53:19.242 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-31 04:53:19.242 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-31 04:53:19.242 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-31 04:53:19.242 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+DECODE MISMATCH byte=0x38 want=2 got=1
+DECODE MISMATCH byte=0x7F want=nan got=511.75
+DECODE MISMATCH byte=0xFF want=nan got=-511.75
+probe2-decode: normals_max_abs=1 normal_mismatches=48 subnormals_max_abs=0.0137 subnormal_divergences=224 (of 56 subnormal codes)
+2026-12-31 04:53:19.994 | critical |          Always | TT_FATAL: Unsupported data type for to_vector: got DataType::FP8_E4M3, expected: DataType::UINT8 (assert.hpp:104)
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  TT_FATAL @ /tmp/ttmetal-freshen-20261218/src/tt_metal/impl/tensor/host_tensor_factory.cpp:220: tensor.dtype() == convert_to_data_type<T>()
+info:
+Unsupported data type for to_vector: got DataType::FP8_E4M3, expected: DataType::UINT8
+backtrace:
+ --- void tt::assert::detail::tt_throw<tt::tt_metal::PageConfig, tt::tt_metal::PageConfig>(char const*, int, char const*, char const*, fmt::v11::fstring<tt::tt_metal::PageConfig const&, tt::tt_metal::PageConfig const&>::t, tt::tt_metal::PageConfig const&, tt::tt_metal::PageConfig const&)
+ --- std::vector<unsigned char, std::allocator<unsigned char> > tt::tt_metal::HostTensor::to_vector<unsigned char>() const
+ --- std::vector<unsigned char, std::allocator<unsigned char> > ttnn::Tensor::to_vector<unsigned char>(std::optional<ttsl::StrongType<unsigned char, ttnn::QueueIdTag> >) const
+ --- /tmp/nemochonk-tt-w9-build/probe_elementwise_corrupt(main+0x844) [0xaaab204935a4]
+ --- /usr/lib64/libc.so.6(+0x22e34) [0xfffe69262e34]
+ --- /usr/lib64/libc.so.6(__libc_start_main+0x98) [0xfffe69262f78]
+ --- /tmp/nemochonk-tt-w9-build/probe_elementwise_corrupt(_start+0x30) [0xaaab20494170]
+
+bash: line 12: 31432 Aborted                    taskset -c 32-63 /tmp/nemochonk-tt-w9-build/probe_elementwise_corrupt
++ echo 'probe2-corrupt exit=134'
+probe2-corrupt exit=134
++ echo '=== probe3 matmul ==='
+=== probe3 matmul ===
++ taskset -c 32-63 /tmp/nemochonk-tt-w9-build/probe_matmul_bfp8
+2026-12-31 04:53:20.075 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2026-12-31 04:53:20.075 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2026-12-31 04:53:20.075 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2026-12-31 04:53:20.075 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2026-12-31 04:53:20.078 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2026-12-31 04:53:20.078 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2026-12-31 04:53:20.079 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2026-12-31 04:53:20.079 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2026-12-31 04:53:20.079 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2026-12-31 04:53:20.079 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2026-12-31 04:53:20.080 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2026-12-31 04:53:20.141 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+2026-12-31 04:53:20.142 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2026-12-31 04:53:20.142 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2026-12-31 04:53:20.142 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2026-12-31 04:53:20.142 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+probe3-roundtrip: bfp8b_row0_max_abs_per16=7.08e-06 fp8_ue8m0_128_max_abs=2.34e-05
+probe3-out: dtype=DataType::FLOAT32 rows=128 cols=128
+probe3-matmul: max_abs_vs_decoded_double=0 max_abs_vs_f32_double=2.37e-05 (accumulate=fp32 per matmul_device_operation.cpp:3828-3836+3871-3876 @ pin)
+probe3 PASS: max_abs_dec=0
+2026-12-31 04:53:28.439 | info     |    BuildKernels | JIT cache stats: 8/27 hits (29.6%) [8 cached, 0 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2026-12-31 04:53:28.439 | info     |    BuildKernels | JIT telemetry: 47 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2026-12-31 04:53:28.453 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2026-12-31 04:53:28.453 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2026-12-31 04:53:28.544 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2026-12-31 04:53:28.544 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2026-12-31 04:53:28.544 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
++ echo 'probe3 exit=0'
+probe3 exit=0

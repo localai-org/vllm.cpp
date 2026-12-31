@@ -1,0 +1,14 @@
+-- Found umd at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/umd
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Found TT-Metalium at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/tt-metalium
+-- Found nlohmann_json: /tmp/ttmetal-freshen-20261218/install/share/cmake/nlohmann_json/nlohmann_jsonConfig.cmake (found version "3.11.3")
+-- Found umd at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/umd
+-- Found TT-Metalium at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/tt-metalium
+-- Performing Test arch_native_supported
+-- Performing Test arch_native_supported - Success
+-- Found TT-NN at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/tt-nn
+-- Configuring done (0.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/nemochonk-tt-w9-build
