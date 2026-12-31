@@ -295,7 +295,7 @@ only when it appears in this table and has a recorded pin:
 | `OVHaiLLM/Olala-v1.0-mini-7A1B` (transformers custom code) | `olala-transformers` | the `olala` architecture's reference forward (Mamba3-MIMO + differential attention + geodesic norm + latent MoE), which vLLM registers at no pin — behavior oracle for the port |
 | `OVHai-LLM/llama.cpp` `olala-master` | `llama-cpp-olala` | the `olala` GGUF architecture, its conversion and graph, and the CPU quant-matched floor on an olala checkpoint — the only llama.cpp that loads the published olala GGUFs |projection heads), which neither vLLM nor vLLM-Omni registers |
 | Mistral's vLLM fork for NemoChonk | `mistral5-vllm-fork` | the Mistral Large 5 / NemoChonk architecture, its params.json remap, hybrid layer pattern, DSA indexer, GDP mixer, MXFP4 latent MoE, wide residual and MTP, which upstream vLLM at the parity pin does not register; source reference only on non-Blackwell/Hopper hardware |
-| ggml-org/llama.cpp PR #35028 | `llama-cpp-nemochonk` | the `nemochonk` architecture's GGUF conversion and text graph, which no released llama.cpp defines; an open draft, never a throughput denominator |
+| llama.cpp mainline b13465+ (`nemochonk`) | `llama-cpp-nemochonk` | the `nemochonk` architecture's GGUF conversion, text graph, vision, DSA/sparse attention and MTP head — mainline since PR #35028 merged 2026-12-17 (the pin is its merge commit; MTP-in-GGUF via #35052; first release b13465); Nano 95B-A7B and Flash 422B-A24B, upstream real-weight-tested. `gateable = no` until OUR quant-matched CPU/GGUF floor run lands; never a throughput denominator before that |
 
 <!-- oracle-registry:end -->
 
