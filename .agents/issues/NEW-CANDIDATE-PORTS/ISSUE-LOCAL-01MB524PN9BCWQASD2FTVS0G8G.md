@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MB524PN9BCWQASD2FTVS0G8G
 Title: W9 stage 0 spike: does the 9cca6a3e pin expose an E4M3 compute surface on the P150?
 Row: NEW-CANDIDATE-PORTS
-State: OPEN
+State: CLOSED
 Kind: spike
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-31
 Updated: 2026-12-31
-Closed: -
+Closed: 2026-12-31
 
 ## Problem
 
@@ -34,3 +34,22 @@ The W8 spec ## Owed names the device FP8 compute arm unproven at the substrate p
   `enumeration.md`; spec `nemochonk-nano-tt-w9-device-fp8-spike.md` ## Evidence
   filled. Distributional gate not opened. State stays OPEN for the operator
   to close on review.
+- 2026-12-31 (the operator close — this change): the spike answered its one
+  question GO and the review loop converged. The substrate at tt-metal
+  9cca6a3e893 exposes DataType::FP8_E4M3 (ROW_MAJOR, Blackhole-only) with
+  device typecast in/out; matmul has NO FP8 arm (bfp8_b per-16 data-derived
+  exponents cannot express the fork's per-128 UE8M0 placement); and
+  transformer::sparse_sdpa / sparse_sdpa_msa EXIST at the pin carrying the
+  fork's per-token FP8 + per-128 power-of-two-scale scheme under a 656 B row
+  geometry (vs the fork's 528 B) — their P150 EXECUTABILITY stays owed to the
+  W9 wave's first device run. Measured edges feeding the W9 spec: encode
+  truncates toward zero vs the codec's RNE (1262/4096 bytes), NaN codes
+  decode finite, subnormals flush (max_abs 0.0137), and FP8 readback works
+  only via cpu() + buffer().apply(). The W9 wave spec authors from this GO;
+  host-side quant placement is the parity-preserving design. Review loop:
+  a fresh full review returned PASS conditional on two evidence-prose
+  overclaims (the sdpa-executed claim and the invented failures=128 /
+  byte-identical-restore pair), repaired in f5868b4cb with 39 grep
+  verifications — including correcting the reviewer's own 254 count to the
+  log-supported 240 non-NaN codes. Durable evidence:
+  .agents/evidence/nemochonk-tt-w9-spike-20261231/.
