@@ -1,0 +1,30 @@
+[ 85%] Building CXX object common/CMakeFiles/llama-common.dir/json.cpp.o
+[ 85%] Building CXX object common/CMakeFiles/llama-common.dir/llguidance.cpp.o
+[ 85%] Building CXX object common/CMakeFiles/llama-common.dir/log.cpp.o
+[ 87%] Building CXX object common/CMakeFiles/llama-common.dir/ngram-cache.cpp.o
+[ 87%] Building CXX object common/CMakeFiles/llama-common.dir/ngram-map.cpp.o
+[ 87%] Building CXX object common/CMakeFiles/llama-common.dir/ngram-mod.cpp.o
+[ 88%] Building CXX object common/CMakeFiles/llama-common.dir/peg-parser.cpp.o
+[ 88%] Building CXX object common/CMakeFiles/llama-common.dir/preset.cpp.o
+[ 88%] Building CXX object common/CMakeFiles/llama-common.dir/reasoning-budget.cpp.o
+[ 90%] Building CXX object common/CMakeFiles/llama-common.dir/sampling.cpp.o
+[ 90%] Building CXX object common/CMakeFiles/llama-common.dir/speculative.cpp.o
+[ 92%] Building CXX object common/CMakeFiles/llama-common.dir/subproc.cpp.o
+[ 92%] Building CXX object common/CMakeFiles/llama-common.dir/trie.cpp.o
+[ 92%] Building CXX object common/CMakeFiles/llama-common.dir/unicode.cpp.o
+[ 94%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/lexer.cpp.o
+[ 94%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/parser.cpp.o
+[ 94%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/runtime.cpp.o
+[ 96%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/value.cpp.o
+[ 96%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/string.cpp.o
+[ 96%] Building CXX object common/CMakeFiles/llama-common.dir/jinja/caps.cpp.o
+[ 98%] Linking CXX shared library ../bin/libllama-common.so
+[ 98%] Built target llama-common
+[100%] Building CXX object tools/llama-bench/CMakeFiles/llama-bench-impl.dir/llama-bench.cpp.o
+[100%] Linking CXX shared library ../../bin/libllama-bench-impl.so
+[100%] Built target llama-bench-impl
+[100%] Building CXX object tools/llama-bench/CMakeFiles/llama-bench.dir/main.cpp.o
+[100%] Linking CXX executable ../../bin/llama-bench
+[100%] Built target llama-bench
+gmake: *** No rule to make target 'llama-cli'.  Stop.
+BUILD EXIT: 2

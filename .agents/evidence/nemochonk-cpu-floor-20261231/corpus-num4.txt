@@ -1,0 +1,4 @@
+In 2026 the model ran 123456789 trials at 3.14159 ms each.
+Scores: 007 42 1337 90000 and 12,345,678.
+Temperature 0.7 vs 0.70 vs 000.500 differences.
+Version 2.4.1 build 13465 rev 80ca635e1

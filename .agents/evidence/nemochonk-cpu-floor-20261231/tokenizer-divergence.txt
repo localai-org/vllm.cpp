@@ -1,0 +1,10 @@
+--- corpus line 1: The capital of France is Paris. The capital of Italy is
+llamacpp: [1, 2599, 9056, 1398, 10188, 1460, 13125, 1046, 1879, 9056, 1398, 36096, 1460]
+--- corpus line 2: Question: What is the capital of France? Answer in one short sentence.
+llamacpp: [1, 17483, 1058, 8217, 1460, 1327, 9056, 1398, 10188, 1063, 7639, 1320, 2906, 9210, 32276, 1046]
+--- corpus line 3: NemoChonk Nano is a 95B-parameter mixture-of-experts model with 7B active parameters per token.
+llamacpp: [1, 1078, 10255, 2914, 38551, 101371, 1460, 1263, 1032, 2882, 1066, 1045, 3869, 50388, 20951, 20256, 135948, 3871, 1724, 1032, 1055, 1066, 9836, 9675, 1684, 11435, 1046]
+--- corpus line 4: def add(a, b): return a + b
+llamacpp: [1, 2884, 2867, 6644, 1044, 1308, 4441, 1919, 1263, 1677, 1308]
+--- corpus line 5: Les modèles de langage traitent les jetons, pas les mots.
+llamacpp: [1, 9101, 36309, 1291, 65592, 19132, 1295, 1943, 41630, 3001, 1044, 3062, 1943, 35554, 1046]

@@ -1,0 +1,3 @@
+load 3.7 s, arch NemoChonkForCausalLM, peak RSS 28.0 GB
+greedy ids (12): 17483 1058 8217 1460 1327 9056 1398 10188 1063 7639 1058 109762
+decoded: Question: What is the capital of France? Answer: Capt

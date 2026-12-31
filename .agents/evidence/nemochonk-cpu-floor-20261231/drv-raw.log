@@ -1,0 +1,2 @@
+load 2.5 s, arch NemoChonkForCausalLM, peak RSS 28.0 GB
+rep 1: prefill 512 tokens in 4672.82 s = 0.11 t/s (peak RSS 73.6 GB)

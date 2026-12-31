@@ -1,0 +1,3 @@
+[13:24:16] --- B1' ours RAW prefill 512 x3 reps, one process, taskset 96-127, threads 32
+[13:24:16] quiet-gate: loadavg 1.85 2.12 2.14 heavy: 
+[13:29:21] NUMA sample (numa-vllmcpp-raw.txt): rss=41GiB file-backed pages N0=29781(16.6%) N1=60912(34.0%) N2=48587(27.2%) N3=39627(22.1%) total=178907 ALL pages N0=29781(4.4%) N1=60912(8.9%) N2=48587(7.1%) N3=543031(79.6%) total=682311 

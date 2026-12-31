@@ -1,0 +1,11 @@
+ERROR: build-windows-release.ps1: injected fake-tool contract failed: Possible reasons for this include:
+  * You misspelled a built-in dotnet command.
+  * You intended to execute a .NET program, but dotnet--NoProfile does not exist.
+  * You intended to run a global tool, but a dotnet-prefixed executable with this name could not be found on the PATH.
+Could not execute because the specified command or file was not found.
+[31;1mException: [0m/home/lu_zero/Sources/vllm.cpp/scripts/build-windows-release.ps1:39[0m
+[31;1m[0m[36;1mLine |[0m
+[31;1m[0m[36;1m[36;1m  39 | [0m         [36;1mthrow "$Program exited with status $exitCode"[0m
+[31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m     | [31;1m         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~[0m
+[31;1m[0m[36;1m[36;1m[0m[36;1m[0m[36;1m[31;1m[31;1m[36;1m     | [31;1m/opt/dotnet-sdk-bin-10.0/dotnet exited with status 1[0m
+

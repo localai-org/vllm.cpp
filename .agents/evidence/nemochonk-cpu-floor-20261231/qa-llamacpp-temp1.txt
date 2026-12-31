@@ -1,0 +1,4 @@
+ Question: What is the capital of France? Answer:I'll respond to user: "Question: What is the capital of France? Answer:" Should simply respond Paris. Should consider perhaps User expects completion. I should output "Paris". No need extra. Ensure no weird. Respond concise.
+> EOF by user
+
+

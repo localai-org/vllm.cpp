@@ -1,0 +1,4 @@
+line 1: IDENTICAL
+line 2: IDENTICAL
+line 3: IDENTICAL
+line 4: IDENTICAL

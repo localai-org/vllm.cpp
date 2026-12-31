@@ -1,0 +1,6 @@
+[644/648] Building CXX object examples/CMakeFiles/vllm-bench.dir/bench/main.cpp.o
+[645/648] Building CXX object CMakeFiles/vllm.dir/src/vt/ops.cpp.o
+[646/648] Linking CXX static library libvllm.a
+[647/648] Linking CXX executable examples/tokenize
+[648/648] Linking CXX executable examples/vllm-bench
+VLLM BUILD EXIT: 0

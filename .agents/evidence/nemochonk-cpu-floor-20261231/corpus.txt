@@ -1,0 +1,5 @@
+The capital of France is Paris. The capital of Italy is
+Question: What is the capital of France? Answer in one short sentence.
+NemoChonk Nano is a 95B-parameter mixture-of-experts model with 7B active parameters per token.
+def add(a, b): return a + b
+Les modèles de langage traitent les jetons, pas les mots.

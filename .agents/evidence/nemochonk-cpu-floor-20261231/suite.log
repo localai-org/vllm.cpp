@@ -1,0 +1,28 @@
+[12:14:33] === suite start: llama.cpp 80ca635e1 / vllm.cpp 90979a9fb
+[12:14:33] --- A1 llama-bench RAW (taskset 96-127, t32, p512 n128 r3)
+[12:14:33] quiet-gate: loadavg 2.52 7.72 5.87 | heavy: 
+[12:14:53] NUMA sample (numa-llamacpp-raw.txt): rss=61GiB file-backed pages N0=196018(24.7%) N1=123964(15.6%) N2=245995(31.0%) N3=226533(28.6%) total=792510 ALL pages N0=254007(16.6%) N1=162029(10.6%) N2=436049(28.5%) N3=676255(44.2%) total=1528340 
+[12:15:54] A1 exit=0 gb-raw.json: 2525 bytes
+[12:15:54] quiet-gate: loadavg 21.44 11.86 7.44 | heavy: 
+[12:15:54] --- A2 llama-bench INTERLEAVE (numactl --cpunodebind=3 --interleave=0-3)
+[12:15:54] quiet-gate: loadavg 21.44 11.86 7.44 | heavy: 
+[12:16:10] NUMA sample (numa-llamacpp-int.txt): rss=53GiB file-backed pages N0=196030(24.7%) N1=123976(15.6%) N2=246004(31.0%) N3=226500(28.6%) total=792510 ALL pages N0=271628(20.5%) N1=181470(13.7%) N2=433106(32.7%) N3=437772(33.1%) total=1323976 
+[12:17:07] A2 exit=0 gb-int.json: 2523 bytes
+[12:17:07] quiet-gate: loadavg 24.79 14.31 8.58 | heavy:  400 ps;
+[12:17:07] --- A3 llama.cpp greedy QA (raw pin)
+[12:17:31] A3 exit=0
+ Question: What is the capital of France? Answer:I need respond to user: "Question: What is the capital of France? Answer:" I'll provide Paris. Should consider context? Simple factual. I should respond concise: Paris. Could say "Paris." No need extra. Ensure
+> EOF by user
+
+
+[12:17:31] --- B1 vllm-bench RAW x3 (taskset 96-127, threads 32, p~512 n128 c1)
+[12:17:31] quiet-gate: loadavg 19.23 13.77 8.55 | heavy: 
+[12:18:01] NUMA sample (numa-vllmcpp-raw.txt): rss=52GiB file-backed pages N0=104752(53.6%) N1=17397(8.9%) N2=55109(28.2%) N3=18042(9.2%) total=195300 ALL pages N0=175000(11.4%) N1=87184(5.7%) N2=410063(26.7%) N3=862308(56.2%) total=1534555 
+[12:20:25] B1 rep1 exit=1
+[12:22:24] B1 rep2 exit=1
+[12:24:58] B1 rep3 exit=1
+[12:24:58] quiet-gate: loadavg 6.19 6.70 6.97 | heavy: 
+[12:24:58] --- B2 vllm-bench INTERLEAVE x3 (numactl --cpunodebind=3 --interleave=0-3)
+[12:24:58] quiet-gate: loadavg 6.19 6.70 6.97 | heavy: 
+[12:25:28] NUMA sample (numa-vllmcpp-int.txt): rss=45GiB file-backed pages N0=105496(60.0%) N1=22083(12.6%) N2=10826(6.2%) N3=37361(21.3%) total=175766 ALL pages N0=404536(29.5%) N1=321124(23.4%) N2=309868(22.6%) N3=336405(24.5%) total=1371933 
+[12:27:09] B2 rep1 exit=1
