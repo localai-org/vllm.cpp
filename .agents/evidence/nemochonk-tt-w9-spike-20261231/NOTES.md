@@ -6,13 +6,18 @@ W9 device-FP8 wave could build on?
 
 ## Verdict: GO — an E4M3 surface exists, with three recorded sharp edges
 
-An `FP8_E4M3` storage dtype, an in/out `typecast` arm, and — decisively — the
-`transformer::sparse_sdpa` / `sparse_sdpa_msa` ops ("Sparse MLA prefill
-(DeepSeek DSA), **Blackhole single-chip**") with `SparseKVFormat::FP8_E4M3`
-and `SCALED_FP8` all exist at pin `9cca6a3e893` and all executed on the P150
-(UMD reports `architecture: blackhole`). The full surface table with
-file:line citations, including the absences (no FP8 arm in matmul, no binary
-eltwise, MX = Quasar-only), is `enumeration.md` beside this file.
+An `FP8_E4M3` storage dtype and an in/out `typecast` arm executed on the
+P150, as did the `bfp8_b` matmul probe (UMD reports
+`architecture: blackhole`). The `transformer::sparse_sdpa` /
+`sparse_sdpa_msa` ops ("Sparse MLA prefill (DeepSeek DSA), **Blackhole
+single-chip**") with `SparseKVFormat::FP8_E4M3` and `SCALED_FP8` EXIST at
+pin `9cca6a3e893` (`sparse_sdpa.hpp:14-18,57-61`; `sparse_sdpa_msa.cpp:63`
+`q_is_fp8`) but did NOT execute here: no sdpa/sparse op appears in any
+shipped run log — only `typecast` and `matmul` ran. sdpa executability is
+therefore owed to the W9 wave's first device run (## Owed). The full
+surface table with file:line citations, including the absences (no FP8 arm
+in matmul, no binary eltwise, MX = Quasar-only), is `enumeration.md`
+beside this file.
 
 GO does not land anything (spec §Scope). The wave spec authors against the
 constraints below.
@@ -31,8 +36,12 @@ constraints below.
    (`float8.cpp` "HW does not support FP8 subnormals"). Consequence: a W9 arm
    that quantizes ON DEVICE cannot byte-match the W8 oracle bytes; parity
    keeps the quant host-side (the standing W8 dequantized composition) or the
-   gate is re-baselined. Device-side DECODE, by contrast, is byte-exact:
-   **normal-domain max_abs = 0** over all 256 codes × 16 copies.
+   gate is re-baselined. Device-side DECODE, by contrast, is byte-exact
+   across the 240 non-NaN normal-domain codes — the 242 normal-domain codes
+   less the two NaN codes 0x7F/0xFF, which are normal-domain and mismatch
+   (edge 2 below). The printed **normal-domain max_abs = 0** is literal: a
+   NaN comparison never moves max_abs. The 14 subnormal codes diverge by
+   design (flushed; max_abs 0.0137 in the table below).
 2. **The NaN codes decode wrong.** Device decode of `0x7F`/`0xFF` yields
    **±511.75 finite**, not NaN. tt's own host codec and the in-tree codec both
    produce NaN at 0x7F. Anything reading FP8 rows containing the NaN code
@@ -59,7 +68,7 @@ in-tree codec `vt::F8E4M3ToF32` / `vt::F32ToF8E4M3`):
 
 | direction | measure | value |
 |---|---|---|
-| decode (byte→f32) | normal-domain max_abs vs codec | **0** (exact, all 256 codes × 16) |
+| decode (byte→f32) | normal-domain max_abs vs codec | **0** (exact across the 240 non-NaN normal codes × 16; the 2 NaN codes mismatch — edge 2) |
 | decode | subnormal-domain max_abs | 0.0137; 224/224 slots flushed to zero (14 codes × 16) |
 | decode | NaN-code behavior | 0x7F→511.75, 0xFF→-511.75 (NOT NaN) |
 | encode (f32→byte) | byte mismatches vs codec | **1262/4096** (truncation; ties round down) |
@@ -109,22 +118,34 @@ probe_matmul_bfp8
 `507f656172e27a8f00473078421c9deccae41bbfdc267a1abcd5441970f2162a`.
 Environment: KMD 2.11.1, firmware bundle 19.15.0, 1 chip, IOMMU on.
 
-Run logs (in this directory): `device-run6.log` is the FINAL probe2
-(both directions, the numbers above); `device-run.log` carries the run-1
-clean decode + the IMP-MUTATE corrupted run + the probe3 PASS;
-`device-run3.log` / `device-run4.log` / `device-run5.log` are the three
-readback-mechanism attempts (see the finding below).
+Run logs (in this directory): `device-run6-final-probe2.log` is the FINAL
+probe2 (both directions, the numbers above);
+`device-run1-clean-mutate-probe3.log` carries the run-1 clean decode + the
+IMP-MUTATE corrupted run + the probe3 PASS;
+`device-run3-getshard-segv.log` / `device-run4-downstream-op-segv.log` /
+`device-run5-vals-move-segv.log` are the three readback-mechanism attempts
+(see the finding below).
 
 ## IMP-MUTATE adaptation (the probe can fail)
 
 The probe's own comparison was corrupted in a scratch build and shown to
 flag: `want` for byte 0x38 in the decode comparison was replaced by
-`want + 1.0f` (one perl substitution into the source, rebuilt, restored,
-rebuilt — the restored binary verified byte-identical to the pre-mutation
-binary). The corrupted run (inside `device-run.log`) reports
-`DECODE MISMATCH byte=0x38 want=2 got=1` 16× and exits
-`probe2 FAIL: failures=128` — the probe detects a wrong answer. The restored
-clean run passes the decode comparison. Probe3's PASS is likewise produced by
+`want + 1.0f` (one perl substitution into the source, rebuilt). The
+corrupted run (inside `device-run1-clean-mutate-probe3.log`) prints the
+seeded `DECODE MISMATCH byte=0x38 want=2 got=1` 16 times (log :131-176) and
+moves decode `normals_max_abs` 0 → 1 (:179; the clean run prints 0 at :91)
+— the probe detects a wrong answer. Its encode phase then aborts at the
+pre-fix `to_vector` readback TT_FATAL before any failures total prints
+(`probe2-corrupt exit=134`, log :180-196): no `failures=` total exists for
+the corrupted run. Clean run 1 aborts at the same TT_FATAL (that is the
+readback finding below), so the mutation evidence is the decode-side
+movement, not an exit-code change. The corrupted variant was built from the
+pre-readback-fix source: the surviving pre-mutation binary is
+`probe_elementwise_clean` in the scratch build dir,
+`fa1c29c114a596b1494fa35d5e55fc082d1bfe2e585400ea6af015db0053bab8`, versus
+final `515320b7…` above — the difference is the post-mutation readback fix,
+and the restore was not sha-recorded at run time, so no
+byte-identical-restore claim is made. Probe3's PASS is likewise produced by
 the same comparison structure; its `max_abs=0` would flip to mechanism-scale
 under any seeded corruption of the double reference.
 
@@ -165,6 +186,21 @@ codec and a CPU double), per spec §Gates.
 
 ## Owed beyond this report
 
-None (spec §Oed). The W9 wave spec owns: the SCALED_FP8 geometry adaptation,
-the truncation-vs-RNE quant placement decision, and the NaN-code handling
-policy.
+None owed beyond this report (spec §Owed). The W9 wave spec owns: the
+SCALED_FP8 geometry adaptation, the truncation-vs-RNE quant placement
+decision, the NaN-code handling policy, and the sdpa executability
+measurement — no `sparse_sdpa` op ran in this spike; that is the wave's
+first device run.
+
+## Errata
+
+The `85cfef14c` commit body says the scratch probe sources live under
+`spikes/nemochonk-tt-w9-fp8/`; that path is wrong. The sources live in this
+evidence directory (`.agents/evidence/nemochonk-tt-w9-spike-20261231/`),
+which is the actual and spec-conformant location (spec ## Evidence:
+"scratch, inside this evidence directory, built by an explicit
+standalone-CMake invocation, registered nowhere"). Landed messages cannot
+change, so the correction lives here. The same body's "restores
+byte-identical" phrase is corrected by §IMP-MUTATE above: the restore was
+not sha-recorded, and the final binary differs from the pre-mutation one by
+the readback fix.

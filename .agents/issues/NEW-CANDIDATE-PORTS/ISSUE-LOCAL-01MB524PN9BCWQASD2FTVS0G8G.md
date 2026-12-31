@@ -19,8 +19,12 @@ The W8 spec ## Owed names the device FP8 compute arm unproven at the substrate p
 - 2026-12-31 (this branch): **GO** — measured, probes 1-3 all ran. Surface
   exists: `FP8_E4M3` storage + device `typecast` in/out + `sparse_sdpa` /
   `sparse_sdpa_msa` `FP8_E4M3`/`SCALED_FP8` (DeepSeek DSA, Blackhole
-  single-chip); generic `matmul` has no FP8 arm. Device E4M3 decode is
-  byte-exact vs the in-tree codec for all normal codes (max_abs 0); device
+  single-chip); generic `matmul` has no FP8 arm. Only `typecast` and the
+  `bfp8_b` `matmul` executed; the sdpa ops' executability is unmeasured (no
+  sdpa/sparse op in any shipped log) — the W9 wave's first device run.
+  Device E4M3 decode is byte-exact vs the in-tree codec across the 240 non-NaN
+  normal-domain codes (max_abs 0; the two NaN codes are
+  normal-domain and mismatch — the ±511.75 anomaly disclosed below); device
   ENCODE truncates toward zero (1262/4096 bytes differ vs RNE) and overflows
   to the NaN code 0x7F; NaN codes decode as ±511.75; bfp8_b per-16 exponents
   (7.08e-06 roundtrip) cannot carry the fork's per-128 UE8M0 placement

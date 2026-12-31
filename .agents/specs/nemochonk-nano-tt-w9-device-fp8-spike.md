@@ -121,8 +121,14 @@ both directions, and the DeepSeek DSA attention op
 accepts `FP8_E4M3` and `SCALED_FP8` rows — per-token packed FP8 with
 per-128-group power-of-two FP32 scales, the fork's own scheme
 (`sparse_sdpa.hpp:57-61`); generic `matmul` has NO FP8 arm (bfp8_b only).
-Measured: device E4M3 decode is byte-exact against the in-tree codec for
-every normal code (max_abs 0); device E4M3 ENCODE truncates toward zero where
+Executed on the P150: `typecast` (both directions) and the `bfp8_b`
+`matmul` only. The sdpa ops' executability is unmeasured — no sdpa/sparse
+op appears in any shipped run log; it is the W9 wave's first device run
+(## Owed).
+Measured: device E4M3 decode is byte-exact against the in-tree codec across
+the 240 non-NaN normal-domain codes (max_abs 0; the two NaN codes are
+normal-domain and mismatch, disclosed next); device E4M3 ENCODE truncates
+toward zero where
 the codec is RNE (1262/4096 bytes differ on the probe fixture) and overflows
 to the NaN code 0x7F; NaN codes 0x7F/0xFF decode as ±511.75 finite;
 bfp8_b's per-16 data-derived exponents (roundtrip max_abs 7.08e-06 on the
@@ -134,4 +140,8 @@ for the W9 wave: parity requires quant host-side (or a re-baselined device
 quant gate); the SCALED_FP8 row scheme is the natural surface, under a
 geometry adaptation. The distributional-gate question was not opened. IMP-MUTATE:
 the probe's decode comparison was corrupted in a scratch build and flagged
-(`byte=0x38 want=2 got=1`, FAIL), then restored byte-identical (PASS).
+(`byte=0x38 want=2 got=1`, 16×, with decode max_abs moving 0 → 1), then
+aborted at its encode readback (`exit=134`) before printing a failures
+total; the corrupted and final binaries differ by the post-mutation
+readback fix (`probe_elementwise_clean` `fa1c29c1…` vs `515320b7…`), and
+the restore was not sha-recorded (NOTES §IMP-MUTATE).
