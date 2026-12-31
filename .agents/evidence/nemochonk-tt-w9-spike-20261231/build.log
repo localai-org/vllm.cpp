@@ -1,0 +1,11 @@
+ninja: Entering directory `/tmp/nemochonk-tt-w9-build'
+[1/4] Building CXX object CMakeFiles/probe_elementwise_fp8.dir/probe_elementwise_fp8.cpp.o
+[2/4] Linking CXX executable probe_elementwise_fp8
+[3/4] Building CXX object CMakeFiles/probe_matmul_bfp8.dir/probe_matmul_bfp8.cpp.o
+[4/4] Linking CXX executable probe_matmul_bfp8
+ninja: Entering directory `/tmp/nemochonk-tt-w9-build'
+[1/2] Building CXX object CMakeFiles/probe_elementwise_fp8.dir/probe_elementwise_fp8.cpp.o
+[2/2] Linking CXX executable probe_elementwise_fp8
+ninja: Entering directory `/tmp/nemochonk-tt-w9-build'
+[1/2] Building CXX object CMakeFiles/probe_elementwise_fp8.dir/probe_elementwise_fp8.cpp.o
+[2/2] Linking CXX executable probe_elementwise_fp8
