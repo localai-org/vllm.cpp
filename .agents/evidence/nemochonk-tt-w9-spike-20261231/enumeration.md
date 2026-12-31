@@ -52,8 +52,11 @@ targets is the arch it names. MX formats are out.
   tensor aborts (`"Unsupported data type for to_vector: got DataType::FP8_E4M3,
   expected: DataType::UINT8"`, `tt_metal/impl/tensor/host_tensor_factory.cpp:220`
   @ pin, hit live in the first probe2 run). Byte-exact readback goes through
-  `host_tensor().buffer().get_shard(MeshCoordinate)` → `HostBuffer::view_bytes()`
-  — what the fixed probe 2 does.
+  `cpu()` then `host_tensor().buffer().apply(...)`, pulling
+  `HostBuffer::view_bytes()` per shard inside the callback — what the fixed
+  probe 2 does (`probe_elementwise_fp8.cpp:132-145`); the direct
+  `buffer().get_shard(MeshCoordinate)` route SEGFAULTS on the `cpu()`'d
+  tensor (`device-run3-getshard-segv.log`).
 - The host E4M3 codec shipped at the pin is E4M3FN with the HW semantics
   already mirrored host-side: no inf (clamp to ±448 = 0x7E/0xFE), canonical NaN
   only at 0x7F, subnormals flushed to zero on encode —
