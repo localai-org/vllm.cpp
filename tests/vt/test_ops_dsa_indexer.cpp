@@ -1090,3 +1090,103 @@ TEST_CASE("dsa_indexer_logits FP8: the fp8_ds_mla row is [K|V|4 scales] and dequ
     }
   }
 }
+
+TEST_CASE("dsa_indexer_logits FP8: the pin-mapped SCALED_FP8 row composes "
+          "byte-exactly and the scale window helpers pin the floor lift") {
+  // The W9 stage-1 mapping decision, pinned at the helper (fp8_kv.h): the fork
+  // row maps into the pin's packed row as [V fp8 latent + zero pad | 4 scales
+  // | K bf16 tail] at head_size 256 -> v_dim 512 / K_DIM 768 = 1040 B. The
+  // expected values are computed here from f32 math and the tree codec, not
+  // from a second copy of the composition.
+  constexpr int kHeadSize = 256;
+  constexpr int kForkBytes = 528;
+  constexpr int kPinBytes = 1040;
+  static_assert(vt::Fp8DsMlaForkRowBytes(kHeadSize) == kForkBytes, "fork row bytes");
+  static_assert(vt::Fp8DsMlaPinRowBytes(kHeadSize) == kPinBytes, "pin row bytes");
+  static_assert(vt::kFp8DsMlaPinScaleFloor == 0x1p-23, "the pin window floor");
+  static_assert(vt::kFp8DsMlaPinBlockMax == 57344.0, "448 * 2^7");
+  // The floor lift: the fork's default 0.0 lifts to 2^-23; a larger config
+  // floor wins; exactly the window floor stays itself.
+  CHECK(vt::Fp8DsMlaEffectiveScaleFloor(0.0) == 0x1p-23);
+  CHECK(vt::Fp8DsMlaEffectiveScaleFloor(1e-4) == 1e-4);
+  CHECK(vt::Fp8DsMlaEffectiveScaleFloor(0x1p-23) == 0x1p-23);
+
+  const std::vector<float> k = RandF32(kHeadSize, 23u);
+  const std::vector<float> v = RandF32(kHeadSize, 29u);
+  std::vector<uint8_t> fork(kForkBytes, 0x5Au);
+  vt::WriteFp8DsMlaRow(k.data(), v.data(), kHeadSize, /*scale_floor=*/0.0f,
+                       fork.data());
+  std::vector<uint8_t> pin(kPinBytes, 0xA5u);
+  vt::ComposePackedScaledFp8Row(fork.data(), kHeadSize, pin.data());
+
+  // Latent: the fork row's V payload verbatim, then zeros to v_dim 512.
+  CHECK(std::memcmp(pin.data(), fork.data() + kHeadSize, kHeadSize) == 0);
+  for (int i = kHeadSize; i < 2 * kHeadSize; ++i) CHECK(pin[static_cast<size_t>(i)] == 0u);
+  // Scales: the V slots verbatim bit-for-bit, then 1.0f pad slots.
+  const float* fork_scales = reinterpret_cast<const float*>(fork.data() + 2 * kHeadSize);
+  const float* pin_scales = reinterpret_cast<const float*>(pin.data() + 2 * kHeadSize);
+  for (int g = 0; g < 2; ++g) {
+    CHECK(std::memcmp(&pin_scales[g], &fork_scales[2 + g], sizeof(float)) == 0);
+  }
+  for (int g = 2; g < 4; ++g) {
+    uint32_t one = 0;
+    std::memcpy(&one, &pin_scales[g], sizeof(one));
+    CHECK(one == 0x3F800000u);
+  }
+  // Tail: K decoded EXACTLY into bf16 — an fp8-grid value times a power-of-two
+  // scale fits bf16's 8 significand bits, so bf16(dequant) is the value the
+  // bf16 consumer reads back.
+  const uint16_t* tail = reinterpret_cast<const uint16_t*>(pin.data() + 512 + 16);
+  for (int d = 0; d < kHeadSize; ++d) {
+    const float want = vt::F8E4M3ToF32(fork[static_cast<size_t>(d)]) *
+                       fork_scales[d / 128];
+    CHECK(tail[d] == vt::F32ToBF16(want));
+  }
+  // The composed row passes the consumer-side window check; the fork row
+  // passes the writer-side one.
+  CHECK(vt::PackedScaledFp8RowScalesInWindow(pin.data(), 512));
+  CHECK(vt::Fp8DsMlaForkRowScalesInWindow(fork.data(), kHeadSize));
+
+  // The silent-zero trap the floor lift removes, at the group level: a
+  // deep-underflow group at the fork's default floor 0 quantizes to a scale
+  // ~2^-70, BELOW the pin window — the pin kernel would flush it to a silent
+  // zero (stage-1 swept table) — while the LIFTED floor yields exactly 2^-23,
+  // in-window, with bytes that flush to zero through BOTH arms' codecs, so the
+  // dequantized values the two arms read stay identical.
+  const std::vector<float> tiny(128, 1e-30f);
+  std::vector<uint8_t> bytes_low(128, 0u);
+  float scale_low = 0.0f;
+  vt::QuantE4m3Ue8m0Groups(tiny.data(), 128, 128, /*amax_floor=*/0.0f,
+                           bytes_low.data(), &scale_low);
+  CHECK(scale_low < vt::kFp8DsMlaPinScaleFloor);
+  CHECK_FALSE(vt::PackedScaledFp8RowScalesInWindow(
+      [&] {
+        std::vector<uint8_t> r(1040, 0u);
+        std::memcpy(r.data() + 512, &scale_low, sizeof(scale_low));
+        return r;
+      }()
+          .data(),
+      512));
+  std::vector<uint8_t> bytes_lifted(128, 0u);
+  float scale_lifted = 0.0f;
+  vt::QuantE4m3Ue8m0Groups(
+      tiny.data(), 128, 128,
+      static_cast<float>(448.0 * vt::Fp8DsMlaEffectiveScaleFloor(0.0)),
+      bytes_lifted.data(), &scale_lifted);
+  CHECK(scale_lifted == static_cast<float>(vt::kFp8DsMlaPinScaleFloor));
+  for (const uint8_t b : bytes_lifted) CHECK(b == 0u);  // below e4m3's min subnormal
+  CHECK(vt::F8E4M3ToF32(bytes_lifted[0]) * scale_lifted == 0.0f);
+
+  // And the mutation detector's shape: corrupting one REAL scale slot makes
+  // the composed row fail the window check only when the corruption leaves the
+  // window; the pad slots are benign (their latent is zero bytes), which the
+  // stage-1 mapping table records as the pad's benign-correct property.
+  std::vector<uint8_t> corrupt = pin;
+  const float broken = 1e30f;  // any out-of-window scale: the check must fire
+  std::memcpy(corrupt.data() + 512, &broken, sizeof(broken));
+  CHECK_FALSE(vt::PackedScaledFp8RowScalesInWindow(corrupt.data(), 512));
+  std::vector<uint8_t> corrupt_pad = pin;
+  const float pad_broken = 3.0f;
+  std::memcpy(corrupt_pad.data() + 512 + 2 * 4, &pad_broken, sizeof(pad_broken));
+  CHECK(vt::PackedScaledFp8RowScalesInWindow(corrupt_pad.data(), 512));
+}

@@ -17,3 +17,21 @@ The W8 spec ## Owed names the device FP8 compute arm: the TT ops receive DEQUANT
 ## Resolution
 
 -
+- 2027-01-01 (stage 2, CPU half): the byte path LANDS on both arms — the
+  cache-write floor lifts to the pin window floor 2^-23 at BOTH arms' write
+  sites (the fork's own 2^-23 knob configuration; `test_nemochonk_forward`
+  stays 60,772|60,772 so the lift moved no recorded CPU output), block max
+  |x| > 57344 refuses by name (the owed clamp-or-refuse decision: refusal),
+  the TT cache write composes the stage-1-proved 1040 B packed SCALED_FP8
+  row, and the consumer runs `kDsaSparseSdpa` (the probe-executed
+  `transformer::sparse_sdpa`) instead of the staging dequant. Red-first
+  captured (dequant fallback via census deltas, missing geometry refusal,
+  missing byte path); the three-mutation set is red with sha-verified
+  restores; bands measured per the W4 policy (worst 5.99e-4, band 1e-3);
+  `test_nemochonk_tt` 9 cases / 118 assertions, CPU tiers exact, records
+  green. Evidence
+  `.agents/evidence/nemochonk-tt-w9-stage2-20270101/`. The issue STAYS
+  OPEN: the device windows are QUEUED (the card leg gates the TT-vs-CPU
+  token gate at these bands and owns the select_plan observation), stage 3
+  (the decode FP8-direct consumer) and stage 4 (the real-weights anchor)
+  remain.

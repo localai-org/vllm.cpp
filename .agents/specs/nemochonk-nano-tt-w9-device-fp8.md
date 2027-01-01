@@ -494,3 +494,76 @@ the report; probe sources and CMakeLists are scratch, registered nowhere;
   full pre-edit preflight ran to completion with only the recorded
   environmental `check-windows-portability` pwsh failure and 6
   environment skips (no arm/cuda/triton toolchains).
+
+## Evidence — stage 2 (2027-01-01)
+
+Directory `.agents/evidence/nemochonk-tt-w9-stage2-20270101/` (NOTES.md is
+the report: the three design decisions, the consumer seam, the red capture
+table, the mutation table with sha-verified restores, the band table, the
+device observation; `red-capture.log`, `mut1-scale-corrupt.log`,
+`mut2-floor-skip.log`, `mut3-call-site-delete.log`, the CPU-tier and
+full-suite logs, `preflight-pre-edit.log`).
+
+- **The byte path LANDS on both arms.** Both cache-write call sites
+  (`nemochonk_forward.cpp:666-699`, `nemochonk_tt_forward.cpp`) lift the
+  scale floor to the pin window floor 2^-23 (`vt::Fp8DsMlaEffectiveScaleFloor`,
+  fp8_kv.h — the fork's own `dsa_fp8_kv_cache_scale_floor = 2^-23`
+  configuration, stage-1-measured window-safe) and refuse block max
+  |x| > 57344 BY NAME (the stage-1 clamp-or-refuse decision owed to stage 2:
+  refusal, because a clamp is a silent lossy rewrite the fork does not
+  perform). The TT cache write composes the pin's packed SCALED_FP8 row
+  (`vt::ComposePackedScaledFp8Row`, fp8_kv.h — 1040 B at the mapped head_dim
+  256: V latent verbatim + zero pad, V scales verbatim + 1.0 pad slots, K
+  decoded exactly into the bf16 tail) and the consumer runs
+  `kDsaSparseSdpa` — the op the stage-1 probe EXECUTED — instead of the
+  staging dequant; the paged-cache write and the gather-attention read stay
+  only on the non-FP8 branch (case 5's census deltas assert zero of them on
+  the FP8 path).
+- **The op** (`kDsaSparseSdpa`, appended before `kCount`): the dispatch
+  wrapper validates the pin's unchecked producer preconditions and the scale
+  window per cached row (the skip-the-floor mutation's detector); the CPU
+  reference (cpu_dsa_sparse_sdpa.cpp) runs the fork consumer's own math on
+  the decoded bytes with the ONE bf16 store the pin's output dtype makes;
+  the TT kernel (tenstorrent_sparse_sdpa.cpp, its own TU in the object
+  library) stages q bf16 / kv bytes verbatim / indices u32 and calls
+  `transformer::sparse_sdpa(v_dim 512, SCALED_FP8)`.
+- **The geometry guard refuses BY NAME** at head_dim != 256 on the TT arm
+  (case 5b: hd 384 passes the fork row-format check and is refused; the CPU
+  arm still serves it — its shape surface is unchanged, pinned by the same
+  case).
+- **Red-first**: the three cases were captured red on the pre-change tree
+  for the intended reasons — the dequant fallback detected by the census
+  deltas (case 5), the missing geometry refusal (case 5b), the missing byte
+  path (case 5c) — `red-capture.log`.
+- **Mutation set (focused gate, sha-verified restores)**: corrupt the
+  composed V scales → case 5 RED at 4.74e-2/4.81e-2 vs the 1e-3 band; skip
+  the floor at both call sites → case 5c RED on the named window refusal
+  (`the cache-write floor did not lift (the pin kernel would flush it to a
+  silent zero)`); delete the production consumer call site → case 5 RED on
+  tokens AND the census (the reachability case; the registry case-1 fixture
+  has no DSA blocks, so the FP8 `**` fixture is this stage's
+  tiny-checkpoint reachability case).
+- **Gates**: `test_nemochonk_tt` 9 cases / 118 assertions (grew by the
+  stage-2 cases; every non-FP8 case's assertions unchanged); the pin-row
+  unit gate grew `test_ops_dsa_indexer` to 15/2474; CPU tiers EXACT:
+  `test_nemochonk` 330|330, `test_nemochonk_forward` 60,772|60,772 (the
+  floor lift moved no recorded CPU output), `test_model_registry` 1299|1299;
+  records gates green after repairing ONE anchor this change's
+  op_provider.cpp edit shifted (backend-matrix DFLASH2-STAGE-A
+  `:759` → `:761` — the record edit rides this change).
+- **Bands (W4 policy, measured loose-first then tightened)**: the rig runs
+  the registered CPU reference on both sides, so the band measures the
+  composition's own rounding points — the bf16 q staging and the op's bf16
+  output store, both fork-native. Measured worst 5.9855e-4 (case 5, step 0)
+  and 3.47e-4 (case 5c); band 1e-3 (1.67x). NOT the probe's strict bar.
+  Tokens exact at every step of every case.
+- **Device windows stay QUEUED**; the stage-2 card leg (the token-exact
+  TT-vs-CPU gate at these bands, tightened by its owner) runs in a later
+  window. One raw data point recorded for the window owner, NOT a
+  measurement: an un-ritualed accidental resolution to the real TT kernel
+  crashed in `SparseSDPAProgramFactory::select_plan` at program-cache lookup
+  before any kernel ran (`ShapeBase[] index out of range. 2 not in [-4, 2)`)
+  on a call the probe's phases did not cover (bf16 q, S=12, topk 8 vs the
+  probe's fp8 q, S=64).
+- **The environment gates stay PENDING** (`.env` absent, first use; no gate
+  this stage must pass needs a value — reported per policy, not assumed).

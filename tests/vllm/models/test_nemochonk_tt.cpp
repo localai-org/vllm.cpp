@@ -546,6 +546,32 @@ void ProvQsaGatherAttention(vt::Queue& q, vt::Tensor& out,
                                                  "QsaGatherAttention", q, out, query,
                                                  key, value, block_ids, kv_lens, args);
 }
+// The W9 stage-2 consumer: the packed-row sparse SDPA. Forwarded to the
+// registered CPU reference like every provider here — the reference decodes
+// the packed rows with the in-tree codec and runs the fork consumer's own
+// math, the contract the stage-1 device probe validated against decoded
+// operands. No device kernel executes under the rig even on a card box (the
+// priority-100 provider wins the resolution), which is what makes this lane
+// CPU-first.
+void ProvDsaSparseSdpa(vt::Queue& q, vt::Tensor& out, const vt::Tensor& q_states,
+                       const vt::Tensor& kv_rows, const vt::Tensor& indices,
+                       const vt::DsaSparseSdpaArgs& args) {
+  ForwardToCpu<vt::DsaSparseSdpaFn>(vt::OpId::kDsaSparseSdpa, "DsaSparseSdpa", q, out,
+                                    q_states, kv_rows, indices, args);
+}
+
+// The census snapshot/delta pair: the map is process-global and every earlier
+// case in this binary has already incremented it, so a case that must prove a
+// NEGATIVE ("this path did NOT route through the paged cache") reads its own
+// deltas, not the cumulative counts (a cumulative >= check can only prove a
+// positive).
+std::map<std::string, int> CensusSnapshot() { return HostOpCensus(); }
+
+int CensusDelta(const std::map<std::string, int>& before, const char* tag) {
+  const auto it = before.find(tag);
+  const int was = it == before.end() ? 0 : it->second;
+  return HostOpCensus()[tag] - was;
+}
 
 void RegisterHostOps() {
   static const bool done = [] {
@@ -586,6 +612,9 @@ void RegisterHostOps() {
     reg(vt::OpId::kQwen4ExpQsaGatherAttention,
         reinterpret_cast<void*>(static_cast<vt::Qwen4ExpQsaGatherAttentionFn>(
             &ProvQsaGatherAttention)));
+    reg(vt::OpId::kDsaSparseSdpa,
+        reinterpret_cast<void*>(static_cast<vt::DsaSparseSdpaFn>(
+            &ProvDsaSparseSdpa)));
     return true;
   }();
   (void)done;
@@ -738,18 +767,22 @@ TEST_CASE("nemochonk tt W7 stage-2: a non-FP8 ** pattern decodes on the TT arm "
   CHECK(HostOpCensus()["QsaGatherAttention"] >= 2);
 }
 
-// Case 5, the W8 refusal lift: the FP8-flagged ** pattern (both flags TRUE as
-// the fixture parses them, the pinned file's declaration) now SERVES on the TT
-// arm through the FP8 arms - the host-staged quant/score chain (the op
-// receives the DECODED E4M3-grid values plus q_scale/k_scale, the decoded-
-// equivalent contract) and the 528-byte fp8_ds_mla rows dequantized before the
-// gather-attention read - and decodes token-exact against the CPU arm, which
-// runs the same FP8 semantics through the same op on a CPU queue. The device
-// FP8 compute arm stays Owed; what an FP8-flagged config still refuses BY NAME
-// is head dims with no FP8 row format (the arms' own VT_CHECKs), which is why
-// the fixture's dims move to indexer 128 / MQA 256.
-TEST_CASE("nemochonk tt W8: an FP8 ** pattern decodes on the TT arm through the "
-          "FP8 arms, token-exact vs the CPU arm") {
+// Case 5, the W8→W9 arc: the FP8-flagged ** pattern (both flags TRUE as the
+// fixture parses them, the pinned file's declaration) SERVES on the TT arm —
+// since W8 through the FP8 arms, and since the W9 stage-2 byte path (spec
+// nemochonk-nano-tt-w9-device-fp8.md) with the KV rows consumed as BYTES: the
+// 1040-byte pin row the stage-1 probe proved (v_dim 512 / K_DIM 768), staged
+// FP8_E4M3 verbatim, through the sparse_sdpa consumer the probe EXECUTED —
+// replacing the W8 staging-dequant + gather-attention read. The token gate is
+// the CPU arm (the W7 stage-2a pattern): the rig forwards every op to the
+// registered CPU reference, so the comparison is the TT composition's own
+// rounding points (the bf16 q staging and the op's bf16 output store, both
+// fork-native roundings) against the CPU arm's f32 consumer. What an
+// FP8-flagged config still refuses BY NAME is a head dim with no proven pin
+// row mapping (case 5b below); the device FP8 compute window is the spec's
+// QUEUED gate, not this case's.
+TEST_CASE("nemochonk tt W9 stage-2: an FP8 ** pattern consumes the packed FP8 "
+          "rows through the sdpa consumer, token-exact vs the CPU arm") {
   vllm::NemoChonkConfig config = TinyConfig("**");
   config.head_dim = 256;
   config.dsa.head_dim = 128;
@@ -762,6 +795,7 @@ TEST_CASE("nemochonk tt W8: an FP8 ** pattern decodes on the TT arm through the 
 
   HostTTGuard guard;
   Queue tt_q{Device{kTT, 0}, nullptr};
+  const std::map<std::string, int> census0 = CensusSnapshot();
   std::vector<int32_t> cpu_prefix = prompt;
   std::vector<int32_t> tt_prefix = prompt;
   for (int s = 0; s < steps; ++s) {
@@ -775,7 +809,7 @@ TEST_CASE("nemochonk tt W8: an FP8 ** pattern decodes on the TT arm through the 
       tt_error = e.what();
     }
     REQUIRE_MESSAGE(tt_error.empty(), "the TT arm refused the FP8-flagged DSA "
-                                          "sublayer the arm now serves: "
+                                          "sublayer the arm serves: "
                                           << tt_error);
     REQUIRE(tt_logits.size() == cpu_logits.size());
     const int32_t cpu_id = Argmax(LastRow(cpu_logits, config.vocab_size));
@@ -786,23 +820,140 @@ TEST_CASE("nemochonk tt W8: an FP8 ** pattern decodes on the TT arm through the 
             " last-row max_abs=", worst);
     CHECK(tt_id == cpu_id);
     CHECK(std::isfinite(worst));
-    // The same band class case 4 carries: both sides run the registered
-    // references on the SAME FP8-decoded operands (the E4M3 quantization is
-    // deterministic and host-staged on both arms), so what the band measures
-    // is the composition's rounding-point differences, and a defect moves
-    // tokens first (asserted above).
-    constexpr float kBand = 1e-5f;
+    // The W4 band policy, measured loose-first then tightened: the rig runs
+    // the registered CPU reference on both sides, so what the band measures is
+    // the composition's own rounding points — the bf16 q staging and the op's
+    // bf16 output store. The green run measured 5.99e-4 across both steps;
+    // 1e-3 is a 1.67x margin and still 30x under the bf16 rounding class's
+    // worst case (~2^-9 relative). A composition defect moves tokens first
+    // (asserted above).
+    constexpr float kBand = 1e-3f;
     CHECK(worst <= kBand);
     cpu_prefix.push_back(cpu_id);
     tt_prefix.push_back(tt_id);
   }
 
-  // THE COMPOSITION CENSUS: the DSA op sequence fired on the FP8-flagged path.
-  CHECK(HostOpCensus()["LayerNorm"] >= 4);  // q_input_norm + k_norm, x 2 blocks
-  CHECK(HostOpCensus()["DsaIndexerLogits"] >= 2);
-  CHECK(HostOpCensus()["DsaTopkSelect"] >= 2);
-  CHECK(HostOpCensus()["ReshapeAndCache"] >= 2);
-  CHECK(HostOpCensus()["QsaGatherAttention"] >= 2);
+  // THE COMPOSITION CENSUS, as deltas: the byte path fired — the sdpa consumer
+  // ran for every DSA block and step — and the W8 staging-dequant fallback did
+  // NOT: no paged-cache write and no gather-attention read may fire on the
+  // FP8-flagged path any more (the dequant fallback detected here is the exact
+  // gap this stage closes). The non-FP8 branch keeps those ops, but this
+  // config is FP8-flagged in BOTH blocks, so their deltas must be zero.
+  CHECK(CensusDelta(census0, "DsaSparseSdpa") >= 2 * steps);
+  CHECK(CensusDelta(census0, "ReshapeAndCache") == 0);
+  CHECK(CensusDelta(census0, "QsaGatherAttention") == 0);
+  // The indexer arm's own op sequence still fired (unchanged by this stage).
+  CHECK(CensusDelta(census0, "DsaIndexerLogits") >= 2 * steps);
+  CHECK(CensusDelta(census0, "DsaTopkSelect") >= 2 * steps);
+}
+
+// Case 5b, the W9 geometry guard: an FP8-flagged DSA config whose MQA head dim
+// has no PROVEN pin row mapping refuses BY NAME on the TT arm. The stage-1
+// probe proved the packed-row mapping at head_dim 256 only (v_dim 512 /
+// K_DIM 768, 1040 B — the op's v_dim ≡ 0 mod 512 rule at
+// sparse_sdpa_device_operation.cpp:134-142 has no other solution for the
+// fork's [K|V] row). head_dim 384 passes the fork row-format check (384 is a
+// multiple of 128) and the CPU arm — whose consumer dequantizes the fork rows
+// and needs no pin geometry — still serves it; the TT composition refuses.
+TEST_CASE("nemochonk tt W9 stage-2: an FP8 DSA config with no proven pin row "
+          "mapping refuses BY NAME on the TT arm") {
+  vllm::NemoChonkConfig config = TinyConfig("**");
+  config.head_dim = 384;
+  config.dsa.head_dim = 128;
+  REQUIRE(config.dsa.fp8_kv_cache);
+  const vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
+  const std::vector<int32_t> ids{3, 1, 4};
+
+  // The CPU arm serves (its consumer reads the fork rows; the guard is the TT
+  // composition's, not the row format's).
+  std::string cpu_error;
+  try {
+    (void)vllm::NemoChonkForward(config, w, ids);
+  } catch (const std::exception& e) {
+    cpu_error = e.what();
+  }
+  CHECK(cpu_error.empty());
+
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+  std::string tt_message;
+  try {
+    (void)vllm::ForwardNemoChonkTT(config, w, ids, tt_q);
+  } catch (const std::exception& e) {
+    tt_message = e.what();
+  }
+  REQUIRE_MESSAGE(!tt_message.empty(),
+                  "the TT arm served an FP8 DSA config whose head dim has no "
+                  "proven pin row mapping");
+  CHECK(tt_message.find("1040") != std::string::npos);
+  CHECK(tt_message.find("256") != std::string::npos);
+}
+
+// Case 5c, the scale-floor obligation: the FP8 ** pattern with a DEEP-UNDERFLOW
+// K group decodes token-exact on both arms. The stage-1 probe measured the
+// trap: with the fork's default floor 0, 225/512 swept groups produce scales
+// below the pin window floor 2^-23, and the pin kernel flushes them to SILENT
+// ZEROS — so both arms quantize the cache rows with the floor lifted to 2^-23
+// (the effective floor the pin-consumed path requires) and identical dequant.
+// The fixture scales one K-projection group to ~1e-13, which at floor 0 lands
+// its UE8M0 scale at ~2^-70, far below the window: the arms' row-write must
+// lift it to 2^-23 (bytes flush to zero — the value the pin kernel would have
+// produced silently, now produced exactly, on BOTH arms), and the op's scale
+// window validation refuses any row that still carries an out-of-window scale
+// (the skip-the-floor mutation's detector).
+TEST_CASE("nemochonk tt W9 stage-2: a deep-underflow K group decodes "
+          "token-exact with the scale floor lifted at both cache writes") {
+  vllm::NemoChonkConfig config = TinyConfig("**");
+  config.head_dim = 256;
+  config.dsa.head_dim = 128;
+  REQUIRE(config.dsa.fp8_kv_cache);
+  vllm::NemoChonkHostWeights w = DsaPatternWeights(config);
+  // K rows 128..255 (the second 128-wide group) pushed to ~1e-13: at floor 0
+  // the group's UE8M0 scale is ~2^-70, below the pin window floor 2^-23.
+  const int64_t wk_row = config.dim;  // wk is [head_dim, dim]; key = wk · x
+  for (int64_t d = 128; d < 256; ++d) {
+    float* row = w.blocks[0].dsa.wk.data() + static_cast<size_t>(d) * wk_row;
+    for (int64_t c = 0; c < wk_row; ++c) row[c] *= 1e-13f;
+  }
+  const std::vector<int32_t> prompt{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8};
+  const int steps = 2;
+
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+  const std::map<std::string, int> census0 = CensusSnapshot();
+  std::vector<int32_t> cpu_prefix = prompt;
+  std::vector<int32_t> tt_prefix = prompt;
+  for (int s = 0; s < steps; ++s) {
+    const std::vector<float> cpu_logits =
+        vllm::NemoChonkForward(config, w, cpu_prefix);
+    std::vector<float> tt_logits;
+    std::string tt_error;
+    try {
+      tt_logits = vllm::ForwardNemoChonkTT(config, w, tt_prefix, tt_q);
+    } catch (const std::exception& e) {
+      tt_error = e.what();
+    }
+    REQUIRE_MESSAGE(tt_error.empty(),
+                    "the TT arm refused the deep-underflow FP8 sublayer: "
+                        << tt_error);
+    REQUIRE(tt_logits.size() == cpu_logits.size());
+    const int32_t cpu_id = Argmax(LastRow(cpu_logits, config.vocab_size));
+    const int32_t tt_id = Argmax(LastRow(tt_logits, config.vocab_size));
+    const float worst = MaxAbsDiff(LastRow(cpu_logits, config.vocab_size),
+                                   LastRow(tt_logits, config.vocab_size));
+    MESSAGE("step ", s, ": cpu token ", cpu_id, " tt token ", tt_id,
+            " last-row max_abs=", worst);
+    CHECK(tt_id == cpu_id);
+    // The same tightened band class case 5 carries; this run measured 3.5e-4.
+    constexpr float kBand = 1e-3f;
+    CHECK(std::isfinite(worst));
+    CHECK(worst <= kBand);
+    cpu_prefix.push_back(cpu_id);
+    tt_prefix.push_back(tt_id);
+  }
+  // The byte path fired on the deep-underflow fixture too (the floor lift
+  // kept every row in-window, so the op's scale validation never refused).
+  CHECK(CensusDelta(census0, "DsaSparseSdpa") >= 2 * steps);
 }
 
 // ─── the W8 MTP TT composition (the host rig the W7 stage-2 lane built) ─────

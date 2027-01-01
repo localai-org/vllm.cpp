@@ -1536,6 +1536,7 @@ add_library(vllm STATIC
   # The DSA "Lightning Indexer" selection pair (dots3-note W4b-3c, #699).
   # Self-registering.
   src/vt/cpu/cpu_dsa_indexer.cpp
+  src/vt/cpu/cpu_dsa_sparse_sdpa.cpp
   src/vt/cpu/cpu_paged_attn.cpp
   src/vt/cpu/cpu_sample.cpp)
 add_library(vllm::vllm ALIAS vllm)
@@ -1950,6 +1951,7 @@ if(VLLM_CPP_TENSTORRENT)
     src/vt/tenstorrent/tenstorrent_keepquant.cpp
     src/vt/tenstorrent/tenstorrent_paged.cpp
     src/vt/tenstorrent/tenstorrent_gdn.cpp
+    src/vt/tenstorrent/tenstorrent_sparse_sdpa.cpp
     src/vt/tenstorrent/tenstorrent_capture.cpp
     src/vt/tenstorrent/tenstorrent_staging.cpp)
   target_include_directories(vllm_tenstorrent_ops PRIVATE
