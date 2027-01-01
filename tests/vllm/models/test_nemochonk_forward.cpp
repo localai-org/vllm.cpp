@@ -2582,6 +2582,124 @@ TEST_CASE("NemoChonk FP8 DSA arms: an FP8-flagged config decodes through the "
   for (float v : out.host) CHECK(std::isfinite(v));
 }
 
+TEST_CASE("NemoChonk registry prefill (tokens > 1) reaches the W2 stripe skip "
+          "on a CPU queue") {
+  // The CPU-configured half of the registry-level prefill reachability: the
+  // only other registry prefill case lives in test_nemochonk_tt.cpp behind the
+  // TT-backend CMake block, so a CPU-only build configured no registry-level
+  // prefill at all. This case drives the same chain on a CPU queue with no
+  // card: nemochonk_registry.cpp:166 -> NemoChonkForward ->
+  // NemoChonkMoeForward (nemochonk_forward.cpp:989), whose `tokens > 1` gate
+  // takes the striped down stage. The registry call passes no counter (the
+  // seam's default argument), so the skip's observable is asserted at the
+  // documented seam (NemoChonkMoeForward's `w2_rows_read`, nemochonk_forward.h)
+  // on the SAME fixture weights the registry consumed: prefill advances it,
+  // the joint-zero fixture strictly reduces it, and decode leaves it untouched.
+  constexpr int64_t kW2Stripe = 32;
+  constexpr int64_t kTokens = 3;
+
+  json params = nemochonk_test::TinyParams("*E");
+  params["dsa"]["fp8_indexer"] = false;
+  params["dsa"]["fp8_kv_cache"] = false;
+  params["moe"]["expert_hidden_dim"] = 3 * kW2Stripe;  // exactly three stripes
+  const NemoChonkConfig config = vllm::ParseNemoChonkParamsJson(params);
+  REQUIRE(config.moe.expert_hidden_dim == 3 * kW2Stripe);
+  REQUIRE_FALSE(config.dsa.fp8_indexer);
+  const vllm::HfConfig hf = vllm::NemoChonkHfConfig(config);
+  nemochonk_test::StTempFile st(
+      nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+  std::shared_ptr<std::vector<vllm::SafetensorsFile>> shards;
+  shards = std::make_shared<std::vector<vllm::SafetensorsFile>>();
+  shards->push_back(vllm::SafetensorsFile::Open(st.path()));
+  std::unique_ptr<vllm::LoadedModel> model =
+      vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(*shards));
+  CHECK(model->registration().architecture == "NemoChonkForCausalLM");
+  vt::Queue cpu{vt::Device{vt::DeviceType::kCPU, 0}, nullptr};
+  vllm::ModelRegistry::Prepare(*model, hf, cpu);
+
+  // The fixture's own host weights: the correctness oracle's weights AND the
+  // counter seam's weights, both the bytes the registry loaded.
+  std::vector<vllm::SafetensorsFile> direct_shards;
+  direct_shards.push_back(vllm::SafetensorsFile::Open(st.path()));
+  const NemoChonkHostWeights pristine = vllm::LoadNemoChonkSafetensors(config, direct_shards);
+  NemoChonkHostWeights striped = pristine;
+  size_t moe_block = striped.blocks.size();
+  for (size_t i = 0; i < striped.blocks.size(); ++i) {
+    if (!striped.blocks[i].moe.experts.empty()) moe_block = i;
+  }
+  REQUIRE(moe_block < striped.blocks.size());
+  // Joint-zero stripes 0 and 2 in every expert (the focused unit's fixture): a
+  // zeroed w1 feature row makes the gate output at that feature exactly zero
+  // for every token, so those stripes are unread on the striped path.
+  const int64_t latent = config.moe.expert_latent_dim;
+  for (NemoChonkExpertWeights& expert : striped.blocks[moe_block].moe.experts) {
+    const size_t w = static_cast<size_t>(expert.w1.size());
+    REQUIRE(w == static_cast<size_t>(3 * kW2Stripe * latent));
+    std::fill(expert.w1.begin(), expert.w1.begin() + static_cast<size_t>(kW2Stripe * latent),
+              0.0F);
+    std::fill(expert.w1.begin() + static_cast<size_t>(2 * kW2Stripe * latent),
+              expert.w1.begin() + w, 0.0F);
+  }
+
+  // Prefill through the production entry: three tokens in ONE registry call.
+  const std::vector<int32_t> ids{3, 1, 4};
+  REQUIRE(static_cast<int64_t>(ids.size()) == kTokens);
+  vllm::v1::CommonAttentionMetadata attn_meta{};
+  vllm::v1::GDNAttentionMetadata gdn_meta{};
+  std::vector<vllm::PagedKvCache> no_kv;
+  std::vector<vllm::GdnStateCache> no_gdn;
+  std::vector<int32_t> positions(ids.size());
+  for (size_t i = 0; i < positions.size(); ++i) positions[i] = static_cast<int32_t>(i);
+  const std::vector<int32_t> no_indices;
+  const vllm::ModelForwardInput in{ids,  positions, attn_meta, gdn_meta,
+                                   no_kv, no_gdn,    hf,        cpu,
+                                   no_indices};
+  const vllm::ForwardLogits out = vllm::ModelRegistry::Forward(*model, in);
+  REQUIRE(out.host.size() == kTokens * static_cast<size_t>(hf.vocab_size));
+  for (float v : out.host) CHECK(std::isfinite(v));
+
+  // Correctness against the independent double reference over the same ids
+  // (case 5's oracle). The skip is bit-identical to the dense path, so this
+  // band IS the dense path's band; a broken skip that changed values moves it.
+  // The tolerance is MEASURED: the clean bf16-store gap on this fixture is
+  // 3.96e-4, so 0.005 (case 5's band) sits ~12x above the clean gap. The
+  // disconnected-branch mutation (`if (tokens > 1)` -> `if (false)`) does NOT
+  // move this band - the dense call is the skip's exact identity - which is
+  // exactly why the counter assertions below are the case's red-first halves.
+  const std::vector<double> want = RefForward(config, pristine, ids);
+  REQUIRE(want.size() == out.host.size());
+  double worst = 0.0;
+  for (size_t i = 0; i < out.host.size(); ++i) {
+    worst = std::max(worst, std::fabs(static_cast<double>(out.host[i]) - want[i]));
+    CHECK_MESSAGE(std::fabs(static_cast<double>(out.host[i]) - want[i]) <= 0.005,
+                  "logit ", i, " got ", out.host[i], " want ", want[i]);
+  }
+  MESSAGE("registry prefill: max |got-want| = ", worst);
+
+  // The counter seam on the same weights (the registry entry passes no
+  // counter, so this is the observable, at the seam the header documents).
+  const NemoChonkDType dtype = pristine.dtype;
+  const std::vector<float> shortcut = Fill(static_cast<size_t>(kTokens * config.dim), 52);
+  int64_t pristine_rows = -1;
+  int64_t striped_rows = -1;
+  const std::vector<float> routed_pristine = vllm::NemoChonkMoeForward(
+      config, pristine.blocks[moe_block], shortcut, kTokens, dtype, &pristine_rows);
+  const std::vector<float> routed_striped = vllm::NemoChonkMoeForward(
+      config, striped.blocks[moe_block], shortcut, kTokens, dtype, &striped_rows);
+  REQUIRE(routed_pristine.size() == static_cast<size_t>(kTokens * config.dim));
+  REQUIRE(routed_striped.size() == routed_pristine.size());
+  CHECK_MESSAGE(pristine_rows > 0, "prefill wrote no counter: rows ", pristine_rows);
+  CHECK_MESSAGE(striped_rows <= kTokens * config.moe.num_experts_per_tok * kW2Stripe,
+                "striped w2 rows read ", striped_rows, " > the only live stripe's width");
+  CHECK_MESSAGE(pristine_rows > striped_rows, "pristine w2 rows read ", pristine_rows,
+                " <= striped ", striped_rows, ": the skip does not skip");
+  int64_t decode_rows = -1;
+  const std::vector<float> routed_decode = vllm::NemoChonkMoeForward(
+      config, striped.blocks[moe_block], shortcut, 1, dtype, &decode_rows);
+  REQUIRE(routed_decode.size() == static_cast<size_t>(config.dim));
+  CHECK_MESSAGE(decode_rows == -1, "decode wrote the counter: rows ", decode_rows);
+}
+
 // ─── W8: the MTP draft head (nemochonk-nano-tt-w8-mtp) ──────────────────────
 namespace {
 
