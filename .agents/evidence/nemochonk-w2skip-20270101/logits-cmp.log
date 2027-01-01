@@ -1,0 +1,20 @@
+# LOGITS CMP re-run against the shipped /tmp/w2skip-bench buffers,
+# 2027-01-01 (the review follow-up). These are the two comparisons NOTES
+# section 6 quotes; cmp exits 0 and prints nothing when byte-identical.
+$ wc -c $E/{base-a,head-a,base-b,head-b}.logits.f32
+16777216 /tmp/w2skip-bench/base-a.logits.f32
+16777216 /tmp/w2skip-bench/head-a.logits.f32
+16777216 /tmp/w2skip-bench/base-b.logits.f32
+16777216 /tmp/w2skip-bench/head-b.logits.f32
+67108864 total
+$ cmp /tmp/w2skip-bench/base-a.logits.f32 /tmp/w2skip-bench/head-a.logits.f32; echo exit=$?
+exit=0
+LOGITS CMP base-a vs head-a: BYTE-IDENTICAL
+$ cmp /tmp/w2skip-bench/base-b.logits.f32 /tmp/w2skip-bench/head-b.logits.f32; echo exit=$?
+exit=0
+LOGITS CMP base-b vs head-b: BYTE-IDENTICAL
+# sha256sum -c against the pinned logits-sha.txt (all four buffers):
+base-a.logits.f32: OK
+base-b.logits.f32: OK
+head-a.logits.f32: OK
+head-b.logits.f32: OK

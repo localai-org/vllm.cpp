@@ -168,6 +168,16 @@ ccee95f0be8430d6d38205f84d0c2bc438fdf2353d0a22f062cf52f1de698d90  base-a.logits.
 ccee95f0be8430d6d38205f84d0c2bc438fdf2353d0a22f062cf52f1de698d90  base-b.logits.f32
 ccee95f0be8430d6d38205f84d0c2bc438fdf2353d0a22f062cf52f1de698d90  head-a.logits.f32
 ccee95f0be8430d6d38205f84d0c2bc438fdf2353d0a22f062cf52f1de698d90  head-b.logits.f32
+```
+
+(`logits-sha.txt` in this dir pins the four hashes.) The two cross-side
+cmp checks against the same buffers were RE-RUN on 2027-01-01 during the
+review follow-up, because the review found the lines below quoted from no
+shipped log; the transcript is now shipped as `logits-cmp.log` in this dir
+(cmp exits 0 and prints nothing when byte-identical, so the transcript
+records the commands, their exit codes, and the byte sizes):
+
+```
 LOGITS CMP base-a vs head-a: BYTE-IDENTICAL
 LOGITS CMP base-b vs head-b: BYTE-IDENTICAL
 ```
@@ -175,8 +185,8 @@ LOGITS CMP base-b vs head-b: BYTE-IDENTICAL
 ### The honest discrepancy with the peer datum (named, not explained away)
 
 The peer study reports ~40% of rows joint-zero at prefill BM=96 and 78-86% at
-decode C=1; this unit's per-token stripe-32 mask yields only ~1% wall-clock at
-16 tokens. The traceable hypothesis: the peer numbers read "rows" at a
+decode C=1; this unit's per-token stripe-32 mask yields only the measured
+−1.4% wall-clock at 16 tokens (§Results: best-vs-best 233.06 → 229.73 s). The traceable hypothesis: the peer numbers read "rows" at a
 granularity that amortizes across the chunk differently — either per-ROW
 skipping (a row is skipped when its ONE h value is zero for the token, which
 the relu makes ~half of all rows even on random data) or a chunk-joint K-stripe
@@ -203,3 +213,60 @@ row's throughput gap; neither blocks this unit's bit-exact landing.
   landed per-token GEMV, so per-chunk DRAM savings are bounded by what the
   per-token gather captures. Cross-token stripe amortization stays an open perf
   lever on the row's throughput gap, NOT a correctness gap.
+
+## 8. Review follow-up (2027-01-01): the registry-level prefill case (F1)
+
+The fresh review's MEDIUM finding: the only registry-level prefill case lived
+in `test_nemochonk_tt.cpp` behind the TT-backend CMake block
+(tests/CMakeLists.txt), so the CPU-only build configured no registry-level
+prefill and the green tier never demonstrated the skip through the production
+registry entry. §5's `NemoChonkForward`-driven bench exercised the same
+function the registry dispatches, but a driver is not the registry entry.
+
+Repair: "NemoChonk registry prefill (tokens > 1) reaches the W2 stripe skip on
+a CPU queue" in `test_nemochonk_forward.cpp` (the CPU-configured target), on
+the existing `nemochonk_test` tiny-checkpoint fixture (`*E`, FP8 flags off,
+`expert_hidden_dim` = 3 x 32). It drives `ModelRegistry::Load/Prepare/Forward`
+on a CPU queue with three tokens in ONE call — the chain
+nemochonk_registry.cpp:166 -> NemoChonkForward -> nemochonk_forward.cpp:989,
+whose `tokens > 1` gate takes the striped down stage — and asserts (a) the
+prefill logits inside the measured band against `RefForward` (clean gap
+3.96e-4 on this fixture; the skip is bit-identical to the dense path, so the
+band is the dense path's own band) and (b) the counter observable at the
+documented seam: the registry entry passes no counter (the seam's default
+argument), so the case calls `NemoChonkMoeForward` on the SAME fixture weights
+the registry consumed and asserts prefill advances the counter (`> 0`), the
+joint-zero fixture reads strictly less than pristine, and decode leaves the
+counter untouched.
+
+Red-first capture (the branch disconnected): scratch copy of
+`nemochonk_forward.cpp` with `if (tokens > 1)` -> `if (false)`, compiled with
+the build's exact flags, and the resulting `.o` REPLACED INTO A COPY of
+`libvllm.a` with `ar r` before linking the test against the copy. The plain
+injection route does NOT participate: the link line force-loads `libvllm.a`
+whole-archive, so a plainly appended member is shadowed (the reviewer's VOID
+lesson); replacing the archive member inside the copy is what makes the
+mutation live. Result on the mutated link: the logits band stays GREEN (the
+dense call is the skip's exact identity, as the case's own comment predicts)
+and the two counter assertions go RED —
+
+```
+test_nemochonk_forward.cpp:2686: ERROR: CHECK( pristine_rows > 0 ) is NOT correct!
+  values: CHECK( -1 >  0 )
+  logged: prefill wrote no counter: rows -1
+test_nemochonk_forward.cpp:2689: ERROR: CHECK( pristine_rows > striped_rows ) is NOT correct!
+  values: CHECK( -1 >  -1 )
+  logged: pristine w2 rows read -1 <= striped -1: the skip does not skip
+test cases: 1 | 0 passed | 1 failed ; assertions: 101/103 passed, 2 failed
+```
+
+That pair is the case's red-first halves: an output-only case cannot see the
+disconnected branch. (The transcript's line numbers are verbatim from the
+mutated build's object; the case has since gained the measured-band comment,
+so the same asserts sit at :2691/:2694 in the landed file.) The scratch copies
+were then removed (the tree never
+carried the mutation) and the unmodified target passed the case green:
+**1 case, 103/103 assertions, SUCCESS**. Reviewer corroboration on the same
+finding: the reviewer's disconnected-branch mutation run recorded 28/30
+assertions at `test_nemochonk_forward.cpp:1266` — the same assertion this
+case's counter half re-arms at the registry level.
