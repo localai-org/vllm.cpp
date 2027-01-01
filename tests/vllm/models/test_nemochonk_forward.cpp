@@ -12,6 +12,7 @@
 // Row NEW-CANDIDATE-PORTS, issue ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -45,6 +46,7 @@ using vllm::NemoChonkBlockWeights;
 using vllm::NemoChonkConfig;
 using vllm::NemoChonkDsaWeights;
 using vllm::NemoChonkDType;
+using vllm::NemoChonkExpertWeights;
 using vllm::NemoChonkHostWeights;
 using vllm::NemoChonkTensorClass;
 using vllm::NemoChonkWideResidual;
@@ -1193,6 +1195,106 @@ TEST_CASE("NemoChonk MoE without a load-balancing bias routes on the plain score
     differs = differs || std::fabs(fixed_got_biased[i] - fixed_unbiased[i]) > kTol;
   }
   CHECK_MESSAGE(differs, "the bias decides nothing on fixed router logits");
+}
+
+TEST_CASE("NemoChonk prefill expert_down skips joint-zero W2 stripes bit-identically") {
+  // W2StripeK32 (ISSUE-LOCAL-01MB7RQE19QJS8PV841FCXVNHD): after the clamped
+  // squared-ReLU gate, a stripe of 32 consecutive intermediate rows whose gate
+  // outputs are all exactly zero contributes exactly zero to every down
+  // output, so the prefill down stage may skip those W2 reads - and the output
+  // must stay BIT-IDENTICAL to the dense path, not within a tolerance.
+  //
+  // The fixture zeroes whole w1 stripes in EVERY expert, so the gate output at
+  // those features is exactly 0.0f for every token (a zeroed w1 row dot any x
+  // is 0, and the gate maps 0 through tanh(0) to relu(0)^2 = 0.0f exactly, in
+  // f32 and in bf16). The dense reference is the tokens == 1 call, which the
+  // skip never touches (decode stays dense by scope): every op in the MoE
+  // stage is row-independent, so the concat of per-token dense outputs IS the
+  // dense prefill output. The counter counts the W2 rows the down stage read.
+  constexpr int64_t kW2Stripe = 32;
+  constexpr int64_t kTokens = 3;
+
+  json params = TinyConfig("ME").raw;
+  params["moe"]["expert_hidden_dim"] = 3 * kW2Stripe;  // exactly three stripes
+  const NemoChonkConfig config = vllm::ParseNemoChonkParamsJson(params);
+  REQUIRE(config.moe.expert_hidden_dim == 3 * kW2Stripe);
+  REQUIRE(config.moe.expert_latent_dim == 4);
+  const int64_t top_k = config.moe.num_experts_per_tok;
+  const int64_t hidden = config.dim;
+  const int64_t latent = config.moe.expert_latent_dim;
+  const std::vector<float> shortcut = Fill(static_cast<size_t>(kTokens * hidden), 51);
+
+  const NemoChonkHostWeights pristine = TinyWeights(config);
+  NemoChonkHostWeights striped = pristine;
+  // Joint-zero stripes 0 and 2 in every expert: a zeroed w1 feature row makes
+  // the gate output at that feature exactly zero for every token.
+  for (NemoChonkBlockWeights& block : striped.blocks) {
+    for (NemoChonkExpertWeights& expert : block.moe.experts) {
+      const size_t w = static_cast<size_t>(expert.w1.size());
+      REQUIRE(w == static_cast<size_t>(3 * kW2Stripe * latent));
+      const size_t lo = 0;
+      const size_t mid = static_cast<size_t>(kW2Stripe * latent);
+      const size_t hi = static_cast<size_t>(2 * kW2Stripe * latent);
+      std::fill(expert.w1.begin() + lo, expert.w1.begin() + mid, 0.0F);
+      std::fill(expert.w1.begin() + hi, expert.w1.begin() + w, 0.0F);
+    }
+  }
+  const NemoChonkBlockWeights& pristine_block = pristine.blocks[0];
+  const NemoChonkBlockWeights& striped_block = striped.blocks[0];
+
+  for (const NemoChonkDType dtype : {NemoChonkDType::kF32, NemoChonkDType::kBF16}) {
+    // The gates rest on fixture-structural facts, not magic counts. The clamped
+    // squared-ReLU also zeroes NEGATIVE pre-activations, so the un-zeroed
+    // stripes hold a few exact zeros of their own and no exact full-width count
+    // exists for random weights; what the fixture controls exactly is the
+    // zeroed stripes: their 64 rows per pair are unread on the striped path,
+    // while the same weights unstriped read strictly more.
+    int64_t pristine_rows = -1;
+    int64_t striped_rows = -1;
+    const std::vector<float> pristine_full =
+        vllm::NemoChonkMoeForward(config, pristine_block, shortcut, kTokens, dtype,
+                                  &pristine_rows);
+    const std::vector<float> striped_full =
+        vllm::NemoChonkMoeForward(config, striped_block, shortcut, kTokens, dtype,
+                                  &striped_rows);
+
+    // Reduced reads: the striped path never reads a zeroed stripe (at most
+    // stripe 1's 32 rows per pair), and it reads strictly less than the
+    // pristine weights, whose zeroed stripes are ordinary random rows.
+    CHECK_MESSAGE(striped_rows <= kTokens * top_k * kW2Stripe, "striped w2 rows read ",
+                  striped_rows, " > the only live stripe's width");
+    CHECK_MESSAGE(pristine_rows > striped_rows, "pristine w2 rows read ", pristine_rows,
+                  " <= striped ", striped_rows, ": the skip does not skip");
+
+    // BIT-IDENTITY against the dense path (tokens == 1, never skipped): every
+    // op in the MoE stage is row-independent, so the concat of per-token dense
+    // outputs IS the dense prefill output.
+    for (const bool joint_zero : {false, true}) {
+      const NemoChonkBlockWeights& block = joint_zero ? striped_block : pristine_block;
+      const std::vector<float>& full = joint_zero ? striped_full : pristine_full;
+      std::vector<float> dense;
+      dense.reserve(full.size());
+      for (int64_t t = 0; t < kTokens; ++t) {
+        const std::vector<float> row(shortcut.begin() + t * hidden,
+                                     shortcut.begin() + (t + 1) * hidden);
+        const std::vector<float> one = vllm::NemoChonkMoeForward(config, block, row, 1, dtype);
+        REQUIRE(one.size() == static_cast<size_t>(hidden));
+        dense.insert(dense.end(), one.begin(), one.end());
+      }
+      REQUIRE(full.size() == dense.size());
+      const bool identical =
+          std::memcmp(full.data(), dense.data(), full.size() * sizeof(float)) == 0;
+      const char* tag = joint_zero ? "striped " : "pristine ";
+      CHECK_MESSAGE(identical, tag, "prefill output is not bit-identical to the dense path (",
+                    static_cast<int>(dtype), ")");
+    }
+
+    // Decode stays dense by scope: the tokens == 1 call must not take the skip
+    // path, so the counter it is handed stays untouched.
+    int64_t decode_rows = -1;
+    vllm::NemoChonkMoeForward(config, striped_block, shortcut, 1, dtype, &decode_rows);
+    CHECK_MESSAGE(decode_rows == -1, "decode wrote the counter: rows ", decode_rows);
+  }
 }
 
 TEST_CASE("NemoChonk forward runs a config without a load-balancing bias") {

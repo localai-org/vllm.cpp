@@ -126,6 +126,57 @@ std::vector<float> Linear(const std::vector<float>& x, const std::vector<float>&
   return out;
 }
 
+// W2StripeK32 (the official nemochonk-engine's expert_down behavior, issue
+// ISSUE-LOCAL-01MB7RQE19QJS8PV841FCXVNHD): after the clamped squared-ReLU gate
+// every h[j] is >= +0.0f, so a stripe of 32 consecutive intermediate rows whose
+// gate outputs are all exactly zero contributes exactly zero to every down
+// output, and the down stage may skip those W2 reads. The gathered accumulation
+// keeps the dense ascending-j order with the exact-zero terms removed: the
+// running accumulator starts at the literal 0.0F and can therefore never be
+// -0.0f (only -0.0f + -0.0f yields -0.0f in round-to-nearest), so dropping
+// each zero product is an exact add-identity and the result is BIT-IDENTICAL
+// to the dense GEMV - including the all-stripes-inactive case, where the dense
+// loop also produces +0.0f. The tail stripe clamps to `inter`, so a non-multiple
+// width is handled, not assumed away. `*w2_rows_read` accumulates the W2 rows
+// actually read (active stripes x 32, tail-clamped) when non-null.
+constexpr int64_t kW2StripeRows = 32;
+
+std::vector<float> ExpertDownStriped(const std::vector<float>& h, const std::vector<float>& w2,
+                                     int64_t latent, int64_t inter, NemoChonkDType dtype,
+                                     int64_t* w2_rows_read) {
+  const int64_t stripes = (inter + kW2StripeRows - 1) / kW2StripeRows;
+  std::vector<uint8_t> stripe_active(static_cast<size_t>(stripes), 0);
+  int64_t active_rows = 0;
+  for (int64_t s = 0; s < stripes; ++s) {
+    const int64_t j0 = s * kW2StripeRows;
+    const int64_t j1 = std::min(j0 + kW2StripeRows, inter);
+    bool any = false;
+    for (int64_t j = j0; j < j1; ++j) {
+      if (h[static_cast<size_t>(j)] != 0.0F) {
+        any = true;
+        break;
+      }
+    }
+    stripe_active[static_cast<size_t>(s)] = any ? 1 : 0;
+    if (any) active_rows += j1 - j0;
+  }
+  std::vector<float> out(static_cast<size_t>(latent), 0.0F);
+  for (int64_t d = 0; d < latent; ++d) {
+    const float* wrow = w2.data() + static_cast<size_t>(d * inter);
+    float acc = 0.0F;
+    for (int64_t s = 0; s < stripes; ++s) {
+      if (stripe_active[static_cast<size_t>(s)] == 0) continue;
+      const int64_t j0 = s * kW2StripeRows;
+      const int64_t j1 = std::min(j0 + kW2StripeRows, inter);
+      for (int64_t j = j0; j < j1; ++j) acc += h[static_cast<size_t>(j)] * wrow[j];
+    }
+    out[static_cast<size_t>(d)] = acc;
+  }
+  RoundVec(&out, dtype);
+  if (w2_rows_read != nullptr) *w2_rows_read += active_rows;
+  return out;
+}
+
 }  // namespace
 
 std::vector<float> NemoChonkDenseFfn(const NemoChonkConfig& c, const NemoChonkBlockWeights& b,
@@ -155,7 +206,7 @@ std::vector<float> NemoChonkSharedExpert(const NemoChonkConfig& c, const NemoCho
 // routed down-projection read.
 std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& c, const NemoChonkBlockWeights& b,
                                        const std::vector<float>& shortcut, int64_t tokens,
-                                       NemoChonkDType dtype) {
+                                       NemoChonkDType dtype, int64_t* w2_rows_read) {
   const int64_t hidden = c.dim;
   const int64_t latent = c.moe.expert_latent_dim;
   const int64_t inter = c.moe.expert_hidden_dim;
@@ -187,7 +238,14 @@ std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& c, const NemoChonk
       std::vector<float> h = Linear(row, ew.w1, 1, latent, inter, dtype);
       ClampedRelu2InPlace(&h, c.squared_relu_tanh_clamp_scale, dtype,
                           /*round_clamped=*/true);  // moe.py:198-199
-      expert_out = Linear(h, ew.w2, 1, inter, latent, dtype);
+      // W2StripeK32: the prefill (tokens > 1) down stage skips the stripes the
+      // gate left exactly zero; the tokens == 1 (decode) call stays dense
+      // until the KV-cache spec lands (the issue's scope split).
+      if (tokens > 1) {
+        expert_out = ExpertDownStriped(h, ew.w2, latent, inter, dtype, w2_rows_read);
+      } else {
+        expert_out = Linear(h, ew.w2, 1, inter, latent, dtype);
+      }
       for (int64_t d = 0; d < latent; ++d) {
         routed[static_cast<size_t>(t * latent + d)] += weight * expert_out[static_cast<size_t>(d)];
       }
