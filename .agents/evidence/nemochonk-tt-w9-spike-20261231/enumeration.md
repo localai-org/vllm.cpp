@@ -74,7 +74,7 @@ targets is the arch it names. MX formats are out.
 | unary eltwise | sizing hook only — no unary op consumes FP8 input beyond typecast's shared device op | `eltwise/unary/device/unary_device_operation.cpp:355` (a `sizeof(float8_e4m3)` output-page case) |
 | binary eltwise (`mul`, `add`) | **NO** — no FP8_E4M3 reference anywhere under `eltwise/binary/` (absence proven by `git grep FP8_E4M3 9cca6a3e893 -- 'ttnn/cpp/ttnn/operations/eltwise/binary*'` → empty) | absence |
 | **matmul** | **NO FP8 arm.** Only config-hook mentions; the device op's precision branches enumerate BFLOAT8_B/BFLOAT4_B pairs and MXFP4 pairs, never FP8_E4M3 | `operations/matmul/device/matmul_device_operation.cpp:3829-3833` (`are_inputs_low_precision_df` = BFLOAT8_B/BFLOAT4_B only), `:2851` (MXFP4 pair); the FP8_E4M3 hits in `matmul/config/model/matmul_model_hook.cpp:108-110` are a model-config heuristic, not op validation |
-| **sparse_sdpa / sparse_sdpa_msa** | **YES — the DeepSeek DSA attention op** | `ttnn/cpp/ttnn/operations/transformer/sdpa/sparse_sdpa.hpp:14-18` (`enum class SparseKVFormat { BF16, FP8_E4M3, SCALED_FP8 }`), `:20-22` ("Sparse MLA prefill (DeepSeek DSA), Blackhole single-chip"; q/kv "bf16 or fp8_e4m3 ROW_MAJOR"), `:57-61` (SCALED_FP8 contract, below) |
+| **sparse_sdpa / sparse_sdpa_msa** | **YES — the DeepSeek DSA attention op** | `ttnn/cpp/ttnn/operations/transformer/sdpa/sparse_sdpa.hpp:14-18` (`enum class SparseKVFormat { BF16, FP8_E4M3, SCALED_FP8 }`), `:20-22` ("Sparse MLA prefill (DeepSeek DSA), Blackhole single-chip"; q/kv "bf16 or fp8_e4m3 ROW_MAJOR"), `:57-62` (SCALED_FP8 contract, below) |
 | quasar deepseek_prefill combine/dispatch (the enum's named producers) | yes, as producers/consumers | `ttnn/cpp/ttnn/operations/experimental/quasar/deepseek_prefill/*` |
 
 ## The two FP8-bearing compute surfaces, in one line each
@@ -88,7 +88,7 @@ targets is the arch it names. MX formats are out.
    `[v_dim FP8 latent bytes | v_dim/128 FP32 scales | K_DIM-v_dim BF16 RoPE]`
    (656 logical bytes for the DSA 512+64 geometry), "Every scale must be a
    power of two from 2^-23 to 2^7 (per_token_cast_to_fp8 with
-   round_scale_to_power_of_two=True …)" — `sparse_sdpa.hpp:57-61` @ pin.
+   round_scale_to_power_of_two=True …)" — `sparse_sdpa.hpp:57-62` @ pin.
    That is the fork's scheme (per-token fp8 rows, per-128 power-of-two UE8M0
    scales) as a first-class op input, gathered and scale-applied in-op.
 

@@ -35,7 +35,7 @@ adopts:
    `SparseKVFormat::SCALED_FP8` is the anchor surface.** It is the only op
    at the pin that carries the fork's own scheme, per-token packed FP8 rows
    with per-128-group power-of-two FP32 scales, as a first-class input
-   (`sparse_sdpa.hpp:57-61`). Generic `matmul` has NO FP8 arm, and `bfp8_b`
+   (`sparse_sdpa.hpp:57-62`). Generic `matmul` has NO FP8 arm, and `bfp8_b`
    cannot express per-128 UE8M0 placement: its exponents are data-derived
    per 16 elements, and the spike measured the two error profiles apart
    (roundtrip max_abs 7.08e-06 vs the codec quant 2.34e-05 on the contrast
@@ -45,7 +45,7 @@ adopts:
    (`sparse_mqa_fp8_cache.py:5-18`). The pin's `SCALED_FP8` row packs 656
    logical bytes for the DSA 512+64 geometry as `[v_dim FP8 latent bytes |
    v_dim/128 FP32 scales | K_DIM-v_dim BF16 RoPE values]`
-   (`sparse_sdpa.hpp:57-61`). The formats differ in field order, in head
+   (`sparse_sdpa.hpp:57-62`). The formats differ in field order, in head
    width, and in the K treatment: the fork keeps K quantized in its row,
    while the pin wants the RoPE tail in BF16. Stage 1 resolves the mapping
    to one recorded decision. A host repack is an acceptable outcome because
@@ -103,10 +103,10 @@ stand unchanged, and `.agents/specs/nemochonk-nano-tt-w8-fp8-arms.md`
   fork's own construction.
 - The pin, tt-metal `9cca6a3e893`, install
   `/tmp/ttmetal-freshen-20261218/install`:
-  `include/ttnn/operations/transformer/sdpa/sparse_sdpa.hpp:16-18`:
+  `include/ttnn/operations/transformer/sdpa/sparse_sdpa.hpp:14-18`:
   `enum class SparseKVFormat { BF16, FP8_E4M3, SCALED_FP8 }`. `:20-22`: the
   "Sparse MLA prefill (DeepSeek DSA), Blackhole single-chip" contract, q and
-  kv ROW_MAJOR. `:57-61`: the `SCALED_FP8` row contract, every scale a power
+  kv ROW_MAJOR. `:57-62`: the `SCALED_FP8` row contract, every scale a power
   of two from 2^-23 to 2^7 with block max at most 57344, and "The op does
   not check this; other scales give incorrect output."
 
@@ -323,7 +323,7 @@ below.
   because an install refresh can move the runtime off the enumerated bytes.
 - **Scale bounds are unchecked at the op.** The pin requires every scale in
   the range 2^-23 to 2^7 with block max at most 57344 and validates
-  nothing (`sparse_sdpa.hpp:57-61`), and a violating scale gives silent
+  nothing (`sparse_sdpa.hpp:57-62`), and a violating scale gives silent
   wrong output. The case-1 mapping gate asserts the bound on fixture bytes,
   and the composition records the bound beside the cache-write call site.
 - **The FP32 mandate is a staging decision on TT, and it stays one.** The
@@ -416,7 +416,7 @@ Spec-authoring reads, this session, 1 January 2027, worktree
   No fork test file covers these surfaces, verified by a tree listing this
   session.
 - The pin headers at `/tmp/ttmetal-freshen-20261218/install`:
-  `sparse_sdpa.hpp:16-18,20-22,57-61`.
+  `sparse_sdpa.hpp:14-18,20-22,57-62`.
 - The in-tree anchors at base `4f3ed96e1`:
   `include/vt/fp8_kv.h:126,165,180`,
   `src/vllm/model_executor/models/nemochonk_forward.cpp:602,673,727`,
