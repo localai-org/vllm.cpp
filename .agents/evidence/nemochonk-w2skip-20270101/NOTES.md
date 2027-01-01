@@ -120,9 +120,9 @@ there) — pre-existing base/environment drift, not introduced by this unit:
   product code, no reachability claim of its own). It loads the W6 DEFERRED
   residency shape (`LoadNemoChonkSafetensors(config, *owned, owned)`) and
   prefills through `NemoChonkForward` — the exact function the registry CPU arm
-  dispatches to (nemochonk_registry.cpp:158). The registered
+  dispatches to (nemochonk_registry.cpp:166 (CPU dispatch)). The registered
   `ModelRegistry::Load` path is not used because its deferred gate needs a
-  TENSTORRENT load queue (nemochonk_registry.cpp:113) and node-3 carries no TT
+  TENSTORRENT load queue (nemochonk_registry.cpp:102-107 (deferred-load gate)) and node-3 carries no TT
   card; the eager registered load would need ~381 GB and OOM. The forward under
   measurement is identical. Driver gotcha for the record: a partial-archive
   link never pulls `src/vt/cpu/cpu_dsa_indexer.cpp.o`, whose static Registrar

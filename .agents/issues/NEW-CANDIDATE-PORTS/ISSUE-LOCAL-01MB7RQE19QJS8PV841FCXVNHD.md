@@ -1,14 +1,14 @@
 ID: ISSUE-LOCAL-01MB7RQE19QJS8PV841FCXVNHD
 Title: W2StripeK32 for the nemochonk CPU arm: skip joint-zero expert_down rows
 Row: NEW-CANDIDATE-PORTS
-State: OPEN
+State: CLOSED
 Kind: feature
 GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2027-01-01
 Updated: 2027-01-01
-Closed: -
+Closed: 2027-01-01
 
 ## Problem
 
@@ -17,3 +17,19 @@ The official nemochonk-engine skips W2 (expert_down) weight reads for rows that 
 ## Resolution
 
 -
+- 2027-01-01 (the operator close — this change): the skip landed bit-identical and
+  the review loop converged without a blocking finding. Spec 0b0b1e212 +
+  implementation 9d4c8b177: ExpertDownStriped (32-row stripes, active iff any
+  post-ReLU gate output nonzero, dense ascending-j accumulation preserved) is an
+  exact add-identity drop — real-weights proof: all four logits buffers hash
+  ccee95f0..., mutation-red via stripe-mask corruption and via the reviewer's
+  archive-member replacement (the whole-archive link voids plain injection).
+  Honest result: -1.4% prefill wall-clock at 16 tokens, NOT the peer's ~40% —
+  stripe-32 all-zero coincidence is rare (287/288 rows active); the traceable
+  hypotheses (per-row skipping, chunk-joint K-stripes, decode-side once the
+  KV-cache spec lands) are recorded, not ceilings. The repair 2aaf979f8 added
+  the CPU-only registry-driven prefill case (the MEDIUM reachability gap) and
+  the scoped re-review adjudicated the registry-config contradiction: the TT
+  queue gates only the deferred-load branch; the tiny fixture loads eagerly on
+  CPU (both prior claims true for different configs). Stale NOTES line cites
+  fixed in this commit. Full tier 60,772/60,772 at 2aaf979f8.
