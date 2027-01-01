@@ -441,11 +441,18 @@ the report; probe sources and CMakeLists are scratch, registered nowhere;
   at window open, 8 cited files byte-identical, headers sha-matched to the
   pin blobs). No refusal in any window. Output vs a CPU double reference on
   decoded operands: PCC 1.000000 on the DSA-native phase (512/16384
-  elements over the probe's own strict 1%-element bar, all at ~0.9%
-  relative — the device softmax's numeric profile), PCC 0.999998 on the
-  fork-mapped phase, and the q=0 uniform-average discriminator EXACT
-  (0/16384 out of band), which pins the sentinel masking and the per-128
-  scale application as exact.
+  elements over the probe's own strict 1%-element bar — the device
+  softmax's numeric profile), PCC 0.999998 on the fork-mapped phase, and
+  the q=0 uniform-average discriminator EXACT (0/16384 out of band), which
+  pins the sentinel masking and the per-128 scale application as exact.
+  Bar note: the strict bar flags an element only when its absolute
+  difference is >1%·|want| AND >1e-4 (`probe_sdpa_exec.cpp:184`), so
+  flagged elements are >1% relative by construction; the ~0.9% figure
+  elsewhere in these records is the boundary-column ratio 512/57344,
+  dominated by max_abs and itself below the bar; and the clean run's own
+  strict-bar verdict line was `probe-sdpa FAIL: failures=18808`
+  (`device-run6-clean-mutate-restore.log:128`), the FAIL word being the
+  probe's bar, not a correctness verdict.
 - **The mapping decision (one, recorded):** candidate 3 of NOTES.md — the
   fork row maps into the pin's packed row only as **[V fp8 latent + zero
   pad | 4 scales | K bf16 tail] at v_dim 512, K_DIM 768 (1040 B), with q

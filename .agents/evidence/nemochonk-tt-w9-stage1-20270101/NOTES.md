@@ -31,7 +31,7 @@ of 512 as solutions (33·v_dim ≡ 0 mod 512, gcd(33,512)=1). NemoChonk is
 NoPE with hd 256 (`nemochonk_tt_forward.cpp:611`), and its K and V are
 INDEPENDENT vectors (wq/wk/wv, MQA single shared KV head) — so the DSA
 reading the op is built around, "V = kv[..., :v_dim]", the LEADING columns
-OF THE SAME row (`sparse_sdpa.hpp:24-25` @ pin), does not hold for it.
+OF THE SAME row (`sparse_sdpa.hpp:23-27` @ pin), does not hold for it.
 
 Candidates considered, with the rejection reasons:
 
@@ -180,7 +180,9 @@ nemochonk_decode_through_the_expert_pager`, PID 78118, then successors)
 takes `/dev/tenstorrent/0` WITHOUT participating in the flock — the #777
 two-mutexes failure shape, on the other side. Windows 1 and 4 died at
 `Cluster::start_device` with the UMD's "Host memory … mapped at NOC address
-… another process holds the sysmem NOC address space" abort (exit 134).
+… another process holds the sysmem NOC address space" abort (exit 134),
+excerpted verbatim in `device-run1-umd-abort-excerpt.log` and
+`device-run4-umd-abort-excerpt.log`.
 Windows 2/3/5/6 ran in holder-free gaps; window 6 used a poll-for-gap loop
 (15 s `fuser` polls, then immediate flock + ritual + run). No foreign
 process was touched. The gap-loop is recorded in `device-ritual-script.sh`
@@ -193,16 +195,28 @@ The probe evolved through the windows, and the chain is itself evidence:
 - run 2 (first execution): the op RETURNED from both phases — **the wave's
   first device run of sparse_sdpa/SCALED_FP8 — no refusal, no crash** — but
   the probe's own reference carried a vdim bug (`v_f32.size()/H` instead of
-  `/T`), so the comparison numbers were meaningless.
+  `/T`), so the comparison numbers were meaningless. Traceable in
+  `device-run2-first-exec-excerpt.log`: both `op RETURNED` lines and the
+  bug's signature `max_rel=7.36e+04 out_of_band=4096 of 4096` →
+  `probe-sdpa FAIL: failures=8064`.
 - run 3: added the BF16 control and the kv staging roundtrip. Staging
-  **byte-exact** in both phases (5248/5248, 8320/8320, 0 mismatches).
+  **byte-exact** in both phases (5248/5248, 8320/8320, 0 mismatches;
+  `device-run3-control-added-excerpt.log`, the two `kv roundtrip … 0
+  mismatches (byte-exact)` lines).
 - run 5: fixed reference. phase-a-q0 (q all zero → the uniform average of
   the valid rows' dequantized latent) came out **0 of 16384 out of band** —
-  sentinel masking and the per-128 scale application are EXACT.
+  sentinel masking and the per-128 scale application are EXACT
+  (`device-run5-fixed-reference-excerpt.log`, `phase-a-q0: max_abs=63.3
+  max_rel=0.00909 out_of_band=0 of 16384`).
 - run 6 (recorded): PCC added; then the IMP-MUTATE cycle. Full log:
-  `device-run6-clean-mutate-restore.log`; earlier excerpts:
-  `device-run2-first-exec-excerpt.log`, `device-run3-control-added-excerpt.log`,
-  `device-run5-fixed-reference-excerpt.log`.
+  `device-run6-clean-mutate-restore.log`; the five earlier windows ship as
+  probe-stdout excerpts: `device-run1-umd-abort-excerpt.log`,
+  `device-run2-first-exec-excerpt.log`,
+  `device-run3-control-added-excerpt.log`,
+  `device-run4-umd-abort-excerpt.log`,
+  `device-run5-fixed-reference-excerpt.log` (grep captures of the probe's
+  stdout and, for windows 1/4, the UMD sysmem-NOC abort block and
+  `exit=134`).
 
 | phase | what it proves | out-of-band (1% bar) | max_abs | PCC |
 |---|---|---|---|---|
@@ -223,13 +237,20 @@ Reading of the table:
   the row gather, and the per-128 scale application are all exact on a
   fixture whose dequant legs are exact by construction.
 - **The residual divergence is the device softmax's numeric profile**, not a
-  field error: every phase matches at PCC ≥ 0.99956; the flagged elements sit
-  at ~0.9% relative (just over the probe's 1% bar), and max_abs is dominated
+  field error: every phase matches at PCC ≥ 0.99956, and max_abs is dominated
   by the boundary row's 57344-magnitude columns where a sub-1% softmax
-  difference is ~500 absolute. This is the profile the W4 loose-band policy
-  exists for; the probe's 1%-element bar is STRICTER than the W4 bands, and
-  the stage-2/3 equivalence gates should carry measured bands per that
-  policy, not this bar.
+  difference is ~500 absolute. One sentence to read the numbers correctly:
+  the probe's strict bar flags an element only when its absolute difference
+  is >1%·|want| AND >1e-4 (`probe_sdpa_exec.cpp:184`), so flagged elements
+  are >1% relative by construction — the ~0.9% figure is the boundary-column
+  ratio 512/57344, dominated by max_abs and itself below the bar, not the
+  flagged elements' error — and the clean run's own strict-bar verdict line
+  was `probe-sdpa FAIL: failures=18808`
+  (`device-run6-clean-mutate-restore.log:128`), the FAIL word being the
+  probe's bar, not a correctness verdict. This is the profile the W4
+  loose-band policy exists for; the probe's 1%-element bar is STRICTER than
+  the W4 bands, and the stage-2/3 equivalence gates should carry measured
+  bands per that policy, not this bar.
 - **Staging is byte-exact**: the host→device kv roundtrip returned 0
   mismatched bytes in every scaled phase (the `aligned_page_size` padding is
   invisible to the logical readback).

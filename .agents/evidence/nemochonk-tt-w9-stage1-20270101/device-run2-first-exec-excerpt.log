@@ -1,89 +1,31 @@
-29 matches in 29F:
-
-[file] /.../nemochonk-tt-w9-logs/device-run2-sdpa-exec.log (1):
-    50: /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compil...
-
-[file] 26 (1):
-     0: 05:38.503 | info     |          Device | Opening user mode device driver (tt_...
-
-[file] 27 (1):
-     0: 05:38.503 | info     |             UMD | Cluster constructor started. (cluste...
-
-[file] 28 (1):
-     0: 05:38.503 | info     |             UMD | Creating TopologyDiscovery for archi...
-
-[file] 29 (1):
-     0: 05:38.503 | info     |             UMD | Starting topology discovery. (topolo...
-
-[file] 30 (1):
-     0: 05:43.506 | info     |             UMD | Still waiting on ETH training for co...
-
-[file] 31 (1):
-     0: 05:48.506 | info     |             UMD | Still waiting on ETH training for co...
-
-[file] 32 (1):
-     0: 05:53.506 | info     |             UMD | Still waiting on ETH training for co...
-
-[file] 33 (1):
-     0: 05:58.506 | info     |             UMD | Still waiting on ETH training for co...
-
-[file] 34 (1):
-     0: 06:03.269 | info     |             UMD | Established firmware bundle version:...
-
-[file] 35 (1):
-     0: 06:03.269 | info     |             UMD | Completed topology discovery. (topol...
-
-[file] 36 (1):
-     0: 06:03.270 | info     |             UMD | Opening local chip ids/PCIe ids: {0}...
-
-[file] 37 (1):
-     0: 06:03.270 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
-
-[file] 38 (1):
-     0: 06:03.270 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
-
-[file] 39 (1):
-     0: 06:03.270 | info     |             UMD | Cluster constructor completed. (clus...
-
-[file] 40 (1):
-     0: 06:03.272 | info     |             UMD | Starting devices in cluster (cluster...
-
-[file] 41 (1):
-     0: 06:03.383 | info     |             UMD | Starting devices in cluster complete...
-
-[file] 42 (1):
-     0: 06:03.384 | info     |     Distributed | Using auto discovery to generate mes...
-
-[file] 43 (1):
-     0: 06:03.384 | info     |     Distributed | Constructing control plane using aut...
-
-[file] 44 (1):
-     0: 06:03.384 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM...
-
-[file] 45 (1):
-     0: 06:03.384 | warning  |          Fabric | No Physical Grouping Descriptor file...
-
-[file] 49 (1):
-     0: 
-
-[file] 93 (1):
-     0: 06:34.527 | info     |    BuildKernels | JIT cache stats: 0/18 hits (0.0%) [0...
-
-[file] 94 (1):
-     0: 06:34.527 | info     |    BuildKernels | JIT telemetry: 47 registered Telemet...
-
-[file] 95 (1):
-     0: 06:34.543 | info     |          Device | Closing user mode device drivers (tt...
-
-[file] 96 (1):
-     0: 06:34.543 | info     |             UMD | Closing devices in cluster (cluster....
-
-[file] 97 (1):
-     0: 06:34.590 | info     |             UMD | Closing devices in cluster completed...
-
-[file] 98 (1):
-     0: 06:34.590 | info     |             UMD | Cluster destructor started. (cluster...
-
-[file] 99 (1):
-     0: 06:34.590 | info     |             UMD | Cluster destructor completed. (clust...
-
+# probe-stdout excerpt of device-run2-sdpa-exec.log, captured with grep -nE 'probe-sdpa|CALLING|RETURNED|OUT-OF-BAND|max_abs|max_rel|PCC=|mismatch|byte-exact|roundtrip|per-head|failures=|luwen reset|probe_sdpa_exec exit'
+# line numbers are the original full log's; NOTES.md ## Device results and
+# the spec's stage-1 record cite these lines
+18:+ echo 'luwen reset exit=0'
+19:luwen reset exit=0
+25:probe-sdpa: start
+57:probe-sdpa: device open, chips=1
+64:phase-a: indices on device, CALLING sparse_sdpa
+65:phase-a: op RETURNED, reading back
+66:phase-a: OUT-OF-BAND idx=0 got=-0.000904083252 want=6238.12303
+67:phase-a: OUT-OF-BAND idx=1 got=-0.000904083252 want=6238.12303
+68:phase-a: OUT-OF-BAND idx=2 got=-0.000904083252 want=6238.12303
+69:phase-a: OUT-OF-BAND idx=3 got=-0.000904083252 want=6238.12303
+70:phase-a: OUT-OF-BAND idx=4 got=-0.000904083252 want=6238.12303
+71:phase-a: OUT-OF-BAND idx=5 got=-0.000904083252 want=6238.12303
+72:phase-a: OUT-OF-BAND idx=6 got=-0.000904083252 want=6238.12303
+73:phase-a: OUT-OF-BAND idx=7 got=-0.000904083252 want=6238.12303
+74:phase-a: max_abs=5.68e+04 max_rel=1.06e+09 out_of_band=3968 of 4096
+81:phase-b: indices on device, CALLING sparse_sdpa
+82:phase-b: op RETURNED, reading back
+83:phase-b: OUT-OF-BAND idx=0 got=0.000560760498 want=-0.360565186
+84:phase-b: OUT-OF-BAND idx=1 got=0.000560760498 want=-0.360565186
+85:phase-b: OUT-OF-BAND idx=2 got=0.000560760498 want=-0.360565186
+86:phase-b: OUT-OF-BAND idx=3 got=0.000560760498 want=-0.360565186
+87:phase-b: OUT-OF-BAND idx=4 got=0.000560760498 want=-0.360565186
+88:phase-b: OUT-OF-BAND idx=5 got=0.000560760498 want=-0.360565186
+89:phase-b: OUT-OF-BAND idx=6 got=0.000560760498 want=-0.360565186
+90:phase-b: OUT-OF-BAND idx=7 got=0.000560760498 want=-0.360565186
+91:phase-b: max_abs=5.73e+04 max_rel=7.36e+04 out_of_band=4096 of 4096
+92:probe-sdpa FAIL: failures=8064
+100:=== probe_sdpa_exec exit=1 ===
