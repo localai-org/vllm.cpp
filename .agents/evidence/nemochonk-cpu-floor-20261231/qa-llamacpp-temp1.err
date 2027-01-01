@@ -1,0 +1,36 @@
+0.00.000.607 I llama_completion: llama backend init
+0.00.002.072 I llama_completion: load the model and apply lora adapter, if any
+0.32.873.714 I cmn          init: llama threadpool init, n_threads = 8
+0.33.600.999 I llama_completion: chat template is available, enabling conversation mode (disable it with -no-cnv)
+0.33.601.004 W *** User-specified prompt will pre-start conversation, did you mean to set --system-prompt (-sys) instead?
+0.33.601.048 I llama_completion: chat template example:
+[SYSTEM_PROMPT] You are a helpful assistant[/SYSTEM_PROMPT][INST] Hello[/INST] Hi there</s>[INST] How are you?[/INST]
+0.33.601.048 I 
+0.33.601.116 I system_info: n_threads = 8 (n_threads_batch = 8) / 128 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | OPENMP = 1 | REPACK = 1 | 
+0.33.601.117 I 
+0.33.602.979 I llama_completion: interactive mode on.
+0.33.602.983 I sampler seed: 7
+0.33.602.992 I sampler params: 
+	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
+	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 64
+	top_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 1.000
+	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000, adaptive_target = -1.000, adaptive_decay = 0.900
+0.33.602.996 I sampler chain: logits -> ?penalties -> ?dry -> ?top-n-sigma -> top-k -> ?typical -> top-p -> min-p -> ?xtc -> ?temp-ext -> dist 
+0.33.602.996 I generate: n_ctx = 1048576, n_batch = 2048, n_predict = 48, n_keep = 1
+0.33.602.997 I 
+0.33.602.997 I == Running in interactive mode. ==
+0.33.602.997 I  - Press Ctrl+C to interject at any time.
+0.33.602.997 I  - Press Return to return control to the AI.
+ - To return control without starting a new line, end your input with '/'.
+ - If you want to submit another line, end your input with '\'.
+0.33.602.998 I  - Not using system message. To change it, set a different value via -sys PROMPT
+0.33.602.998 I 
+0.41.438.875 I common_perf_print:    sampling time =      23.77 ms
+0.41.438.878 I common_perf_print:    samplers time =      14.16 ms /    62 tokens
+0.41.438.881 I common_perf_print:        load time =   32758.33 ms
+0.41.438.883 I common_perf_print: prompt eval time =     866.70 ms /    14 tokens (   61.91 ms per token,    16.15 tokens per second)
+0.41.438.885 I common_perf_print:        eval time =    6780.25 ms /    47 runs   (  144.26 ms per token,     6.93 tokens per second)
+0.41.438.886 I common_perf_print:       total time =    7837.88 ms /    61 tokens
+0.41.438.887 I common_perf_print: unaccounted time =     167.17 ms /   2.1 %      (total - sampling - prompt eval - eval) / (total)
+0.41.438.887 I common_perf_print:    graphs reused =         47
+0.41.438.887 I common_perf_print:   graph reallocs =          0    /     0        (same size) / (changed size)

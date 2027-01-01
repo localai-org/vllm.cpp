@@ -1,0 +1,8 @@
+[16:40:11] --- B3' ours 1-step greedy argmax on the QA prompt (raw pin)
+[16:40:12] quiet-gate: loadavg 23.10 29.67 20.75 heavy: 99.4 nemochonk_floor;
+[16:43:28] B3' exit=0
+[16:43:28] quiet-gate: loadavg 3.05 16.57 17.27 heavy: 99.4 nemochonk_floor;
+[16:43:28] --- A4' llama.cpp temp-1 inversion control (node-0 cpus 0-31)
+[16:43:28] quiet-gate: loadavg 3.05 16.57 17.27 heavy: 99.4 nemochonk_floor;
+[16:44:10] A4' exit=0  Question: What is the capital of France? Answer:I'll respond to user: "Question: What is the capital of France? Answer:" Should simply respond Paris. Should consider perhaps User expects completion. I should output "Paris". No need extra. Ensure no weird. Respond concise. > EOF by user  
+[16:44:10] === suite3d end

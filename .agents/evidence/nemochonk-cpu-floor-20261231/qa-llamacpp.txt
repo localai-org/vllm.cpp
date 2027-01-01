@@ -1,0 +1,4 @@
+ Question: What is the capital of France? Answer:I need respond to user: "Question: What is the capital of France? Answer:" I'll provide Paris. Should consider context? Simple factual. I should respond concise: Paris. Could say "Paris." No need extra. Ensure
+> EOF by user
+
+

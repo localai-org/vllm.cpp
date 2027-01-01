@@ -1,0 +1,8 @@
+[14:18:12] --- B1' ours RAW prefill 512 x3 reps, taskset 96-127, threads 32
+[14:18:12] quiet-gate: loadavg 1.14 1.13 1.17 heavy: 99.5 nemochonk_floor;
+[14:23:17] NUMA sample (numa-vllmcpp-raw.txt): rss=41GiB file-backed pages N0=29727(16.6%) N1=60912(34.1%) N2=48642(27.2%) N3=39516(22.1%) total=178797 ALL pages N0=29727(4.4%) N1=60912(8.9%) N2=281862(41.3%) N3=309700(45.4%) total=682201 
+[15:44:44] B1' exit=143
+[15:44:44] quiet-gate: loadavg 2.71 3.83 6.05 heavy:  105 ld;
+[15:44:44] --- B2' ours INTERLEAVE prefill 512 x1 rep (numactl --cpunodebind=3 --interleave=0-3)
+[15:44:44] quiet-gate: loadavg 2.71 3.83 6.05 heavy:  103 ld;
+[15:49:50] NUMA sample (numa-vllmcpp-int.txt): rss=41GiB file-backed pages N0=21404(12.0%) N1=61656(34.5%) N2=51220(28.6%) N3=44627(24.9%) total=178907 ALL pages N0=147253(21.6%) N1=158857(23.3%) N2=177071(26.0%) N3=198982(29.2%) total=682163 

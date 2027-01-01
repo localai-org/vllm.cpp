@@ -1,0 +1,6 @@
+[15:24:24] --- waiting for orphaned raw driver pid 27699
+[15:44:54] --- B1' raw driver exited; drv-raw.log:
+[15:44:54] quiet-gate: loadavg 2.52 3.75 6.00 heavy:  100 nemochonk_floor;
+[15:44:54] --- B2' ours INTERLEAVE prefill 512 x1 rep (numactl --cpunodebind=3 --interleave=0-3)
+[15:44:54] quiet-gate: loadavg 2.52 3.75 6.00 heavy: 99.9 nemochonk_floor;
+[15:50:00] NUMA sample (numa-vllmcpp-int.txt): rss=41GiB file-backed pages N0=21404(12.0%) N1=61656(34.5%) N2=51220(28.6%) N3=44627(24.9%) total=178907 ALL pages N0=147251(21.6%) N1=139906(20.5%) N2=177074(26.0%) N3=218080(32.0%) total=682311 
