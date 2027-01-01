@@ -223,10 +223,21 @@ std::vector<float> NemoChonkSharedExpert(const NemoChonkConfig& config,
 // moe.py:277-453: the routed latent path - router over `shortcut`, down to the
 // latent, the per-expert clamped squared-ReLU, the combine, the latent RMSNorm
 // and the up projection (in that order).
+//
+// W2StripeK32 (issue ISSUE-LOCAL-01MB7RQE19QJS8PV841FCXVNHD): when `tokens > 1`
+// (prefill) the per-expert down stage reads only the stripes of 32 consecutive
+// intermediate rows whose gate outputs are not all exactly zero, and the
+// output stays BIT-IDENTICAL to the dense path (an exactly-zero gate output
+// contributes an exact add-identity to the f32 accumulation). `tokens == 1`
+// (decode) stays dense until the KV-cache spec lands. `w2_rows_read`, when
+// non-null, accumulates the W2 rows the down stage actually read on the skip
+// path (active stripes x 32, tail-clamped) and is left untouched on the dense
+// path; it is the reduced-weight-read observable the gate asserts.
 std::vector<float> NemoChonkMoeForward(const NemoChonkConfig& config,
                                        const NemoChonkBlockWeights& block,
                                        const std::vector<float>& shortcut, int64_t tokens,
-                                       NemoChonkDType dtype);
+                                       NemoChonkDType dtype,
+                                       int64_t* w2_rows_read = nullptr);
 
 // One GDP mixer (gdp.py:687-808, :1526-1573): the projections, the causal
 // conv + SiLU, the softplus log decay (clamped to `gdp.decay.lower_bound` when
