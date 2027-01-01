@@ -1,0 +1,15 @@
+probe-geometry: pin row bytes for K_DIM=768 v_dim=512 = 1040
+scale-window: value        fp32_bits  fp16biased  outcome
+scale-window: 0 (zero group) 0x00000000   0x0000      FLUSHED->0
+scale-window: 2^-26 (tiny)   0x32800000   0x0000      FLUSHED->0
+scale-window: 2^-23 (floor)  0x34000000   0x0400      exact
+scale-window: 2^-22          0x34800000   0x0800      exact
+scale-window: 2^0            0x3F800000   0x6000      exact
+scale-window: 2^7 (ceil)     0x43000000   0x7C00      exact
+scale-window: 2^8 (over)     0x43800000   0x7FFF      SATURATED
+scale-window: 2^12 (huge)    0x45800000   0x7FFF      SATURATED
+scale-window: block max 448*2^7 = 57344 (header says 57344)
+scale-fork: 512 groups, floor 0: 225 below 2^-23; floor 448*2^-23: 0 below 2^-23; 37 above 2^7 (|x|>57344 fixtures)
+mapping: 64/64 fork rows mapped in-window, 64 roundtrips byte/bit-exact
+mapping: identity reinterpretation at K_DIM=v_dim=512 keeps the 528 B row byte-identical but reads K=[K|V] and V=K[:256] — rejected, not exercised
+probe-geometry PASS: failures=0

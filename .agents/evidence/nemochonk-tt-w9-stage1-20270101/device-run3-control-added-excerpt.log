@@ -1,0 +1,89 @@
+29 matches in 29F:
+
+[file] /.../nemochonk-tt-w9-logs/device-run3-sdpa-control.log (1):
+    50: /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compil...
+
+[file] 107 (1):
+     0: 12:26.528 | info     |    BuildKernels | JIT cache stats: 0/23 hits (0.0%) [0...
+
+[file] 108 (1):
+     0: 12:26.528 | info     |    BuildKernels | JIT telemetry: 47 registered Telemet...
+
+[file] 109 (1):
+     0: 12:26.542 | info     |          Device | Closing user mode device drivers (tt...
+
+[file] 110 (1):
+     0: 12:26.542 | info     |             UMD | Closing devices in cluster (cluster....
+
+[file] 111 (1):
+     0: 12:26.606 | info     |             UMD | Closing devices in cluster completed...
+
+[file] 112 (1):
+     0: 12:26.606 | info     |             UMD | Cluster destructor started. (cluster...
+
+[file] 113 (1):
+     0: 12:26.606 | info     |             UMD | Cluster destructor completed. (clust...
+
+[file] 26 (1):
+     0: 11:23.567 | info     |          Device | Opening user mode device driver (tt_...
+
+[file] 27 (1):
+     0: 11:23.567 | info     |             UMD | Cluster constructor started. (cluste...
+
+[file] 28 (1):
+     0: 11:23.567 | info     |             UMD | Creating TopologyDiscovery for archi...
+
+[file] 29 (1):
+     0: 11:23.567 | info     |             UMD | Starting topology discovery. (topolo...
+
+[file] 30 (1):
+     0: 11:28.570 | info     |             UMD | Still waiting on ETH training for co...
+
+[file] 31 (1):
+     0: 11:33.570 | info     |             UMD | Still waiting on ETH training for co...
+
+[file] 32 (1):
+     0: 11:38.570 | info     |             UMD | Still waiting on ETH training for co...
+
+[file] 33 (1):
+     0: 11:43.570 | info     |             UMD | Still waiting on ETH training for co...
+
+[file] 34 (1):
+     0: 11:48.283 | info     |             UMD | Established firmware bundle version:...
+
+[file] 35 (1):
+     0: 11:48.283 | info     |             UMD | Completed topology discovery. (topol...
+
+[file] 36 (1):
+     0: 11:48.284 | info     |             UMD | Opening local chip ids/PCIe ids: {0}...
+
+[file] 37 (1):
+     0: 11:48.284 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+
+[file] 38 (1):
+     0: 11:48.284 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+
+[file] 39 (1):
+     0: 11:48.284 | info     |             UMD | Cluster constructor completed. (clus...
+
+[file] 40 (1):
+     0: 11:48.287 | info     |             UMD | Starting devices in cluster (cluster...
+
+[file] 41 (1):
+     0: 11:48.399 | info     |             UMD | Starting devices in cluster complete...
+
+[file] 42 (1):
+     0: 11:48.400 | info     |     Distributed | Using auto discovery to generate mes...
+
+[file] 43 (1):
+     0: 11:48.400 | info     |     Distributed | Constructing control plane using aut...
+
+[file] 44 (1):
+     0: 11:48.400 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM...
+
+[file] 45 (1):
+     0: 11:48.401 | warning  |          Fabric | No Physical Grouping Descriptor file...
+
+[file] 49 (1):
+     0: 
+

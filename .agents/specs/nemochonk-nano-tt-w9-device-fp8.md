@@ -428,3 +428,62 @@ Spec-authoring reads, this session, 1 January 2027, worktree
 Stage evidence lands in this section per stage, in the W8 format: dated,
 with gate counts, mutation results, and the device ritual state for each
 window.
+
+## Evidence — stage 1 (2027-01-01)
+
+Directory `.agents/evidence/nemochonk-tt-w9-stage1-20270101/` (NOTES.md is
+the report; probe sources and CMakeLists are scratch, registered nowhere;
+`host-run1-geometry.log`, `device-run2..6` logs; `device-ritual-script.sh`).
+
+- **sdpa executability: EXECUTES.** The wave's first device run called
+  `ttnn::transformer::sparse_sdpa` with an `FP8_E4M3` q and a
+  `SCALED_FP8` kv on the P150 at the pin+3 install (identity check re-run
+  at window open, 8 cited files byte-identical, headers sha-matched to the
+  pin blobs). No refusal in any window. Output vs a CPU double reference on
+  decoded operands: PCC 1.000000 on the DSA-native phase (512/16384
+  elements over the probe's own strict 1%-element bar, all at ~0.9%
+  relative — the device softmax's numeric profile), PCC 0.999998 on the
+  fork-mapped phase, and the q=0 uniform-average discriminator EXACT
+  (0/16384 out of band), which pins the sentinel masking and the per-128
+  scale application as exact.
+- **The mapping decision (one, recorded):** candidate 3 of NOTES.md — the
+  fork row maps into the pin's packed row only as **[V fp8 latent + zero
+  pad | 4 scales | K bf16 tail] at v_dim 512, K_DIM 768 (1040 B), with q
+  zero-padded on the latent half**, because the op reads V as the leading
+  v_dim columns of the same row, which NemoChonk's independent K/V (NoPE,
+  hd 256) cannot satisfy any other way; the v_dim-multiple-of-512 gate
+  (`sparse_sdpa_device_operation.cpp:134-142` @ pin) forces the geometry.
+  The identity reinterpretation (528 B at K_DIM=v_dim=512) and the DSA
+  512+64 write-at-update candidate are rejected in NOTES.md with reasons.
+  The roundtrip fork→pin→fork is byte/bit-exact on 64/64 fixture rows
+  (host probe PASS), and the mapping is lossless exactly while every group
+  scale ∈ {0} ∪ [2^-23, 2^7]: the fork's default floor 0 produces scales
+  below 2^-23 in 225/512 swept groups (the pin kernel flushes them to
+  silent zeros), `dsa_fp8_kv_cache_scale_floor = 2^-23` produces none, and
+  scales above 2^7 are reachable whenever |x| > 57344 (37/512 huge
+  fixtures; the pin kernel saturates them) — the case-1 gate carries the
+  floor and a clamp-or-refuse on |x| > 57344.
+- **Costs recorded for the operator:** the mapped row is 1040 B vs the
+  fork's 528 B (+97%), K rides bf16 (it loses the fork's fp8 compression
+  and the stage-4 FP8-vs-FP8 anchor would compare a bf16-exact TT K against
+  a fp8-quantized CPU K), so the wave's stages 2-3 weigh this composition
+  against the standing dequantized fallback with these numbers in hand.
+  Both remain reachable; the probe gates neither silently.
+- **Mutation (probe 3):** one seeded +0.25 shift on the probe's expected
+  decode value moved out-of-band counts from 0-23% to 75-95% across every
+  phase (the exact q0 case flags 12288/16384); restore sha256-verified
+  byte-identical (`d5dd968eb57f7363…0962ada1`), clean binary rebuilt.
+- **Device ritual state:** six windows; the flock was never contended, but
+  a foreign metalium-rs benchmark suite holds `/dev/tenstorrent/0` without
+  the flock and killed windows 1 and 4 at `Cluster::start_device` (UMD
+  sysmem-NOC abort, exit 134); windows 2/3/5/6 ran in holder-free gaps via
+  a 15 s poll loop (script in the evidence dir). `luwen reset` exit 0 each
+  time; KMD 2.11.1, firmware 19.15.0, 1 chip, blackhole. No foreign process
+  touched. The recorded run is window 6 (clean + mutate + restore in one
+  window).
+- **Records gates at the two commits:** check-agent-record OK,
+  issue-index refresh OK (generated view removed after each),
+  check-commit-style OK, check-commit-trailers OK, check-pr-size OK; the
+  full pre-edit preflight ran to completion with only the recorded
+  environmental `check-windows-portability` pwsh failure and 6
+  environment skips (no arm/cuda/triton toolchains).
