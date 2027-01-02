@@ -7,7 +7,7 @@ GitHub: -
 Mirror: PENDING
 Availability: FULL
 Created: 2026-12-31
-Updated: 2026-12-31
+Updated: 2027-01-02
 Closed: -
 
 ## Problem
@@ -88,3 +88,25 @@ The W8 spec ## Owed names the device FP8 compute arm: the TT ops receive DEQUANT
   (refused by name at the registry; the spec ## Owed names it). Evidence
   `.agents/evidence/nemochonk-tt-w9-stage3-20270102/`. The issue STAYS
   OPEN: stage 4 (the real-weights anchor) and the device windows remain.
+- 2027-01-02 (stage 4, CPU-first): the OUR-ARMS half of the real-weights
+  anchor LANDS GREEN on real bytes — the W8 arms' fp8_ds_mla cache-row
+  quant/dequant numerics (`fp8_kv.h`) held BYTE-FOR-BYTE against the fork's
+  own reference (`write_fp8_rows` plus the Triton-interpreter gather
+  dequant, fork pin `16916ca8`) on the identical captured fixture bytes:
+  zero divergence across 128 real tokens × all 8 DSA sublayers (0 row
+  bytes, 0 bf16 dequant slots), the 32-token anchor fixture byte-identical
+  too, and every observed scale slot a power of two (512/512, range
+  [2^-10, 2^-1]) inside the pin window. The 2^-23 floor lift is measured
+  INERT on this checkpoint's real bytes — it stays a LIVE pin-window
+  obligation (the pin kernel validates nothing and would flush a
+  below-floor scale to a silent zero); nothing real approaches the floor
+  today. Red-first discharged by two sha-verified mutations (MUT1 rows
+  RED 32/39 first at payload byte 0, MUT2 dequant-only RED). The anchor
+  suite is `test_fp8_kv_fork_anchor`, its own binary, green at the grown
+  count over all 32 fixture token-rows. The DEVICE half of the stage-4 leg
+  (the TT kernel's numerics on the card against the same fixture bytes)
+  stays QUEUED with the device window and is named in the spec `## Owed`.
+  Evidence `.agents/evidence/nemochonk-tt-w9-stage4-20270102/`. The issue
+  STAYS OPEN: the stage-4 device half, the stage-2-backend
+  green-or-dispositioned rerun, the canaries, the CPU tier, and the
+  sanitized run remain Owed.

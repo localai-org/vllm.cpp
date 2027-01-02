@@ -1,23 +1,31 @@
-# stage-4 records gates, 2027-01-02, staged change (28 files, +968) before commit 3f27bce11
+# stage-4 records gates, 2027-01-02, re-run on the FINAL tree state: commit
+# a220c99b3 (the landed stage-4 our-arms anchor) plus the five record fixes
+# staged (NOTES.md, the anchor suite's kTokens widening to all 32 fixture
+# rows, the spec Evidence bullet, this log, the wave issue). This run
+# replaces the earlier pre-landing capture below's role: that one documented
+# a staged change of the superseded pre-rewrite object 3f27bce11, not the
+# landed tree. The anchor suite itself re-greens at the grown count, 71|71
+# (the landing count was 39|39 over 16 of the 32 token-rows); see NOTES.md,
+# the Gates section.
 
-$ agent-issue-index.py --refresh
-ok 28 files changed, 968 insertions(+)
+$ python3 scripts/agent-issue-index.py --refresh
 wrote .agents/issue-index.generated.md from 1609 canonical issue records: 434 open canonical issues
+(the generated index stays UNTRACKED: git ls-files reports 0 entries)
 
-$ check-agent-record.py
+$ python3 scripts/check-agent-record.py
 agent record OK: ENGINE=179 MODEL=384 QUANT=88 KERNEL=61 BACKEND=94 ANCHOR-ROT=0
 
-$ check-pr-size.py --base origin/main --head HEAD
-OK: every explicit path class is within its review budget.
-
-$ check-commit-style.py --range origin/main..HEAD
+$ python3 scripts/check-commit-style.py --range origin/main..HEAD
 OK: commit writing style
 
-$ check-commit-trailers.py --range origin/main..HEAD
+$ python3 scripts/check-commit-trailers.py --range origin/main..HEAD
 OK: commit trailer contract
 
-$ check-evidence-refs.py
+$ python3 scripts/check-pr-size.py --base origin/main --head HEAD
+OK: every explicit path class is within its review budget.
+
+$ python3 scripts/check-evidence-refs.py
 check-evidence-refs: ok — every referenced evidence log is tracked and on disk
 
-$ check-doc-sha-pins.py
+$ python3 scripts/check-doc-sha-pins.py
 check-doc-sha-pins: ok — every documented artifact sha256 that resolves to a file agrees with the file's content hash

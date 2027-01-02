@@ -104,7 +104,7 @@ in the session log), which is precisely the fidelity gap the shims remove.
   driver (the W5/W6 records carry the load's RSS gates; this run re-reads
   the same readers unchanged).
 - The dump: 8 records = the real schedule's 8 DSA sublayers, 16 tokens each
-  (`kv-dump.bin`, 322,104 bytes), hd 256 — the FP8 write path fired on the
+  (`kv-dump.bin`, 329,856 bytes), hd 256 — the FP8 write path fired on the
   real config (`params.json:34` `fp8_kv_cache: true`) exactly where the arms
   own it.
 - The fixture: records 0 and 7 (the first and the last DSA sublayer), 32
@@ -125,7 +125,8 @@ so the four named CPU tiers keep their exact counts): reads the fixture input
 and the fork goldens from `tests/fixtures/nemochonk/fp8-cache-realckpt-w9s4-*`,
 runs `vt::WriteFp8DsMlaRow` + `vt::DequantFp8DsMlaRow` at the arm's effective
 floor, and holds the 528-byte rows and the 512-slot bf16 dequant BYTE-FOR-BYTE
-against the fork reference on the same bytes, for every fixture token. Scope:
+against the fork reference on the same bytes, for every fixture token — all
+32 of them (records 0 and 7, the first and the last DSA sublayer). Scope:
 the cache-row quant/dequant numerics only — not the attention math (stage-1/2
 recorded) and not the TT kernel (spec ## Owed).
 
@@ -141,7 +142,7 @@ re-green):
 
 | mutation | where | anchor result |
 |---|---|---|
-| MUT1: the UE8M0 scale round-UP removed (the exponent trick rounds DOWN instead: `bits + 0x007FFFFF` dropped) | fp8_kv.h `Ue8m0ScaleFromAmax` | RED 32/39: every row diverges at its scale slots first, the bytes and the dequant follow — the byte-parity guarantee is detected (`mut1-scale-rounddown.log`) |
+| MUT1: the UE8M0 scale round-UP removed (the exponent trick rounds DOWN instead: `bits + 0x007FFFFF` dropped) | fp8_kv.h `Ue8m0ScaleFromAmax` | RED 32/39: rows diverge (first at payload byte 0), scale slots included — the byte-parity guarantee is detected (`mut1-scale-rounddown.log`) |
 | MUT2: the dequant reads the K-half scale slots for the V half (`part_scales = scales`, the W8 historical bug) | fp8_kv.h `DequantFp8DsMlaRow` | RED on the DEQUANT ALONE: rows stay byte-identical (0 row failures), 5 tokens' dequant diverge — the dequant guarantee is independently detected (`mut2-dequant-halfscale.log`) |
 
 ## The divergence profile (the wave's numeric-summary artifact)
@@ -193,9 +194,12 @@ inputs, not a real-weights profile.
   device code, and the anchor suite is its own binary): `test_nemochonk`
   **330|330**, `test_nemochonk_forward` **60,772|60,772**,
   `test_model_registry` **1299|1299**, `test_ops_dsa_indexer` **2474|2474** —
-  each at its stage-3 baseline count. The new anchor suite reads
-  `test_fp8_kv_fork_anchor` **39|39** green, and re-greens after each
-  mutation restore.
+  each at its stage-3 baseline count. The new anchor suite read
+  `test_fp8_kv_fork_anchor` **39|39** green at the landing (the landing
+  case read 16 of the fixture's 32 token-rows), and re-greens after each
+  mutation restore. The records fix (this session) widens the case to all
+  32 token-rows and the suite re-greens at the grown count, **71|71**
+  (CPU-only build, same recipe).
 - **Records gates** (run before the stage-4 commit, on the staged change):
   `agent-issue-index.py --refresh` (the generated index stays UNTRACKED),
   `check-agent-record.py`, `check-commit-style.py --range origin/main..HEAD`,

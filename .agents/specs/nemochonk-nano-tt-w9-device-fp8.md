@@ -744,7 +744,8 @@ not a silent drop.
   through the Triton interpreter at the fork pin `16916ca8d880`. The gate is
   the new suite `test_fp8_kv_fork_anchor` (its own binary, so the four named
   CPU tiers keep their exact counts): the 528-byte rows AND the 512-slot bf16
-  dequant held BYTE-FOR-BYTE for every fixture token. Red-first: the case ran
+  dequant held BYTE-FOR-BYTE for every fixture token (all 32 of the fixture:
+  records 0 and 7 whole). Red-first: the case ran
   GREEN first (the W8 codec already mirrors the fork formula), discharged by
   the two mutations below.
 - **The divergence profile is CLEAN: zero divergence.** 128 real tokens
@@ -758,7 +759,8 @@ not a silent drop.
   but no real group of this checkpoint approaches the floor today.
 - **Red-first mutations (focused gate, sha-verified restores)**: MUT1 removes
   the UE8M0 scale round-up (`Ue8m0ScaleFromAmax` rounds DOWN) → RED 32/39,
-  the scale slots diverge first and the bytes follow; MUT2 re-introduces the
+  rows diverge (first at payload byte 0), scale slots included; MUT2
+  re-introduces the
   W8 historical dequant bug (the V half reads the K-half scale slots) → RED
   on the dequant ALONE while the rows stay byte-identical — the two claimed
   guarantees are each independently detected. Restores sha-verified

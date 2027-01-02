@@ -27,9 +27,9 @@
 // Red-first record: the case ran GREEN first on real bytes (the W8 codec
 // already mirrors the fork formula bit-exactly), so the red-first obligation
 // is discharged by mutation — perturbing the quant's UE8M0 scale round-up in
-// a scratch copy turns this case RED (the scale slots diverge first, then the
-// bytes), and the byte-for-byte restore returns it green
-// (evidence NOTES, mutation table with sha-verified restores).
+// a scratch copy turns this case RED (every row diverges, first at payload
+// byte 0, scale slots included), and the byte-for-byte restore returns it
+// green (evidence NOTES, mutation table with sha-verified restores).
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -63,9 +63,10 @@ std::vector<uint8_t> ReadOrFail(const std::string& path, size_t bytes) {
 TEST_CASE("nemochonk fp8 cache rows: the W8 arms' quant/dequant numerics match "
           "the fork's own reference on real checkpoint bytes") {
   const std::string fixture_dir = NEMOCHONK_FIXTURE_DIR;
-  // 16 tokens x [K f32 (256) | V f32 (256)], one record: the dump header says
-  // so; the capture recipe pins which sublayers the 16 rows came from.
-  constexpr int64_t kTokens = 16;
+  // All 32 fixture tokens x [K f32 (256) | V f32 (256)]: records 0 and 7 of
+  // the dump (the first and the last DSA sublayer); the capture recipe pins
+  // which sublayers the 32 rows came from.
+  constexpr int64_t kTokens = 32;
   const std::vector<uint8_t> input = ReadOrFail(
       fixture_dir + "/fp8-cache-realckpt-w9s4-kv.bin",
       static_cast<size_t>(kTokens) * 2 * kHeadSize * 4);
