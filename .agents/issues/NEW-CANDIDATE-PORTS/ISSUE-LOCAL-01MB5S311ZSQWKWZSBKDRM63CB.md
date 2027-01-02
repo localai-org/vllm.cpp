@@ -35,3 +35,29 @@ The W8 spec ## Owed names the device FP8 compute arm: the TT ops receive DEQUANT
   token gate at these bands and owns the select_plan observation), stage 3
   (the decode FP8-direct consumer) and stage 4 (the real-weights anchor)
   remain.
+- 2027-01-01/02 (stage 2, device window, PARTIAL): the byte path RAN on the
+  card — the recorded-crash shape (bf16 q / S=12 / topk 8) EXECUTES through
+  the real kernel on a cold ritualed start (the focused W9 rig run 3 cases |
+  34 assertions green, `run1-rig-w9.log`; the stage-2 `select_plan` crash
+  did not recur, so stage 3 carries no shape-workaround requirement from
+  this window); the FP8 bands measured digit-for-digit the host table (case
+  5 5.9855e-4/3.50989e-4, band 1e-3 stands); FULL `test_nemochonk_tt` green
+  9|118 on the card; the card mutation (composed-row V scales doubled) went
+  band-RED through the real kernel at the stage-2 MUT1 numbers
+  digit-for-digit, tokens exact, restore sha-verified — the byte path is
+  live through the real kernel. HUNG: FULL `test_tenstorrent_backend`
+  stalled at 44/146 cases, output-silent 5h40m, operator-killed at 6h10m
+  (the sweep's exit-0 line is the TERM shape, not a pass); its stall is in
+  `kMatmulBTQuant` cases, a family stage 2 does not touch. NOT RUN (killed
+  with the sweep): canaries w1/w2/w3, the TT-build CPU tier, the sanitized
+  run (build stands), and the post-restore card re-proof (the restored
+  bytes' green is leg 1's intact log plus the 19:05 FULL summary). Owed to
+  the next device window: the backend green-or-dispositioned, the canaries,
+  the CPU tier, the sanitized run. A wrap-up disposition named the
+  select_plan shape as hanging the kernel; the window's forensics
+  contradict that (the hung rig process waited on `CHIP_IN_USE_0_PCIe`
+  before any kernel; the shape served green twice under the ritual) —
+  NEEDS_DECISION to the operator, both readings recorded. Evidence
+  `.agents/evidence/nemochonk-tt-w9-stage2-device-20270101/`. The issue
+  STAYS OPEN: stage 3 (the decode FP8-direct consumer) and stage 4 (the
+  real-weights anchor) remain.

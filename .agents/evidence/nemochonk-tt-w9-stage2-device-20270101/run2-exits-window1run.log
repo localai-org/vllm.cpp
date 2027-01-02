@@ -1,0 +1,10 @@
+2027-01-01T19:02:41+01:00 window2 open (flock held, pid 21442)
+2027-01-01T19:02:41+01:00 tt-metal-cache wiped (window open)
+2027-01-01T19:02:42+01:00 reset(nemochonktt)_exit=0
+2027-01-01T19:05:51+01:00 nemochonk_tt_exit=0
+2027-01-01T19:05:52+01:00 reset(backend)_exit=0
+2027-01-02T01:16:44+01:00 full_backend_exit=0
+2027-01-02T01:16:45+01:00 reset(w1)_exit=0
+2027-01-02T01:17:00+01:00 window2 open (flock held, pid 25297)
+2027-01-02T01:17:01+01:00 tt-metal-cache wiped (window open)
+2027-01-02T01:17:02+01:00 reset(nemochonktt)_exit=0

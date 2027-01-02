@@ -567,3 +567,69 @@ full-suite logs, `preflight-pre-edit.log`).
   probe's fp8 q, S=64).
 - **The environment gates stay PENDING** (`.env` absent, first use; no gate
   this stage must pass needs a value — reported per policy, not assumed).
+
+## Evidence — stage 2 device window (2027-01-01/02, PARTIAL: two legs hung or unrun)
+
+Directory `.agents/evidence/nemochonk-tt-w9-stage2-device-20270101/`
+(NOTES.md is the report: the verdict table, the ritual log, the band
+table, the hang forensics; `run0-*` the tree TT build, `pin-identity.log`,
+`run1-*` leg 1, `run2-*` the sweep, `run4-*` the mutation, `window*.sh`
+the ritual scripts).
+
+- **The review's F-LOW is discharged**: the TREE TT configure
+  (`VLLM_CPP_TENSTORRENT=ON`) built 676 targets exit 0, and the touched
+  TUs are in its scope and compiled
+  (`run0-touched-tus-in-scope.log`: `tenstorrent_sparse_sdpa.cpp.o`
+  [628], `cpu_dsa_sparse_sdpa.cpp.o` [533],
+  `nemochonk_tt_forward.cpp.o` [153], `ops.cpp.o` [667]); the preflight
+  at HEAD ran 845/845 host TUs green with only the recorded pwsh
+  environmental failure.
+- **The recorded-crash shape IS SERVED.** The bf16 q / S=12 / topk 8
+  call — the shape behind stage 2's accidental `select_plan` crash —
+  executed through the REAL kernel on a cold, ritualed start: the
+  focused W9 rig run went 3 cases | 34 assertions, 0 failed, zero
+  refusals (`run1-rig-w9.log`), and the mutated full-rig run consumed
+  the same shape again (leg 4). Stage 3's decode consumer carries NO
+  shape-workaround requirement from this window, and this datum
+  requests no pin-side fix. The probe's fp8-q/S=64 family re-proved
+  bit-identical to the stage-1 record (PCC 1.000000/0.999998, kv
+  roundtrip byte-exact, `failures=18808`, the probe's own bar).
+- **Bands, measured on the card, digit-for-digit the stage-2 host
+  table**: case 5 5.9855e-4/3.50989e-4, case 5c 3.41147e-4/3.47499e-4;
+  tokens exact every step (6|6). The tightened band stands at 1e-3
+  (W4 policy; 1.67x margin; the mutation detector sits 47x above it).
+- **FULL `test_nemochonk_tt` on the card: 9|118, 0 failed, 0 skipped**
+  (19:05, `nemochonk_tt_exit=0`; its log file was lost to the leg-4
+  retry's truncation before preservation — the doctest summary is the
+  session's verbatim capture, corroborated by leg 1's intact focused
+  log).
+- **The card mutation (leg 4): RED through the REAL kernel.** Doubling
+  the composed row's V scale slots (`ComposePackedScaledFp8Row`,
+  MUT1) moved case 5 to 4.7387e-2/4.8141e-2 and case 5c to
+  4.6650e-2/4.8519e-2 — band REDs, tokens exact, the other 7 cases
+  green; case 5 matches the stage-2 host MUT1 numbers digit-for-digit.
+  Restore sha256-verified byte-for-byte (`4b87b37d…`), clean rebuild
+  exit 0. This is the proof the byte path is live through the real
+  kernel: corrupting only the composed scale slots moved the real
+  kernel's consumer output ~80x past the band.
+- **`test_tenstorrent_backend`: HUNG, operator-killed — the window's
+  one genuine unexplained finding.** 44/146 cases reached, output-silent
+  5h40m from 19:29:42, killed 6h10m in (W7 baseline: 45 min). The
+  sweep's `full_backend_exit=0` (01:16:44) is the SIGTERM-graceful
+  shape, not a pass: no doctest summary exists
+  (`run2-full-backend-hung-partial.log` preserved). The stall is in
+  `kMatmulBTQuant` cases — not a stage-2-touched op family. A re-run
+  green-or-dispositioned is Owed to the wave's next device window,
+  with the canaries, the TT-build CPU tier, and the sanitized run
+  (its build stands; the run was stopped with the card legs).
+- **NEEDS_DECISION material, recorded with both readings**: the
+  wrap-up disposition named the select_plan shape as hanging the
+  kernel; the window's evidence contradicts that attribution — the
+  one hung rig process (PID 11357) sat in the UMD
+  `CHIP_IN_USE_0_PCIe` wait (un-ritualed concurrent access, the
+  implementer's own procedural error) and never reached the kernel,
+  while the shape served green twice under the ritual. The operator
+  owns the call; the NOTES carry both readings and the forensics.
+- **The environment gates stay PENDING** (`.env` absent, first use; no
+  gate this window must pass needs a value — reported per policy, not
+  assumed).

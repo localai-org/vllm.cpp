@@ -1,0 +1,39 @@
+2027-01-01 19:02:01.733 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-01 19:02:01.733 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-01 19:02:01.733 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-01 19:02:01.733 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-01 19:02:01.736 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-01 19:02:01.736 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-01 19:02:01.737 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-01 19:02:01.737 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-01 19:02:01.737 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-01 19:02:01.737 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-01 19:02:01.738 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-01 19:02:01.823 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:784:
+TEST CASE:  nemochonk tt W9 stage-2: an FP8 ** pattern consumes the packed FP8 rows through the sdpa consumer, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:819: MESSAGE: step 0: cpu token 6 tt token 6 last-row max_abs=0.00059855
+
+./tests/vllm/models/test_nemochonk_tt.cpp:819: MESSAGE: step 1: cpu token 6 tt token 6 last-row max_abs=0.000350989
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:904:
+TEST CASE:  nemochonk tt W9 stage-2: a deep-underflow K group decodes token-exact with the scale floor lifted at both cache writes
+
+./tests/vllm/models/test_nemochonk_tt.cpp:944: MESSAGE: step 0: cpu token 6 tt token 6 last-row max_abs=0.000341147
+
+./tests/vllm/models/test_nemochonk_tt.cpp:944: MESSAGE: step 1: cpu token 6 tt token 6 last-row max_abs=0.000347499
+
+===============================================================================
+[doctest] test cases:  3 |  3 passed | 0 failed | 6 skipped
+[doctest] assertions: 34 | 34 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2027-01-01 19:02:02.511 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-01 19:02:02.511 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-01 19:02:02.524 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-01 19:02:02.524 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-01 19:02:02.524 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

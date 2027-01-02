@@ -1,0 +1,22 @@
+-- The CXX compiler identification is GNU 16.2.1
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found nlohmann_json: /tmp/ttmetal-freshen-20261218/install/share/cmake/nlohmann_json/nlohmann_jsonConfig.cmake (found version "3.11.3")
+-- Found umd at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/umd
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Found TT-Metalium at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/tt-metalium
+-- Performing Test arch_native_supported
+-- Performing Test arch_native_supported - Success
+-- Found TT-NN at /tmp/ttmetal-freshen-20261218/install/lib64/cmake/tt-nn
+-- Configuring done (0.4s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/nemochonk-tt-w9-device-probe
+ninja: Entering directory `/tmp/nemochonk-tt-w9-device-probe'
+[1/2] Building CXX object CMakeFiles/probe_sdpa_exec.dir/probe_sdpa_exec.cpp.o
+[2/2] Linking CXX executable probe_sdpa_exec
+probe_build_exit=0
