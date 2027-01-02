@@ -1,0 +1,6 @@
+2027-01-01T19:00:41+01:00 window1 open (flock held, pid 18949)
+2027-01-01T19:00:42+01:00 reset_exit=0
+2027-01-01T19:00:58+01:00 shm cleared, tt-metal-cache wiped (window open)
+2027-01-01T19:02:01+01:00 probe_exit=0
+2027-01-01T19:02:02+01:00 rig_w9_exit=0
+2027-01-01T19:02:02+01:00 window1 close

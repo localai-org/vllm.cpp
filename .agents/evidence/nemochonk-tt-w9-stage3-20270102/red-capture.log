@@ -1,0 +1,34 @@
+2027-01-02 10:20:20.989 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-02 10:20:20.989 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-02 10:20:20.989 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-02 10:20:20.989 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-02 10:20:20.992 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-02 10:20:20.992 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-02 10:20:20.993 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-02 10:20:20.993 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-02 10:20:20.993 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-02 10:20:20.993 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-02 10:20:20.994 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-02 10:20:21.027 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:978:
+TEST CASE:  nemochonk tt W9 stage-3: the FP8 ** pattern's decode step consumes the packed rows FP8-direct through the decode consumer, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1060: MESSAGE: decode step 0: cpu token 10 tt token 10 last-row max_abs=0
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1060: MESSAGE: decode step 1: cpu token 10 tt token 10 last-row max_abs=0
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1078: ERROR: CHECK( CensusDelta(census0, "DsaSparseSdpaDecode") >= 2 * kDecodeSteps ) is NOT correct!
+  values: CHECK( 0 >= 4 )
+
+===============================================================================
+[doctest] test cases:  1 |  0 passed | 1 failed | 9 skipped
+[doctest] assertions: 23 | 22 passed | 1 failed |
+[doctest] Status: FAILURE!
+2027-01-02 10:20:21.176 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-02 10:20:21.176 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-02 10:20:21.228 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-02 10:20:21.228 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-02 10:20:21.228 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

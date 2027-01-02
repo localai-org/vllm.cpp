@@ -1,0 +1,63 @@
+2027-01-02 10:27:56.562 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-02 10:27:56.563 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-02 10:27:56.563 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-02 10:27:56.563 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-02 10:27:56.565 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-02 10:27:56.565 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-02 10:27:56.566 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-02 10:27:56.566 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-02 10:27:56.566 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-02 10:27:56.566 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-02 10:27:56.568 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-02 10:27:56.615 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_ops_dsa_indexer.cpp:378:
+TEST CASE:  dsa_indexer_logits: one logit BY VALUE, from first principles
+
+./tests/vt/test_ops_dsa_indexer.cpp:406: MESSAGE: logit[7,3] = 0.98496 against 0.98496 recomputed in double
+
+===============================================================================
+./tests/vt/test_ops_dsa_indexer.cpp:414:
+TEST CASE:  dsa_indexer_logits: the ReLU is load-bearing, and it produces an EXACT 0.0
+
+./tests/vt/test_ops_dsa_indexer.cpp:432: MESSAGE: ReLU fixed point: 4 (row, key) logits are EXACTLY 0.0
+
+===============================================================================
+./tests/vt/test_ops_dsa_indexer.cpp:446:
+TEST CASE:  dsa_topk_select CPU: the SET matches the reference, and the margins are measured
+
+./tests/vt/test_ops_dsa_indexer.cpp:493: MESSAGE: dsa_topk_select: 5 of 8 rows prune, 15 keys dropped, 2 boundary decisions are EXACT ties
+
+./tests/vt/test_ops_dsa_indexer.cpp:512: MESSAGE: dsa_topk_select margins: min strict margin 0.988207 against |logit|max 5.17988 (f32 ulp 8.88178e-16, bf16 ulp 0.0202339)
+
+===============================================================================
+./tests/vt/test_ops_dsa_indexer.cpp:524:
+TEST CASE:  dsa_topk_select: BF16 operands select the IDENTICAL set
+
+./tests/vt/test_ops_dsa_indexer.cpp:545: MESSAGE: bf16 operands move the logits by at most 0.00736046 and change ZERO selections
+
+===============================================================================
+./tests/vt/test_ops_dsa_indexer.cpp:558:
+TEST CASE:  dsa_topk_select: an exact tie is broken by the SMALLER key index
+
+./tests/vt/test_ops_dsa_indexer.cpp:573: MESSAGE: tie row 4: logits[1]=1.3918 logits[4]=1.3918 keeps key1=true key4=false
+
+./tests/vt/test_ops_dsa_indexer.cpp:573: MESSAGE: tie row 5: logits[1]=1.82641 logits[4]=1.82641 keeps key1=true key4=false
+
+===============================================================================
+./tests/vt/test_ops_dsa_indexer.cpp:966:
+TEST CASE:  dsa_indexer_logits FP8: the E4M3-encoded score matches the naive-double fork formula
+
+./tests/vt/test_ops_dsa_indexer.cpp:985: MESSAGE: FP8 score: worst abs 2.98023e-08, worst rel 2.98023e-08
+
+===============================================================================
+[doctest] test cases:   15 |   15 passed | 0 failed | 0 skipped
+[doctest] assertions: 2474 | 2474 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2027-01-02 10:27:56.621 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-02 10:27:56.621 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-02 10:27:56.716 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-02 10:27:56.716 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-02 10:27:56.716 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

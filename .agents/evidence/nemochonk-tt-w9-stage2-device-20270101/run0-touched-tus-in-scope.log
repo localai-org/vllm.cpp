@@ -1,0 +1,4 @@
+[153/676] Building CXX object CMakeFiles/vllm.dir/src/vllm/model_executor/models/nemochonk_tt_forward.cpp.o
+[533/676] Building CXX object CMakeFiles/vllm.dir/src/vt/cpu/cpu_dsa_sparse_sdpa.cpp.o
+[628/676] Building CXX object CMakeFiles/vllm_tenstorrent_ops.dir/src/vt/tenstorrent/tenstorrent_sparse_sdpa.cpp.o
+[667/676] Building CXX object CMakeFiles/vllm.dir/src/vt/ops.cpp.o

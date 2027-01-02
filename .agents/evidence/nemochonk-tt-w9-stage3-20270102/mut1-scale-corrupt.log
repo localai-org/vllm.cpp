@@ -1,0 +1,37 @@
+2027-01-02 10:25:25.796 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-02 10:25:25.796 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-02 10:25:25.796 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-02 10:25:25.796 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-02 10:25:25.799 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-02 10:25:25.799 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-02 10:25:25.799 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-02 10:25:25.799 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-02 10:25:25.799 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-02 10:25:25.799 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-02 10:25:25.801 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-02 10:25:25.887 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:991:
+TEST CASE:  nemochonk tt W9 stage-3: the FP8 ** pattern's decode step consumes the packed rows FP8-direct through the decode consumer, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1073: MESSAGE: decode step 0: cpu token 10 tt token 10 last-row max_abs=0.0186465
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1089: ERROR: CHECK( worst <= kBand ) is NOT correct!
+  values: CHECK( 0.0186465 <= 0.001 )
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1073: MESSAGE: decode step 1: cpu token 10 tt token 10 last-row max_abs=0.0196992
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1089: ERROR: CHECK( worst <= kBand ) is NOT correct!
+  values: CHECK( 0.0196992 <= 0.001 )
+
+===============================================================================
+[doctest] test cases:  1 |  0 passed | 1 failed | 9 skipped
+[doctest] assertions: 23 | 21 passed | 2 failed |
+[doctest] Status: FAILURE!
+2027-01-02 10:25:26.040 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-02 10:25:26.040 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-02 10:25:26.087 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-02 10:25:26.087 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-02 10:25:26.087 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

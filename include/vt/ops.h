@@ -947,6 +947,26 @@ enum class OpId : uint8_t {
   // the op carries the step-expanded contract in one registration instead of
   // a caller loop). Appended before kCount so no existing op's id shifts.
   kGdpDeltaRule,
+  // NemoChonk-TT W9 stage 2: the DSA sparse-MQA consumer as ONE vendor op —
+  // the pinned tt-metal's `transformer::sparse_sdpa` with
+  // `SparseKVFormat::SCALED_FP8` (see DsaSparseSdpaArgs below), the op the
+  // stage-1 probe EXECUTED on the P150 (PCC 1.000000 on the DSA-native phase,
+  // the q0 uniform-average discriminator exact). The CPU reference decodes the
+  // packed rows with the in-tree codec and runs the fork consumer's own math,
+  // so the host-provider rig exercises the same seam a card does. Appended
+  // before kCount so no existing op's id shifts.
+  kDsaSparseSdpa,
+  // NemoChonk-TT W9 stage 3: the DECODE arm of the packed-row consumer — the
+  // same vendor op and the same numeric model as kDsaSparseSdpa, registered
+  // under its own id because it serves the FORK'S DECODE SHAPE
+  // (sparse_mqa.py:14-16, triton_sparse_mqa_fp8_fwd): S decode queries
+  // against T staged rows (S <= T), the shape the stage-2 batched call never
+  // produces. The separate id is what makes the decode path census-visible
+  // (the stage's red-first detector) and carries the decode-shape contract at
+  // the wrapper; the CPU reference and the TT kernel are the stage-2 ones
+  // (one numeric model, one seam). Appended before kCount so no existing
+  // op's id shifts.
+  kDsaSparseSdpaDecode,
   kCount
 };
 
@@ -2847,6 +2867,35 @@ using DsaIndexerLogitsFn = void (*)(Queue&, Tensor& /*logits*/, const Tensor& /*
 using DsaTopkSelectFn = void (*)(Queue&, Tensor& /*indices*/, Tensor& /*counts*/,
                                  const Tensor& /*logits*/, const Tensor& /*win_start*/,
                                  const Tensor& /*win_end*/);
+
+// Arguments for vt::DsaSparseSdpa (nemochonk-nano-tt-w9-device-fp8, stage 2).
+// The pinned op's own scalars (sparse_sdpa.hpp @ 9cca6a3e893): `scale`
+// defaults to K_DIM**-0.5 there, and the fork's MQA consumer scores at
+// head_dim**-0.5 (sparse_mqa.py:737) over a 256-wide head, so the caller
+// passes it explicitly; `k_chunk_size` keeps the pin default 128.
+struct DsaSparseSdpaArgs {
+  // The score scale, > 0. The pin multiplies every logit by it before the
+  // softmax, exactly the fork consumer's `dot * scale`.
+  float scale = 0.0f;
+  // The latent width V occupies: the op reads V as the LEADING `v_dim`
+  // columns of each packed row and returns `v_dim` output columns. Must be a
+  // multiple of 512 (the pin's own rule,
+  // sparse_sdpa_device_operation.cpp:134-142); the proven NemoChonk mapping
+  // pins it to 512 (head_dim 256).
+  int64_t v_dim = 0;
+  int64_t k_chunk_size = 128;
+};
+
+// The packed-row sparse SDPA consumer (vt::DsaSparseSdpa). q [H, S, K_DIM]
+// bf16 (the fork-mapped composition zero-fills the latent half so the score
+// sees only q_k . K); kv [T, row_bytes] kI8 — the packed SCALED_FP8 rows
+// ComposePackedScaledFp8Row builds, ONE byte-addressed row per cached token;
+// indices [S, topk] i32 with `-1` the masked sentinel as a CONTIGUOUS TAIL
+// (the pin's 0xFFFFFFFF sentinel is the same bits); out [H, S, v_dim] bf16 —
+// the op's declared output dtype, the composition's rounding point.
+using DsaSparseSdpaFn = void (*)(Queue&, Tensor& /*out*/, const Tensor& /*q*/,
+                                 const Tensor& /*kv*/, const Tensor& /*indices*/,
+                                 const DsaSparseSdpaArgs&);
 using GatherMlaCacheFn = void (*)(Queue&, Tensor&, const Tensor&, const Tensor&, const Tensor&,
                                   const Tensor&, const Tensor*, int64_t);
 using MergeAttnStatesFn = void (*)(Queue&, Tensor&, Tensor*, const Tensor&, const Tensor&,
@@ -5592,6 +5641,25 @@ void DsaIndexerLogits(Queue& q, Tensor& logits, const Tensor& q_states, const Te
 // "CPU + CUDA" until 2026-09-12, by which date the kROCM arm had landed.
 void DsaTopkSelect(Queue& q, Tensor& indices, Tensor& counts, const Tensor& logits,
                    const Tensor& win_start, const Tensor& win_end);
+
+// The packed-row sparse SDPA consumer (nemochonk-nano-tt-w9-device-fp8,
+// stage 2). Validates the packed-row geometry and the pin's producer
+// preconditions by name (the pin validates none of them), validates the scale
+// window the pin kernel silently flushes or saturates outside, then dispatches
+// by queue device.
+void DsaSparseSdpa(Queue& q, Tensor& out, const Tensor& q_states, const Tensor& kv_rows,
+                   const Tensor& indices, const DsaSparseSdpaArgs& args);
+
+// The decode arm of the packed-row sparse SDPA consumer (nemochonk-nano-tt-w9
+// -device-fp8, stage 3; OpId kDsaSparseSdpaDecode). Same operands and args as
+// vt::DsaSparseSdpa, at the fork's DECODE shape: S decode queries against T
+// staged rows, S <= T (the fork's decode kernel reads the cache its steps
+// wrote). Validates everything vt::DsaSparseSdpa validates — the same
+// composed rows, so the scale-window check stays armed — plus the decode
+// shape, then dispatches by queue device.
+void DsaSparseSdpaDecode(Queue& q, Tensor& out, const Tensor& q_states,
+                         const Tensor& kv_rows, const Tensor& indices,
+                         const DsaSparseSdpaArgs& args);
 
 // GLM-5.3-Flash's k-pool DSA indexer — the LEARNED pooled compression
 // (`Glm5NextTextIndexer.get_pooled_states`, `modular_glm5_next.py:897-970` @

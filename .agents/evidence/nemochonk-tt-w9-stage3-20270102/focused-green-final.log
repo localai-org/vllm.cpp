@@ -1,0 +1,61 @@
+2027-01-02 10:26:16.629 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-02 10:26:16.629 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-02 10:26:16.630 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-02 10:26:16.630 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-02 10:26:16.632 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-02 10:26:16.632 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-02 10:26:16.633 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-02 10:26:16.633 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-02 10:26:16.633 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-02 10:26:16.633 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-02 10:26:16.634 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-02 10:26:16.696 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:723:
+TEST CASE:  nemochonk tt W7 stage-2: a non-FP8 ** pattern decodes on the TT arm through the DSA composition, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:757: MESSAGE: step 0: cpu token 4 tt token 4 last-row max_abs=2.23517e-08
+
+./tests/vllm/models/test_nemochonk_tt.cpp:757: MESSAGE: step 1: cpu token 2 tt token 2 last-row max_abs=1.49012e-08
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:797:
+TEST CASE:  nemochonk tt W9 stage-2: an FP8 ** pattern consumes the packed FP8 rows through the sdpa consumer, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:832: MESSAGE: step 0: cpu token 6 tt token 6 last-row max_abs=0.00059855
+
+./tests/vllm/models/test_nemochonk_tt.cpp:832: MESSAGE: step 1: cpu token 6 tt token 6 last-row max_abs=0.000350989
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:917:
+TEST CASE:  nemochonk tt W9 stage-2: a deep-underflow K group decodes token-exact with the scale floor lifted at both cache writes
+
+./tests/vllm/models/test_nemochonk_tt.cpp:957: MESSAGE: step 0: cpu token 6 tt token 6 last-row max_abs=0.000341147
+
+./tests/vllm/models/test_nemochonk_tt.cpp:957: MESSAGE: step 1: cpu token 6 tt token 6 last-row max_abs=0.000347499
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:991:
+TEST CASE:  nemochonk tt W9 stage-3: the FP8 ** pattern's decode step consumes the packed rows FP8-direct through the decode consumer, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1073: MESSAGE: decode step 0: cpu token 10 tt token 10 last-row max_abs=0
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1073: MESSAGE: decode step 1: cpu token 10 tt token 10 last-row max_abs=0
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_tt.cpp:1171:
+TEST CASE:  nemochonk tt W8: the MTP draft forward composes on the TT arm, token-exact vs the CPU arm
+
+./tests/vllm/models/test_nemochonk_tt.cpp:1208: MESSAGE: mtp draft tt: max_abs=5.96046e-08
+
+===============================================================================
+[doctest] test cases:  8 |  8 passed | 0 failed | 2 skipped
+[doctest] assertions: 96 | 96 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2027-01-02 10:26:16.892 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-02 10:26:16.892 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-02 10:26:16.897 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-02 10:26:16.897 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-02 10:26:16.897 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

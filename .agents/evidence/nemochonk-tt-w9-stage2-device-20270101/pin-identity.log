@@ -1,0 +1,21 @@
+# Pin+3 identity check at window open (2027-01-01 18:59, window 1)
+# Command: git diff 9cca6a3e893 6d4d8323dc -- <file>, in
+# /tmp/ttmetal-freshen-20261218/src (the stage-1 recipe, unchanged).
+# Result: every cited file diffs EMPTY (0 lines).
+
+ttnn/cpp/ttnn/operations/transformer/sdpa/sparse_sdpa.hpp -> 0
+ttnn/cpp/ttnn/operations/transformer/sdpa/sparse_sdpa.cpp -> 0
+ttnn/cpp/ttnn/operations/transformer/sdpa/device/sparse_sdpa_device_operation.cpp -> 0
+ttnn/cpp/ttnn/operations/transformer/sdpa/device/kernels/sparse_sdpa_common.hpp -> 0
+tt_metal/impl/tensor/tensor_spec.cpp -> 0
+tt_metal/impl/tensor/host_tensor_factory.cpp -> 0
+tt_metal/impl/data_format/float8.cpp -> 0
+ttnn/cpp/ttnn/operations/copy/typecast/typecast.cpp -> 0
+
+# The two compiled-against headers, sha256 prefixes (stage-1 values):
+#   sparse_sdpa.hpp         = 1e6f6218532e924d…
+#   sparse_sdpa_common.hpp  = aac6c66629fa881e…
+# Measured this session (installed layout drops the cpp/ttnn prefix):
+#   install/include/ttnn/operations/transformer/sdpa/sparse_sdpa.hpp
+1e6f6218532e924d install/include/ttnn/operations/transformer/sdpa/sparse_sdpa.hpp
+aac6c66629fa881e install/libexec/tt-metalium/ttnn/cpp/ttnn/operations/transformer/sdpa/device/kernels/sparse_sdpa_common.hpp

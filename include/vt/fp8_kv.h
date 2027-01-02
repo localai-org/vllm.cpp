@@ -191,6 +191,103 @@ inline void DequantFp8DsMlaRow(const uint8_t* row, int64_t head_size, uint16_t* 
   }
 }
 
+// ─── the pin-mapped row (nemochonk-nano-tt-w9-device-fp8, stage 1) ──────────
+//
+// The TT arm consumes the fp8_ds_mla rows as BYTES through the pin's
+// `transformer::sparse_sdpa` with `SparseKVFormat::SCALED_FP8`. The pin's row
+// contract (`packed_kv_payload_bytes`, kernels/sparse_sdpa_common.hpp:84-87 @
+// 9cca6a3e893) is `[v_dim FP8 latent | v_dim/128 F32 scales | (K_DIM - v_dim)
+// BF16 tail]`, and its own validation additionally forces v_dim ≡ 0 (mod 512)
+// (sparse_sdpa_device_operation.cpp:134-142). The probe's mapping decision
+// (.agents/evidence/nemochonk-tt-w9-stage1-20270101/NOTES.md, lossless
+// in-window on 64/64 fixture rows, roundtrip byte/bit-exact) maps the fork row
+// as: the V payload verbatim into the latent's leading head_size bytes, zero
+// pad to v_dim, the V scales verbatim into the leading slots, 1.0 into the pad
+// slots (benign: the pad latent is zero bytes), and the K half decoded EXACTLY
+// into the bf16 tail (an fp8-grid value times a power-of-two scale has a
+// 4-significand mantissa and fits bf16; the K scales drop, and the amax is
+// unchanged so an unmap reproduces them bit-exactly). Only head_size 256 is
+// PROVEN (v_dim 512 / K_DIM 768 = 1040 bytes); every other head dim has no
+// measured mapping and is refused by name at the composition.
+
+// The scale window the pin kernel asserts and validates NOTHING
+// (sparse_sdpa.hpp:57-62): every scale a power of two in [2^-23, 2^7], block
+// max 448 * 2^7 = 57344. Below the floor the kernel's fp16-biased dequant
+// flushes the scale to a SILENT ZERO; above the ceiling it saturates to
+// garbage (stage-1 swept table).
+inline constexpr double kFp8DsMlaPinScaleFloor = 0x1p-23;  // 2^-23
+inline constexpr double kFp8DsMlaPinBlockMax = 57344.0;    // 448 * 2^7
+
+// The fork row's byte width: [K e4m3 | V e4m3 | head_size/128 * 2 F32 scales].
+inline constexpr int64_t Fp8DsMlaForkRowBytes(int64_t head_size) {
+  return 2 * head_size + (head_size / 128) * 8;
+}
+
+// The pin row's byte width for the fork mapping (v_dim = 2 * head_size,
+// K_DIM = 3 * head_size): `packed_kv_payload_bytes(3h, 2h)` = 2h + (2h/128)*4
+// + h*2. 1040 at the proven head_size 256.
+inline constexpr int64_t Fp8DsMlaPinRowBytes(int64_t head_size) {
+  return 2 * head_size + (2 * head_size / 128) * 4 + head_size * 2;
+}
+
+// The EFFECTIVE cache-write floor the pin-consumed arms apply: the config's
+// `dsa_fp8_kv_cache_scale_floor` lifted to the pin window floor. The fork's
+// default 0.0 is NOT conservative for the pin window — 225/512 swept groups
+// land below 2^-23 and the pin kernel flushes them to silent zeros (stage-1
+// swept table) — so the arms quantize the cache rows with the lift and stay
+// byte-identical to each other. A config floor above the window floor wins
+// (the knob can only tighten).
+inline double Fp8DsMlaEffectiveScaleFloor(double config_floor) {
+  return config_floor > kFp8DsMlaPinScaleFloor ? config_floor : kFp8DsMlaPinScaleFloor;
+}
+
+// True when every F32 scale slot of the fork row sits in the pin window
+// {0} ∪ [2^-23, 2^7]: the zero scale is an all-zero group's benign scale (the
+// bytes are zero, so the dequant is zero through any scale).
+inline bool Fp8DsMlaForkRowScalesInWindow(const uint8_t* fork_row, int64_t head_size) {
+  const float* scales = reinterpret_cast<const float*>(fork_row + 2 * head_size);
+  const int64_t n = head_size / 128;
+  for (int64_t i = 0; i < n; ++i) {
+    const double s = static_cast<double>(scales[i]);
+    if (s == 0.0) continue;
+    if (!(s >= kFp8DsMlaPinScaleFloor && s <= static_cast<double>(1u << 7))) return false;
+  }
+  return true;
+}
+
+// The pin row's scale slots carry the same window (the pad slots are 1.0), so
+// the consumer side validates the COMPOSED row with the same helper over its
+// own layout: v_dim latent bytes, then v_dim/128 F32 slots.
+inline bool PackedScaledFp8RowScalesInWindow(const uint8_t* pin_row, int64_t v_dim) {
+  const float* scales = reinterpret_cast<const float*>(pin_row + v_dim);
+  const int64_t n = v_dim / 128;
+  for (int64_t i = 0; i < n; ++i) {
+    const double s = static_cast<double>(scales[i]);
+    if (s == 0.0) continue;
+    if (!(s >= kFp8DsMlaPinScaleFloor && s <= static_cast<double>(1u << 7))) return false;
+  }
+  return true;
+}
+
+// The composition, one fork row in, one pin row out (`pin_row` must hold
+// Fp8DsMlaPinRowBytes(head_size)). Byte-exact on the latent and the V scales,
+// exact on the bf16 K tail (see the block comment above).
+inline void ComposePackedScaledFp8Row(const uint8_t* fork_row, int64_t head_size,
+                                      uint8_t* pin_row) {
+  const int64_t groups = head_size / 128;
+  const int64_t v_dim = 2 * head_size;
+  const float* fork_scales = reinterpret_cast<const float*>(fork_row + 2 * head_size);
+  std::memcpy(pin_row, fork_row + head_size, static_cast<size_t>(head_size));  // V bytes
+  std::memset(pin_row + head_size, 0, static_cast<size_t>(v_dim - head_size));  // pad
+  float* scales = reinterpret_cast<float*>(pin_row + v_dim);
+  std::memcpy(scales, fork_scales + groups, static_cast<size_t>(groups) * sizeof(float));
+  for (int64_t i = groups; i < 2 * groups; ++i) scales[i] = 1.0F;
+  uint16_t* tail = reinterpret_cast<uint16_t*>(pin_row + v_dim + 2 * groups * 4);
+  for (int64_t d = 0; d < head_size; ++d) {
+    tail[d] = F32ToBF16(F8E4M3ToF32(fork_row[d]) * fork_scales[d / 128]);
+  }
+}
+
 }  // namespace vt
 
 #endif  // VT_FP8_KV_H_

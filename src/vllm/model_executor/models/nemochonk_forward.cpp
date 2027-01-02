@@ -661,19 +661,48 @@ std::vector<float> NemoChonkDsaForward(const NemoChonkConfig& config,
 
   // fp8_kv_cache=true: the 528-byte [K e4m3 | V e4m3 | the F32 scales] rows the
   // fork's fp8_ds_mla cache stores (sparse_mqa_fp8_cache.py:1-13,31-57 — 528
-  // for the 256-wide head). Written per 128-group with power-of-two scales,
-  // zero floor default; the rows are the ONLY thing the consumer reads.
+  // for the 256-wide head). Written per 128-group with power-of-two scales;
+  // the rows are the ONLY thing the consumer reads, and — since the W9 TT
+  // byte path — the TT arm consumes THE SAME QUANTIZATION as packed
+  // SCALED_FP8 rows, so this cache write carries the two pin-window
+  // obligations the stage-1 probe measured:
+  //   1. the scale floor LIFTS to 2^-23 (vt::Fp8DsMlaEffectiveScaleFloor):
+  //      at the fork's default 0.0, 225/512 swept groups land below the pin
+  //      window floor and the pin kernel flushes them to SILENT ZEROS — the
+  //      lift makes the arms' dequantized values identical, which is what the
+  //      token gate holds on;
+  //   2. block max |x| <= 57344 = 448·2^7, refused by name: a larger scale
+  //      saturates the pin kernel to garbage, and the fork's own ±448 byte
+  //      clamp does NOT bound the scale (stage-1 swept table).
   const bool fp8_kv = config.dsa.fp8_kv_cache;
   VT_CHECK(!fp8_kv || hd % 128 == 0,
            "NemoChonk DSA mixer: the fp8_ds_mla rows quantize whole 128-wide "
            "groups (sparse_mqa_fp8_cache.py:12-13); head_dim must be a multiple");
-  const int64_t kv_row_bytes = fp8_kv ? 2 * hd + (hd / 128) * 8 : 0;
+  const float kv_scale_floor = static_cast<float>(vt::Fp8DsMlaEffectiveScaleFloor(
+      config.dsa.fp8_kv_cache_scale_floor));
+  const int64_t kv_row_bytes = fp8_kv ? vt::Fp8DsMlaForkRowBytes(hd) : 0;
   std::vector<uint8_t> kv_rows(fp8_kv ? kv_row_bytes * static_cast<size_t>(tokens) : 0);
   for (int64_t t = 0; fp8_kv && t < tokens; ++t) {
-    vt::WriteFp8DsMlaRow(&key[static_cast<size_t>(t * hd)],
-                         &value[static_cast<size_t>(t * hd)], hd,
-                         static_cast<float>(config.dsa.fp8_kv_cache_scale_floor),
+    const float* k_row = &key[static_cast<size_t>(t * hd)];
+    const float* v_row = &value[static_cast<size_t>(t * hd)];
+    for (int64_t d = 0; d < hd; ++d) {
+      VT_CHECK(std::fabs(k_row[d]) <= vt::kFp8DsMlaPinBlockMax &&
+                   std::fabs(v_row[d]) <= vt::kFp8DsMlaPinBlockMax,
+               "NemoChonk DSA mixer (FP8 KV cache): token " + std::to_string(t) +
+                   " carries |x| > 57344 = 448·2^7 — the pin's SCALED_FP8 scale "
+                   "window tops at 2^7 and the pin kernel saturates a larger "
+                   "scale to garbage (sparse_sdpa.hpp:57-62 @ 9cca6a3e893); the "
+                   "row is refused by name because the fork's ±448 byte clamp "
+                   "does not bound the scale");
+    }
+    vt::WriteFp8DsMlaRow(k_row, v_row, hd, kv_scale_floor,
                          &kv_rows[kv_row_bytes * static_cast<size_t>(t)]);
+    VT_CHECK(vt::Fp8DsMlaForkRowScalesInWindow(
+                 &kv_rows[kv_row_bytes * static_cast<size_t>(t)], hd),
+             "NemoChonk DSA mixer (FP8 KV cache): token " + std::to_string(t) +
+                 " quantized to a scale outside the pin window {0} ∪ [2^-23, "
+                 "2^7] — the cache-write floor did not lift (the pin kernel "
+                 "would flush it to a silent zero)");
   }
 
   // sparse_mqa.py:803-810: the indexer reads the NORMED stream and fills the

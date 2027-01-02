@@ -440,6 +440,10 @@ const char* OpNameImpl(OpId op) {
       return "ClampSquareRelu";
     case OpId::kGdpDeltaRule:
       return "GdpDeltaRule";
+    case OpId::kDsaSparseSdpa:
+      return "DsaSparseSdpa";
+    case OpId::kDsaSparseSdpaDecode:
+      return "DsaSparseSdpaDecode";
     case OpId::kClampedSwiGLU:
       return "ClampedSwiGLU";
     case OpId::kCastBf16:

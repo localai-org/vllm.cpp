@@ -2,6 +2,7 @@
 #include "vt/ops.h"
 #include "vt/recipes.h"
 #include "vt/paged_attn_route.h"  // W10 repair (#1865): the uniform-spec shape guard
+#include "vt/fp8_kv.h"  // the packed-row scale window the sdpa consumer validates
 
 #include <array>
 #include <atomic>
@@ -4965,6 +4966,160 @@ void DsaTopkSelect(Queue& q, Tensor& indices, Tensor& counts, const Tensor& logi
            "dsa_topk_select: device mismatch (indices/counts/logits/win_start/win_end/queue)");
   reinterpret_cast<DsaTopkSelectFn>(GetOp(OpId::kDsaTopkSelect, q.device.type))(
       q, indices, counts, logits, win_start, win_end);
+}
+
+namespace {
+
+// The shared validation-and-dispatch body of the packed-row sparse SDPA
+// consumer wrappers. `op` picks the registration; `decode_shape` (stage 3)
+// adds the decode arm's invariant on top of the identical checks both
+// wrappers run — the composed rows are THE SAME bytes, so every row-level
+// check (geometry, producer preconditions, scale window) applies unchanged.
+void DsaSparseSdpaValidateAndDispatch(OpId op, Queue& q, Tensor& out,
+                                      const Tensor& q_states,
+                                      const Tensor& kv_rows,
+                                      const Tensor& indices,
+                                      const DsaSparseSdpaArgs& args,
+                                      bool decode_shape) {
+  // The packed-row geometry (fp8_kv.h names the widths; the identity here is
+  // the pin's `packed_kv_payload_bytes`, kernels/sparse_sdpa_common.hpp:84-87
+  // @ 9cca6a3e893: v_dim + (v_dim/128)*4 + (K_DIM - v_dim)*2).
+  VT_CHECK(q_states.rank == 3,
+           "dsa_sparse_sdpa: q must be rank-3 [heads, seq, k_dim] (the pin's "
+           "[1, H, S, K_DIM] without the singleton batch)");
+  VT_CHECK(kv_rows.rank == 2,
+           "dsa_sparse_sdpa: kv must be rank-2 [tokens, row_bytes] — one packed "
+           "SCALED_FP8 row per cached token (sparse_sdpa.hpp @ pin)");
+  VT_CHECK(indices.rank == 2,
+           "dsa_sparse_sdpa: indices must be rank-2 [seq, topk]");
+  VT_CHECK(out.rank == 3,
+           "dsa_sparse_sdpa: out must be rank-3 [heads, seq, v_dim]");
+  const int64_t heads = q_states.shape[0];
+  const int64_t seq = q_states.shape[1];
+  const int64_t k_dim = q_states.shape[2];
+  const int64_t tokens = kv_rows.shape[0];
+  const int64_t row_bytes = kv_rows.shape[1];
+  const int64_t topk = indices.shape[1];
+  const int64_t v_dim = args.v_dim;
+  VT_CHECK(heads > 0 && seq > 0 && k_dim > 0 && tokens > 0 && topk > 0 && v_dim > 0,
+           "dsa_sparse_sdpa: heads/seq/k_dim/tokens/topk/v_dim must be > 0");
+  VT_CHECK(v_dim < k_dim,
+           "dsa_sparse_sdpa: v_dim must be < k_dim — the op reads V as the "
+           "LEADING v_dim columns of a K_DIM-wide row and the bf16 tail is "
+           "K_DIM - v_dim wide (sparse_sdpa.hpp @ pin)");
+  VT_CHECK(v_dim % 512 == 0,
+           "dsa_sparse_sdpa: v_dim must be a multiple of 512 — the pin's own "
+           "validation (`v_dim % 128 == 0 && (v_dim + v_dim/32) % 16 == 0`, "
+           "sparse_sdpa_device_operation.cpp:134-142 @ pin) has only the "
+           "multiples of 512 as solutions");
+  const int64_t n_scales = v_dim / 128;
+  VT_CHECK(row_bytes == v_dim + n_scales * 4 + (k_dim - v_dim) * 2,
+           "dsa_sparse_sdpa: kv row width " + std::to_string(row_bytes) +
+               " does not match the packed SCALED_FP8 geometry " +
+               std::to_string(v_dim + n_scales * 4 + (k_dim - v_dim) * 2) +
+               " = v_dim " + std::to_string(v_dim) + " + " +
+               std::to_string(n_scales) + " scales + bf16 tail " +
+               std::to_string(k_dim - v_dim));
+  VT_CHECK(args.scale > 0.0f,
+           "dsa_sparse_sdpa: scale must be > 0 (the fork consumer's "
+           "head_dim**-0.5, sparse_mqa.py:737)");
+  VT_CHECK(args.k_chunk_size > 0, "dsa_sparse_sdpa: k_chunk_size must be > 0");
+  VT_CHECK(out.shape[0] == heads && out.shape[1] == seq && out.shape[2] == v_dim,
+           "dsa_sparse_sdpa: out must be [heads, seq, v_dim]");
+  VT_CHECK(indices.shape[0] == seq,
+           "dsa_sparse_sdpa: indices must have one row per query");
+  VT_CHECK(q_states.dtype == DType::kBF16 && out.dtype == DType::kBF16,
+           "dsa_sparse_sdpa: q and out are bf16 — the pin accepts bf16 or fp8 q "
+           "and ALWAYS returns bf16 (sparse_sdpa.hpp @ pin), and the fork "
+           "consumer's model dtype is bf16");
+  VT_CHECK(kv_rows.dtype == DType::kI8,
+           "dsa_sparse_sdpa: kv rows are the packed SCALED_FP8 bytes (the "
+           "kI8 byte-page convention cpu_cache.cpp's fp8 store uses)");
+  VT_CHECK(indices.dtype == DType::kI32,
+           "dsa_sparse_sdpa: indices must be i32 with -1 the masked sentinel "
+           "(the pin's 0xFFFFFFFF is the same bits)");
+  VT_CHECK(q_states.IsContiguous() && kv_rows.IsContiguous() &&
+               indices.IsContiguous() && out.IsContiguous(),
+           "dsa_sparse_sdpa: every operand must be contiguous");
+  VT_CHECK(q_states.device == q.device && kv_rows.device == q.device &&
+               indices.device == q.device && out.device == q.device,
+           "dsa_sparse_sdpa: device mismatch (q/kv/indices/out/queue)");
+  // The pin's producer preconditions, UNVALIDATED at the op (sparse_sdpa.hpp
+  // "Producer preconditions (NOT validated per-element)"), validated here by
+  // name: sentinels are a contiguous tail, every row has >= 1 valid key, and
+  // every valid index is < tokens.
+  {
+    const int32_t* idx = indices.Ptr<int32_t>();
+    for (int64_t t = 0; t < seq; ++t) {
+      const int32_t* row = idx + t * topk;
+      bool seen_sentinel = false;
+      int64_t valid = 0;
+      for (int64_t j = 0; j < topk; ++j) {
+        if (row[j] == -1) {
+          seen_sentinel = true;
+          continue;
+        }
+        VT_CHECK(!seen_sentinel,
+                 "dsa_sparse_sdpa: query " + std::to_string(t) +
+                     " carries a valid index after the sentinel tail — the pin "
+                     "requires the masked sentinels to be a contiguous tail");
+        VT_CHECK(row[j] >= 0 && row[j] < tokens,
+                 "dsa_sparse_sdpa: query " + std::to_string(t) + " selected key " +
+                     std::to_string(row[j]) + ", outside the " +
+                     std::to_string(tokens) + " staged rows");
+        ++valid;
+      }
+      VT_CHECK(valid > 0,
+               "dsa_sparse_sdpa: query " + std::to_string(t) +
+                   " selected no keys — the pin requires >= 1 valid key per row");
+    }
+  }
+  // The scale window the pin kernel asserts and validates NOTHING
+  // (sparse_sdpa.hpp:57-62): below 2^-23 the kernel's fp16-biased dequant
+  // flushes the scale to a SILENT ZERO, above 2^7 it saturates to garbage
+  // (stage-1 swept table). The bytes are host-resident here on every backend
+  // this op is registered on, so the check is plain memory reads.
+  {
+    const uint8_t* rows = static_cast<const uint8_t*>(kv_rows.data);
+    for (int64_t t = 0; t < tokens; ++t) {
+      VT_CHECK(PackedScaledFp8RowScalesInWindow(rows + t * row_bytes, v_dim),
+               "dsa_sparse_sdpa: cached row " + std::to_string(t) +
+                   " carries a scale outside the pin window {0} ∪ [2^-23, 2^7] "
+                   "(sparse_sdpa.hpp:57-62 @ pin) — the kernel would flush or "
+                   "saturate it SILENTLY; the cache write must lift its floor "
+                   "to 2^-23 and keep block max |x| <= 57344");
+    }
+  }
+  if (decode_shape) {
+    // The decode arm's shape contract (stage 3): the decode queries attend a
+    // staged context at least as large — the fork's decode kernel reads the
+    // cache its steps wrote (sparse_mqa.py:585-592, kv = the whole flat row
+    // set, indices per decode query into it).
+    VT_CHECK(seq <= tokens,
+             "dsa_sparse_sdpa_decode: the decode arm's queries (seq " +
+                 std::to_string(seq) + ") must attend a staged context at "
+                 "least as large (tokens " + std::to_string(tokens) +
+                 ") — the fork's decode kernel reads the cache its steps "
+                 "wrote (sparse_mqa.py:585-592)");
+  }
+  reinterpret_cast<DsaSparseSdpaFn>(GetOp(op, q.device.type))(
+      q, out, q_states, kv_rows, indices, args);
+}
+
+}  // namespace
+
+void DsaSparseSdpa(Queue& q, Tensor& out, const Tensor& q_states,
+                   const Tensor& kv_rows, const Tensor& indices,
+                   const DsaSparseSdpaArgs& args) {
+  DsaSparseSdpaValidateAndDispatch(OpId::kDsaSparseSdpa, q, out, q_states,
+                                   kv_rows, indices, args, false);
+}
+
+void DsaSparseSdpaDecode(Queue& q, Tensor& out, const Tensor& q_states,
+                         const Tensor& kv_rows, const Tensor& indices,
+                         const DsaSparseSdpaArgs& args) {
+  DsaSparseSdpaValidateAndDispatch(OpId::kDsaSparseSdpaDecode, q, out, q_states,
+                                   kv_rows, indices, args, true);
 }
 
 void Glm5NextKpoolCompress(Queue& q, Tensor& pool_keys, Tensor& pool_indices,

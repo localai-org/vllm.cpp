@@ -57,10 +57,20 @@ namespace vllm {
 
 // The Tenstorrent arm: [tokens, vocab] f32 logits, NemoChonkForward's
 // contract. A `*` sublayer refuses by name exactly as the CPU arm does.
+// `decode_query_count` (W9 stage 3) names the step's DECODE queries — the
+// last tokens of the forward, what the registry derives from
+// attn_meta.num_computed_tokens_cpu (upstream's "tokens computed before this
+// step" field); the FP8 KV branch serves them through the fork's decode arm
+// (sparse_mqa.py:14-16, the packed rows consumed directly at S <= T), the
+// prefill queries keep the stage-2 batched consumer. 0 — every existing
+// direct caller — is the pure prefill, byte-identical to stage 2. The CPU arm
+// has no counterpart parameter: its one consumer serves every query (the
+// fork's prefill design IS the CPU arm's parity definition).
 std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
                                       const NemoChonkHostWeights& weights,
                                       const std::vector<int32_t>& token_ids,
-                                      vt::Queue& queue);
+                                      vt::Queue& queue,
+                                      int64_t decode_query_count = 0);
 
 // The TT arm's MTP DRAFT forward - the DENSE PREFILL form of
 // NemoChonkMtpForward (the same contract, [T, H] post-mtp_norm hidden): the

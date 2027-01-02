@@ -11,7 +11,7 @@ P150, as did the `bfp8_b` matmul probe (UMD reports
 `architecture: blackhole`). The `transformer::sparse_sdpa` /
 `sparse_sdpa_msa` ops ("Sparse MLA prefill (DeepSeek DSA), **Blackhole
 single-chip**") with `SparseKVFormat::FP8_E4M3` and `SCALED_FP8` EXIST at
-pin `9cca6a3e893` (`sparse_sdpa.hpp:14-18,57-61`; `sparse_sdpa_msa.cpp:63`
+pin `9cca6a3e893` (`sparse_sdpa.hpp:14-18,57-62`; `sparse_sdpa_msa.cpp:63`
 `q_is_fp8`) but did NOT execute here: no sdpa/sparse op appears in any
 shipped run log — only `typecast` and `matmul` ran. sdpa executability is
 therefore owed to the W9 wave's first device run (## Owed). The full
@@ -56,7 +56,7 @@ constraints below.
    (data-derived vs model-provided). The `sparse_sdpa::SCALED_FP8` input
    format, not bfp8_b, matches the fork's scheme: per-token packed rows
    `[v_dim FP8 | v_dim/128 FP32 scales | RoPE BF16]` with "every scale must be
-   a power of two" (`sparse_sdpa.hpp:57-61` @ pin) — the NemoChonk 528-byte
+   a power of two" (`sparse_sdpa.hpp:57-62` @ pin) — the NemoChonk 528-byte
    `[K|V|4 scales]` row (fork 16916ca8, `sparse_mqa_fp8_cache.py:6-16`) is the
    same scheme under a different geometry (656 B for the pin's 512+64 vs the
    fork's 528 B for 256+256).

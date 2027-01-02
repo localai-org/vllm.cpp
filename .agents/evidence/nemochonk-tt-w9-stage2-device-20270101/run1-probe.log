@@ -1,0 +1,127 @@
+probe-sdpa: start
+2027-01-01 19:00:58.240 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-01 19:00:58.240 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-01 19:00:58.241 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-01 19:00:58.241 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-01 19:01:03.244 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (5000 ms elapsed, 895000 ms budget left). (wait_progress_logger.hpp:54)
+2027-01-01 19:01:08.244 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (10000 ms elapsed, 890000 ms budget left). (wait_progress_logger.hpp:54)
+2027-01-01 19:01:13.244 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (15000 ms elapsed, 885000 ms budget left). (wait_progress_logger.hpp:54)
+2027-01-01 19:01:18.244 | info     |             UMD | Still waiting on ETH training for core 24, 25 on device 0 (20000 ms elapsed, 880000 ms budget left). (wait_progress_logger.hpp:54)
+2027-01-01 19:01:22.799 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-01 19:01:22.800 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-01 19:01:22.801 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-01 19:01:22.801 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-01 19:01:22.801 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-01 19:01:22.801 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-01 19:01:22.803 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-01 19:01:22.915 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+2027-01-01 19:01:22.916 | info     |     Distributed | Using auto discovery to generate mesh graph. (metal_env.cpp:680)
+2027-01-01 19:01:22.916 | info     |     Distributed | Constructing control plane using auto-discovery (no mesh graph descriptor). (metal_env.cpp:733)
+2027-01-01 19:01:22.916 | warning  |          Always | Unknown motherboard 'AMPONED8-2T/BCM' for chip_id=0 (bus_id=0x1) — falling back to bus_id as tray_id. Add this motherboard and its bus IDs to mobo_to_bus_ids in physical_system_discovery.cpp. (physical_system_discovery.cpp:159)
+2027-01-01 19:01:22.916 | warning  |          Fabric | No Physical Grouping Descriptor file found; mapping without a PGD. Searched:
+  - ./tests/tt_metal/tt_fabric/physical_groupings/default_physical_grouping_descriptor.textproto
+TT_CLUSTER_NAME not set
+ (physical_grouping_descriptor_core.cpp:905)
+Building brisc, compile step:
+/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/runtime/sfpi/compiler/bin/riscv-tt-elf-g++ -O2 -std=c++17 -ftt-nttp -ftt-constinit -ftt-consteval -ftt-no-dyninit -flto=1 -flto-partition=one -ffast-math -fno-finite-math-only -fsigned-zeros -fno-associative-math -fno-exceptions -fno-rtti -fno-use-cxa-atexit -g -MMD -Wall -Werror -Wno-error=deprecated-declarations -Wno-error=multistatement-macros -Wno-error=parentheses -Wno-error=unused-but-set-variable -Wno-unused-variable -Wno-unused-function --param=min-pagesize=0 -mcpu=tt-bh -fno-tree-loop-distribute-patterns -Winvalid-pch -Wno-error=invalid-pch -I. -I.. -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/ -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/ttnn -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/ttnn/cpp -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/common -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tools/include -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hostdevcommon/api -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/api/ -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/common -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/ckernels/blackhole/metal/llk_io -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/blackhole_defines -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/inc/internal/tt-1xx/blackhole/noc -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/common/inc -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/tt-llk/tt_llk_blackhole/llk_lib/hal -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx -I/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels -include /home/lu_zero/.cache/tt-metal-cache/pch/d2438358971bece7/pch.h -DIS_NOT_POW2_NUM_L1_BANKS=1 -DLOG_BASE_2_OF_NUM_DRAM_BANKS=3 -DNUM_DRAM_BANKS=8 -DNUM_L1_BANKS=110 -DPCIE_NOC_X=19 -DPCIE_NOC_Y=24 -DTENSIX_FIRMWARE -DLOCAL_MEM_EN=0 -DL1_ECC_HALT -DPROCESSOR_INDEX=0 -DCOMPILE_FOR_BRISC -DPROGRAMMABLE_CORE_TYPE=0 -DARCH_BLACKHOLE -DDISPATCH_MESSAGE_ADDR=4290184248 -DKERNEL_BUILD -DDISPATCH_CORE_NOC_X=14 -DDISPATCH_CORE_NOC_Y=3 -DDISPATCH_RECORDS_ADDR=113024 -DDISPATCH_RECORD_RD_IDX_ADDR=113540 -DREALTIME_PROFILER_MSG_ADDR=113008 -DRING_BUFFER_ADDR=114048 -DNOC_INDEX=0 -DNOC_MODE=0 -DFULL_KERNEL_NAME="cq_realtime_profiler/8408807620606914303/" -c -o /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/cq_realtime_profiler/8408807620606914303/brisc/brisck.8106256607969156374_19420.o /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/brisck.cc -MF /home/lu_zero/.cache/tt-metal-cache/5758191688338305858/kernels/cq_realtime_profiler/8408807620606914303/brisc/brisck.8106256607969156374_19420.d
+In file included from ../kernel_includes.hpp:2,
+                 from /tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/hw/firmware/src/tt-1xx/brisck.cc:23:
+/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler.cpp: In function 'void realtime_profiler_sync()':
+/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium/tt_metal/impl/dispatch/kernels/cq_realtime_profiler.cpp:159:14: warning: variable 'sync_count' set but not used [-Wunused-but-set-variable=]
+  159 |     uint32_t sync_count = 0;
+      |              ^~~~~~~~~~
+probe-sdpa: device open, chips=1
+control-bf16: k_dim=576 v_dim=512 t=8 topk=64
+control-bf16: inputs on device, CALLING sparse_sdpa
+control-bf16: op RETURNED, reading back
+control-bf16: OUT-OF-BAND idx=15 got=1.234375 want=1.24836957
+control-bf16: OUT-OF-BAND idx=17 got=0.6171875 want=0.62460099
+control-bf16: OUT-OF-BAND idx=23 got=0.27734375 want=0.280743331
+control-bf16: OUT-OF-BAND idx=24 got=0.138671875 want=0.140405053
+control-bf16: OUT-OF-BAND idx=27 got=-0.27734375 want=-0.280679927
+control-bf16: OUT-OF-BAND idx=47 got=0.30859375 want=0.312548351
+control-bf16: OUT-OF-BAND idx=52 got=0.216796875 want=0.219090808
+control-bf16: OUT-OF-BAND idx=59 got=-1.234375 want=-1.24993271
+control-bf16: max_abs=0.0695 max_rel=37.8 out_of_band=4491 of 16384 PCC=0.999974
+control-bf16: per-head out-of-band: 82 225 62 86 70 67 55 52 455 119 405 73 56 64 73 333
+control-bf16-allvalid: k_dim=576 v_dim=512 t=8 topk=64
+control-bf16-allvalid: inputs on device, CALLING sparse_sdpa
+control-bf16-allvalid: op RETURNED, reading back
+control-bf16-allvalid: OUT-OF-BAND idx=2 got=-0.72265625 want=-0.730341136
+control-bf16-allvalid: OUT-OF-BAND idx=3 got=0.314453125 want=0.31122252
+control-bf16-allvalid: OUT-OF-BAND idx=9 got=0.466796875 want=0.460492867
+control-bf16-allvalid: OUT-OF-BAND idx=10 got=-0.0952148438 want=-0.0920537691
+control-bf16-allvalid: OUT-OF-BAND idx=12 got=-1.34375 want=-1.36292962
+control-bf16-allvalid: OUT-OF-BAND idx=13 got=0.205078125 want=0.211746497
+control-bf16-allvalid: OUT-OF-BAND idx=14 got=-0.52734375 want=-0.534191068
+control-bf16-allvalid: OUT-OF-BAND idx=15 got=-0.1796875 want=-0.183315361
+control-bf16-allvalid: max_abs=0.22 max_rel=217 out_of_band=6509 of 16384 PCC=0.999563
+control-bf16-allvalid: per-head out-of-band: 255 63 486 90 73 399 71 63 450 84 344 54 70 31 42 65
+phase-a: k_dim=576 v_dim=512 row_bytes=656 t=8 topk=64
+phase-a: q bytes 18432 (fork-mapped composition: no)
+phase-a: kv bytes 5248
+phase-a: indices 64 (8 valid, sentinel tail: yes)
+phase-a: q on device
+phase-a: kv on device
+phase-a: kv roundtrip 5248/5248 bytes, 0 mismatches (byte-exact)
+phase-a: indices on device, CALLING sparse_sdpa
+phase-a: op RETURNED, reading back
+phase-a: OUT-OF-BAND idx=4992 got=-0.30859375 want=-0.311823658
+phase-a: OUT-OF-BAND idx=4993 got=-0.30859375 want=-0.311823658
+phase-a: OUT-OF-BAND idx=4994 got=-0.30859375 want=-0.311823658
+phase-a: OUT-OF-BAND idx=4995 got=-0.30859375 want=-0.311823658
+phase-a: OUT-OF-BAND idx=4996 got=-0.30859375 want=-0.311823658
+phase-a: OUT-OF-BAND idx=4997 got=-0.30859375 want=-0.311823658
+phase-a: OUT-OF-BAND idx=4998 got=-0.30859375 want=-0.311823658
+phase-a: OUT-OF-BAND idx=4999 got=-0.30859375 want=-0.311823658
+phase-a: max_abs=512 max_rel=0.086 out_of_band=512 of 16384 PCC=1.000000
+phase-a: per-head out-of-band: 0 0 0 0 0 0 0 0 0 128 0 0 128 128 0 128
+phase-a-allvalid: k_dim=576 v_dim=512 row_bytes=656 t=8 topk=64
+phase-a-allvalid: q bytes 18432 (fork-mapped composition: no)
+phase-a-allvalid: kv bytes 41984
+phase-a-allvalid: indices 64 (64 valid, sentinel tail: no)
+phase-a-allvalid: q on device
+phase-a-allvalid: kv on device
+phase-a-allvalid: kv roundtrip 41984/41984 bytes, 0 mismatches (byte-exact)
+phase-a-allvalid: indices on device, CALLING sparse_sdpa
+phase-a-allvalid: op RETURNED, reading back
+phase-a-allvalid: OUT-OF-BAND idx=3072 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: OUT-OF-BAND idx=3073 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: OUT-OF-BAND idx=3074 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: OUT-OF-BAND idx=3075 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: OUT-OF-BAND idx=3076 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: OUT-OF-BAND idx=3077 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: OUT-OF-BAND idx=3078 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: OUT-OF-BAND idx=3079 got=-0.00156402588 want=-0.00167680952
+phase-a-allvalid: max_abs=512 max_rel=6.7 out_of_band=3456 of 16384 PCC=1.000000
+phase-a-allvalid: per-head out-of-band: 0 0 0 0 0 0 512 256 128 0 128 0 0 128 0 384
+phase-a-q0: q all-zero, uniform-average expectation
+phase-a-q0: max_abs=63.3 max_rel=0.00909 out_of_band=0 of 16384 PCC=1.000000
+phase-a-q0: per-head out-of-band: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+phase-b: k_dim=768 v_dim=512 row_bytes=1040 t=8 topk=64
+phase-b: q bytes 24576 (fork-mapped composition: yes)
+phase-b: kv bytes 8320
+phase-b: indices 64 (8 valid, sentinel tail: yes)
+phase-b: q on device
+phase-b: kv on device
+phase-b: kv roundtrip 8320/8320 bytes, 0 mismatches (byte-exact)
+phase-b: indices on device, CALLING sparse_sdpa
+phase-b: op RETURNED, reading back
+phase-b: OUT-OF-BAND idx=256 got=0.6171875 want=0.62380418
+phase-b: OUT-OF-BAND idx=257 got=0.6171875 want=0.62380418
+phase-b: OUT-OF-BAND idx=258 got=0.6171875 want=0.62380418
+phase-b: OUT-OF-BAND idx=259 got=0.6171875 want=0.62380418
+phase-b: OUT-OF-BAND idx=260 got=0.6171875 want=0.62380418
+phase-b: OUT-OF-BAND idx=261 got=0.6171875 want=0.62380418
+phase-b: OUT-OF-BAND idx=262 got=0.6171875 want=0.62380418
+phase-b: OUT-OF-BAND idx=263 got=0.6171875 want=0.62380418
+phase-b: max_abs=510 max_rel=0.153 out_of_band=3840 of 16384 PCC=0.999998
+phase-b: per-head out-of-band: 128 128 128 0 0 256 0 0 0 128 128 0 128 256 128 128
+probe-sdpa FAIL: failures=18808
+2027-01-01 19:02:01.564 | info     |    BuildKernels | JIT cache stats: 0/23 hits (0.0%) [0 cached, 0 build-once dedup, 0 merged artifacts, 0 merged genfiles] (build_cache_telemetry.cpp:386)
+2027-01-01 19:02:01.564 | info     |    BuildKernels | JIT telemetry: 47 registered TelemetryTokens (build_cache_telemetry.cpp:599)
+2027-01-01 19:02:01.578 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-01 19:02:01.578 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-01 19:02:01.624 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-01 19:02:01.624 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-01 19:02:01.624 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)

@@ -1,0 +1,16 @@
+# probe-stdout excerpt of device-run1-sdpa-exec.log, captured with grep -nE 'probe-sdpa|luwen reset|terminate called|UmdException|what\(\):|Host memory|NOC address|Location:|Condition:|map_host_mem_channels|LocalChip::start_device|Cluster::start_device|Aborted|exit='
+# line numbers are the original full log's; NOTES.md ## Device results and
+# the spec's stage-1 record cite these lines
+19:+ echo 'luwen reset exit=0'
+20:luwen reset exit=0
+26:probe-sdpa: start
+42:terminate called after throwing an instance of 'tt::umd::error::UmdException<tt::umd::error::RuntimeError>'
+43:  what():  Host memory for channel 0 of device 0 was mapped at NOC address 0x1000000020000000 instead of 0x1000000000000000. This usually means another process (often a stale or crashed one from a previous run) holds the sysmem NOC address space UMD requires; find and kill the other processes using the Tenstorrent device(s), then retry.
+44:Location: /tmp/ttmetal-freshen-20261218/src/tt_metal/third_party/umd/tt-umd-workload/src/chip/local_chip.cpp:159
+45:Condition: *noc_address == expected_noc_address
+46: 1. tt::umd::LocalChip::map_host_mem_channels()
+47: 2. tt::umd::LocalChip::start_device(unsigned int)
+48: 3. tt::umd::Cluster::start_device(tt::umd::DeviceParams const&)
+64:/bin/bash: line 13: 79669 Aborted                    TT_METAL_RUNTIME_ROOT=/tmp/ttmetal-freshen-20261218/install/libexec/tt-metalium taskset -c 32-63 /tmp/nemochonk-tt-w9-stage1-build/probe_sdpa_exec
+65:=== probe_sdpa_exec exit=134 ===
+66:window exit=0

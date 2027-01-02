@@ -1,0 +1,31 @@
+# probe-stdout excerpt of device-run2-sdpa-exec.log, captured with grep -nE 'probe-sdpa|CALLING|RETURNED|OUT-OF-BAND|max_abs|max_rel|PCC=|mismatch|byte-exact|roundtrip|per-head|failures=|luwen reset|probe_sdpa_exec exit'
+# line numbers are the original full log's; NOTES.md ## Device results and
+# the spec's stage-1 record cite these lines
+18:+ echo 'luwen reset exit=0'
+19:luwen reset exit=0
+25:probe-sdpa: start
+57:probe-sdpa: device open, chips=1
+64:phase-a: indices on device, CALLING sparse_sdpa
+65:phase-a: op RETURNED, reading back
+66:phase-a: OUT-OF-BAND idx=0 got=-0.000904083252 want=6238.12303
+67:phase-a: OUT-OF-BAND idx=1 got=-0.000904083252 want=6238.12303
+68:phase-a: OUT-OF-BAND idx=2 got=-0.000904083252 want=6238.12303
+69:phase-a: OUT-OF-BAND idx=3 got=-0.000904083252 want=6238.12303
+70:phase-a: OUT-OF-BAND idx=4 got=-0.000904083252 want=6238.12303
+71:phase-a: OUT-OF-BAND idx=5 got=-0.000904083252 want=6238.12303
+72:phase-a: OUT-OF-BAND idx=6 got=-0.000904083252 want=6238.12303
+73:phase-a: OUT-OF-BAND idx=7 got=-0.000904083252 want=6238.12303
+74:phase-a: max_abs=5.68e+04 max_rel=1.06e+09 out_of_band=3968 of 4096
+81:phase-b: indices on device, CALLING sparse_sdpa
+82:phase-b: op RETURNED, reading back
+83:phase-b: OUT-OF-BAND idx=0 got=0.000560760498 want=-0.360565186
+84:phase-b: OUT-OF-BAND idx=1 got=0.000560760498 want=-0.360565186
+85:phase-b: OUT-OF-BAND idx=2 got=0.000560760498 want=-0.360565186
+86:phase-b: OUT-OF-BAND idx=3 got=0.000560760498 want=-0.360565186
+87:phase-b: OUT-OF-BAND idx=4 got=0.000560760498 want=-0.360565186
+88:phase-b: OUT-OF-BAND idx=5 got=0.000560760498 want=-0.360565186
+89:phase-b: OUT-OF-BAND idx=6 got=0.000560760498 want=-0.360565186
+90:phase-b: OUT-OF-BAND idx=7 got=0.000560760498 want=-0.360565186
+91:phase-b: max_abs=5.73e+04 max_rel=7.36e+04 out_of_band=4096 of 4096
+92:probe-sdpa FAIL: failures=8064
+100:=== probe_sdpa_exec exit=1 ===
