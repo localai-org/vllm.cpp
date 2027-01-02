@@ -1,0 +1,25 @@
+2027-01-02 10:18:03.537 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-02 10:18:03.537 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-02 10:18:03.539 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-02 10:18:03.539 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-02 10:18:03.540 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-02 10:18:03.540 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-02 10:18:03.541 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-02 10:18:03.541 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-02 10:18:03.541 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-02 10:18:03.541 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-02 10:18:03.543 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-02 10:18:04.543 | warning  |             UMD | Waiting for lock 'CHIP_IN_USE_0_PCIe' which is currently held by thread TID: 105341, PID: 105341 (robust_mutex.cpp:476)
+2027-01-02 10:19:30.918 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+[doctest] test cases:   24 |   24 passed | 0 failed | 1 skipped
+[doctest] assertions: 1299 | 1299 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2027-01-02 10:19:30.919 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-02 10:19:30.919 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-02 10:19:31.018 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-02 10:19:31.018 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-02 10:19:31.018 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+tmr_exit=0

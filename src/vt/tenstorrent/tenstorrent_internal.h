@@ -843,6 +843,11 @@ void PagedAttentionKernel(Queue&, Tensor& out, const Tensor& query,
 void DsaSparseSdpaKernelEntry(Queue& q, Tensor& out, const Tensor& q_states,
                               const Tensor& kv_rows, const Tensor& indices,
                               const DsaSparseSdpaArgs& args);
+// Stage 3: the decode arm — the same kernel body, the decode op id's entry
+// (the decode identity is the wrapper's shape contract, not a second kernel).
+void DsaSparseSdpaDecodeKernelEntry(Queue& q, Tensor& out, const Tensor& q_states,
+                                    const Tensor& kv_rows, const Tensor& indices,
+                                    const DsaSparseSdpaArgs& args);
 void GdnPostConvKernel(Queue& q, Tensor& q_out, Tensor& k_out, Tensor& v_out,
                        Tensor& g_out, Tensor& beta_out, const Tensor& conv,
                        const Tensor& araw, const Tensor& braw,

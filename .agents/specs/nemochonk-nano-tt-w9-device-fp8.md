@@ -395,6 +395,14 @@ What stays out of this wave, each with its owner:
 - The stage-1 sdpa executability probe, the wave's FIRST device run: it
   stays QUEUED with the device-window gate list until a window opens. No
   device run is an immediate step.
+- The ENGINE-side cache-driven decode step for NemoChonk (a real
+  single-token call against a carried cache): stage 3 lands the decode
+  CONSUMER and its classification (the registry metadata the engine already
+  carries), but the carried-cache forward itself is refused by name at the
+  registry — the refusal names its owner, the row's W1 issue (cited in
+  ## Evidence — stage 3 and in the refusal message itself,
+  nemochonk_registry.cpp). The decode consumer's reachability case is the
+  rig's case 6 until that wave lands.
 
 ## Evidence
 
@@ -632,4 +640,74 @@ the ritual scripts).
   owns the call; the NOTES carry both readings and the forensics.
 - **The environment gates stay PENDING** (`.env` absent, first use; no
   gate this window must pass needs a value — reported per policy, not
+  assumed).
+
+## Evidence — stage 3 (2027-01-02, CPU-first)
+
+Directory `.agents/evidence/nemochonk-tt-w9-stage3-20270102/` (DESIGN.md is
+the design record: the fork decode/prefill split quoted from the fork
+kernel, the (a)-vs-(b) argument, the classification mapping, the on-card
+shape table; NOTES.md is the report: the red capture, the mutation table
+with sha-verified restores, the band table, the gate counts;
+`red-capture.log`, `mut1-scale-corrupt.log`, `mut2-call-site-skip.log`, the
+CPU-tier and focused-suite logs).
+
+- **The decode arm of the byte path LANDS.** The TT FP8 branch splits its
+  consumer the way the fork's forward does (`sparse_mqa.py:14-16`,
+  `:585-592`): the step's DECODE queries — the tokens after the step's
+  `num_computed` mark, derived at the TT dispatch from
+  `attn_meta.num_computed_tokens_cpu` (the classification field the
+  registry input already carries; a batched metadata is refused by name;
+  absent metadata = 0 = bit-identical) — are served by
+  `kDsaSparseSdpaDecode`, a new op id appended before `kCount` whose CPU
+  reference and TT kernel are the stage-2 ones (the same vendor entry at
+  the fork's decode shape, S decode queries against T staged rows, S <= T
+  enforced at the wrapper), while the prefill queries keep the stage-2
+  batched consumer. Both calls read THE SAME composed row buffer — the
+  decode read inherits the written bytes, no requant — and the scale-window
+  validation stays armed at the decode wrapper. The CPU arm is untouched
+  (one consumer serves every query; there is no separate CPU decode path),
+  and the non-FP8 TT branch ignores the classification by design (the
+  fork's bf16 cache has no consumer split). The paged-cache gather design
+  (decision (a)) is rejected in DESIGN.md §2: it needs the cache carrier
+  the registry refuses and lands dead by construction.
+- **Red-first**: the decode case (case 6, the realckpt two-step pattern
+  through the PRODUCTION registry entry on the host rig: prefill forward,
+  then grow-by-one decode forwards classified by
+  `num_computed_tokens_cpu`) compiled and ran on the pre-change tree and
+  was RED for the intended reason — parity green at `max_abs=0` (the
+  batched prefill consumer is numerically equivalent) while
+  `CensusDelta("DsaSparseSdpaDecode") 0 >= 4` FAILed — `red-capture.log`.
+- **Mutation set (focused gate, sha-verified restores)**: corrupt the
+  composed V scale slots (`scales[i] *= 2.0F`, `ComposePackedScaledFp8Row`)
+  → decode case RED at 1.86e-2/1.97e-2 vs the 1e-3 band (tokens survived;
+  the band caught it); skip the decode FP8-direct call site (the decode
+  call routed to the batched op) → decode case RED on the census ALONE
+  (`DsaSparseSdpaDecode 0 >= 4`, parity green — the prefill consumer is
+  numerically equivalent, which is why the census is the detector).
+- **Gates**: the focused host-rig sweep (`*W7*,*W8*,*W9*`) 8 cases |
+  96 assertions, 0 failed — grew only by case 6; CPU tiers EXACT:
+  `test_nemochonk` 330|330, `test_nemochonk_forward` 60,772|60,772,
+  `test_model_registry` 1299|1299; `test_ops_dsa_indexer` 2474|2474
+  unchanged. The FULL `test_nemochonk_tt` (the card cases) stays a
+  device-window item. The touched TT TUs compile in the tree TT configure
+  (`VLLM_CPP_TENSTORRENT=ON`, the pin+3 install).
+- **Bands (W4 policy, measured loose-first then tightened)**: the first
+  green run measured worst **0** (bit-identical — the checkpoint fixture's
+  model dtype is bf16, so the composition's two rounding points are exact
+  on already-rounded values); the band stands at **1e-3** (case 5's class
+  value, not the measured 0; the MUT1 detector sits ~19x above it). Tokens
+  exact at every step. NOT the probe's strict bar.
+- **On-card shapes for the queued window owner** (every shape this stage's
+  CPU-first work demands on card): the decode consumer's (S=1, T=13) and
+  (S=1, T=14) — TinyConfig `**`, n_heads 8, topk 8, v_dim 512, K_DIM 768,
+  1040 B rows, bf16 q — beside the recorded (S=12, T=12) and (S=64, T=64).
+  S=1 with T>S is unproven at the pin; the window owner gates them.
+- **Reachability**: case 6 drives the decode consumer through
+  `ModelRegistry::Forward` (the production entry) — the stage's
+  reachability case. Unreached: the ENGINE-side cache-driven decode step
+  (refused by name at the registry), Owed to
+  `ISSUE-LOCAL-01MA3MHP2TKAS0MR48QRSSS2Q1`; named in the commit body.
+- **The environment gates stay PENDING** (`.env` absent, first use; no
+  gate this stage must pass needs a value — reported per policy, not
   assumed).

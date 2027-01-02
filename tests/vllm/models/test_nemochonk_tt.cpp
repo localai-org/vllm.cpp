@@ -559,6 +559,16 @@ void ProvDsaSparseSdpa(vt::Queue& q, vt::Tensor& out, const vt::Tensor& q_states
   ForwardToCpu<vt::DsaSparseSdpaFn>(vt::OpId::kDsaSparseSdpa, "DsaSparseSdpa", q, out,
                                     q_states, kv_rows, indices, args);
 }
+void ProvDsaSparseSdpaDecode(vt::Queue& q, vt::Tensor& out, const vt::Tensor& q_states,
+                             const vt::Tensor& kv_rows, const vt::Tensor& indices,
+                             const vt::DsaSparseSdpaArgs& args) {
+  // The decode arm's own census tag — the stage-3 red-first detector. The
+  // CPU reference is the SAME registered body (the numeric model is one);
+  // the decode identity is the op id the composition called.
+  ForwardToCpu<vt::DsaSparseSdpaFn>(vt::OpId::kDsaSparseSdpaDecode,
+                                    "DsaSparseSdpaDecode", q, out, q_states,
+                                    kv_rows, indices, args);
+}
 
 // The census snapshot/delta pair: the map is process-global and every earlier
 // case in this binary has already incremented it, so a case that must prove a
@@ -615,6 +625,9 @@ void RegisterHostOps() {
     reg(vt::OpId::kDsaSparseSdpa,
         reinterpret_cast<void*>(static_cast<vt::DsaSparseSdpaFn>(
             &ProvDsaSparseSdpa)));
+    reg(vt::OpId::kDsaSparseSdpaDecode,
+        reinterpret_cast<void*>(static_cast<vt::DsaSparseSdpaFn>(
+            &ProvDsaSparseSdpaDecode)));
     return true;
   }();
   (void)done;
@@ -954,6 +967,140 @@ TEST_CASE("nemochonk tt W9 stage-2: a deep-underflow K group decodes "
   // The byte path fired on the deep-underflow fixture too (the floor lift
   // kept every row in-window, so the op's scale validation never refused).
   CHECK(CensusDelta(census0, "DsaSparseSdpa") >= 2 * steps);
+}
+
+// Case 6, the W9 stage-3 decode case: the FP8-flagged ** pattern's DECODE STEP
+// consumes the packed FP8 rows DIRECTLY through the decode consumer — the
+// fork's decode arm (sparse_mqa.py:14-16, triton_sparse_mqa_fp8_fwd), not the
+// prefill dequant design the arms mirror elsewhere. The step's decode queries
+// (the tokens after the step's num_computed mark — the registry metadata field
+// the fork's own classification reads) are served by a seq-D call against the
+// FULL staged row set (S decode queries, T staged rows, S != T — the shape the
+// stage-2 batched call never produces), while the prefill queries keep the
+// stage-2 consumer; both calls read THE SAME composed row buffer, so the
+// decode read inherits the written bytes with no requant. The drive is the
+// PRODUCTION registry entry on the host-provider rig (the realckpt pattern:
+// one loaded model forwarded on a CPU queue and on a host-TT queue), because
+// the classification lives at the registry's TT dispatch
+// (attn_meta.num_computed_tokens_cpu, upstream's decode-step field).
+// Red-first note: on the pre-change tree the TT dispatch ignores the
+// metadata, the decode queries are served by the batched prefill consumer,
+// and this case is RED on the decode consumer's census delta alone — parity
+// and band still green, because the prefill consumer is numerically
+// equivalent (the exact dequant), which is why the census is the detector.
+TEST_CASE("nemochonk tt W9 stage-3: the FP8 ** pattern's decode step consumes "
+          "the packed rows FP8-direct through the decode consumer, token-exact "
+          "vs the CPU arm") {
+  // The registry re-parses config.raw, so the FP8-format dims are overridden
+  // in BOTH the parsed config and the doc it re-reads (the W8 forward-test's
+  // registry recipe).
+  vllm::NemoChonkConfig config = TinyConfig("**");  // BOTH blocks are DSA
+  config.head_dim = 256;
+  config.dsa.head_dim = 128;
+  config.raw["head_dim"] = 256;
+  config.raw["dsa"]["head_dim"] = 128;
+  REQUIRE(config.dsa.fp8_indexer);
+  REQUIRE(config.dsa.fp8_kv_cache);
+  const vllm::HfConfig hf = vllm::NemoChonkHfConfig(config);
+  nemochonk_test::StTempFile st(
+      nemochonk_test::BuildSt(nemochonk_test::TinyCheckpoint(config)));
+  std::shared_ptr<std::vector<vllm::SafetensorsFile>> shards;
+  shards = std::make_shared<std::vector<vllm::SafetensorsFile>>();
+  shards->push_back(vllm::SafetensorsFile::Open(st.path()));
+  std::unique_ptr<vllm::LoadedModel> model =
+      vllm::ModelRegistry::Load(hf, vllm::ModelSource::FromSafetensors(*shards));
+  REQUIRE(model->registration().architecture == "NemoChonkForCausalLM");
+
+  HostTTGuard guard;
+  Queue tt_q{Device{kTT, 0}, nullptr};
+  Queue cpu_q = CpuQ();
+  vllm::ModelRegistry::Prepare(*model, hf, cpu_q);
+
+  vllm::v1::CommonAttentionMetadata attn_meta{};
+  vllm::v1::GDNAttentionMetadata gdn_meta{};
+  std::vector<vllm::PagedKvCache> no_kv;
+  std::vector<vllm::GdnStateCache> no_gdn;
+  const std::vector<int32_t> no_indices;
+  // One forward through the PRODUCTION registry entry; `num_computed` is the
+  // step's decode classification (upstream's "tokens computed before this
+  // step"): empty on the prefill step, {prefix_len} on a decode step — the
+  // last token is the step's decode query. The CPU queue dispatches the CPU
+  // arm, which ignores the classification (its one consumer serves every
+  // query — the parity definition).
+  auto forward_on = [&](vt::Queue& queue, const std::vector<int32_t>& ids,
+                        const std::vector<int32_t>& num_computed) {
+    std::vector<int32_t> positions(ids.size());
+    for (size_t i = 0; i < positions.size(); ++i) {
+      positions[i] = static_cast<int32_t>(i);
+    }
+    attn_meta.num_computed_tokens_cpu = num_computed;
+    const vllm::ModelForwardInput in{ids,       positions, attn_meta, gdn_meta,
+                                     no_kv,     no_gdn,    hf,        queue,
+                                     no_indices};
+    const vllm::ForwardLogits out = vllm::ModelRegistry::Forward(*model, in);
+    return std::vector<float>(out.host.begin(), out.host.end());
+  };
+
+  const std::map<std::string, int> census0 = CensusSnapshot();
+  // 12 tokens > dsa.topk 8: the indexer's score-based top-k branch runs.
+  const std::vector<int32_t> prompt{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8};
+  const int kDecodeSteps = 2;
+
+  // Step 0, the PREFILL: default metadata, D = 0, the stage-2 batched path.
+  std::vector<float> cpu_logits = forward_on(cpu_q, prompt, {});
+  std::vector<float> tt_logits = forward_on(tt_q, prompt, {});
+  REQUIRE(cpu_logits.size() == prompt.size() * static_cast<size_t>(hf.vocab_size));
+  REQUIRE(tt_logits.size() == cpu_logits.size());
+
+  // The decode steps: the grow-by-one pattern the realckpt cases use. Each
+  // step's last token is the decode query; the TT arm must serve it through
+  // the decode consumer against the full staged set.
+  std::vector<int32_t> cpu_prefix = prompt;
+  std::vector<int32_t> tt_prefix = prompt;
+  for (int s = 0; s < kDecodeSteps; ++s) {
+    cpu_prefix.push_back(Argmax(LastRow(cpu_logits, config.vocab_size)));
+    tt_prefix.push_back(Argmax(LastRow(tt_logits, config.vocab_size)));
+    cpu_logits = forward_on(cpu_q, cpu_prefix, {});
+    tt_logits = forward_on(tt_q, tt_prefix,
+                           {static_cast<int32_t>(tt_prefix.size()) - 1});
+    REQUIRE(cpu_logits.size() ==
+            cpu_prefix.size() * static_cast<size_t>(hf.vocab_size));
+    REQUIRE(tt_logits.size() == cpu_logits.size());
+    const int32_t cpu_id = Argmax(LastRow(cpu_logits, config.vocab_size));
+    const int32_t tt_id = Argmax(LastRow(tt_logits, config.vocab_size));
+    const float worst = MaxAbsDiff(LastRow(cpu_logits, config.vocab_size),
+                                   LastRow(tt_logits, config.vocab_size));
+    MESSAGE("decode step ", s, ": cpu token ", cpu_id, " tt token ", tt_id,
+            " last-row max_abs=", worst);
+    CHECK(tt_id == cpu_id);
+    CHECK(std::isfinite(worst));
+    // The W4 band policy, measured loose-first then tightened (NOT the
+    // probe's strict bar): the rig runs the registered CPU references on both
+    // sides, so the band measures the composition's own rounding points — the
+    // bf16 q staging and the op's bf16 output store. This run measured 0
+    // (bit-identical): the checkpoint fixture's model dtype is bf16, so every
+    // staged value is already model-dtype-rounded and the composition's two
+    // rounding points are exact on it. The band stays in case 5's class
+    // (1e-3, the stage-2 record's value) rather than collapsing to the
+    // measured 0: the class covers a future fixture whose weights carry
+    // sub-bf16 precision, and the mutation detector sits ~47x above it
+    // (MUT1's scale corruption moves 4.7e-2).
+    constexpr float kBand = 1e-3f;
+    CHECK(worst <= kBand);
+  }
+
+  // THE CENSUS, as deltas: the decode consumer fired for every DSA block of
+  // every decode step (2 blocks x kDecodeSteps), the stage-2 batched consumer
+  // served the prefill queries of every step (2 blocks x [1 prefill +
+  // kDecodeSteps]), and the dequant fallback stayed ZERO on the FP8-flagged
+  // path (the paged-cache write and the gather-attention read).
+  CHECK(CensusDelta(census0, "DsaSparseSdpaDecode") >= 2 * kDecodeSteps);
+  CHECK(CensusDelta(census0, "DsaSparseSdpa") >= 2 * (1 + kDecodeSteps));
+  CHECK(CensusDelta(census0, "ReshapeAndCache") == 0);
+  CHECK(CensusDelta(census0, "QsaGatherAttention") == 0);
+  // The indexer arm's own op sequence still fired for every step.
+  CHECK(CensusDelta(census0, "DsaIndexerLogits") >= 2 * (1 + kDecodeSteps));
+  CHECK(CensusDelta(census0, "DsaTopkSelect") >= 2 * (1 + kDecodeSteps));
 }
 
 // ─── the W8 MTP TT composition (the host rig the W7 stage-2 lane built) ─────

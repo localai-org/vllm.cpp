@@ -442,6 +442,8 @@ const char* OpNameImpl(OpId op) {
       return "GdpDeltaRule";
     case OpId::kDsaSparseSdpa:
       return "DsaSparseSdpa";
+    case OpId::kDsaSparseSdpaDecode:
+      return "DsaSparseSdpaDecode";
     case OpId::kClampedSwiGLU:
       return "ClampedSwiGLU";
     case OpId::kCastBf16:

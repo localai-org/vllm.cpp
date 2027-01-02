@@ -4508,6 +4508,9 @@ struct Registrar {
     RegisterOp(OpId::kDsaSparseSdpa, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<DsaSparseSdpaFn>(
                    &tenstorrent::DsaSparseSdpaKernelEntry)));
+    RegisterOp(OpId::kDsaSparseSdpaDecode, DeviceType::kTENSTORRENT,
+               reinterpret_cast<void*>(static_cast<DsaSparseSdpaFn>(
+                   &tenstorrent::DsaSparseSdpaDecodeKernelEntry)));
     RegisterOp(OpId::kQwen4ExpQsaGatherAttention, DeviceType::kTENSTORRENT,
                reinterpret_cast<void*>(static_cast<Qwen4ExpQsaGatherAttentionFn>(
                    &Qwen4ExpQsaGatherAttentionKernel)));

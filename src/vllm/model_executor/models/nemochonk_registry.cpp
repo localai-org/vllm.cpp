@@ -167,10 +167,40 @@ ForwardLogits ForwardNemoChonkForCausalLM(LoadedModel& model, const ModelForward
       }
       break;
     }
-    case vt::DeviceType::kTENSTORRENT:
+    case vt::DeviceType::kTENSTORRENT: {
+      // THE DECODE CLASSIFICATION (W9 stage 3, spec
+      // nemochonk-nano-tt-w9-device-fp8): the fork's consumer split reads its
+      // engine metadata (sparse_mqa.py:585-592, attn_metadata.prefill /
+      // num_fp8_tokens); ours reads the same classification shape the
+      // registry input already carries — num_computed_tokens_cpu, upstream's
+      // "tokens computed before this step" field. The step's decode queries
+      // are the tokens AFTER that mark; W1 is the single-sequence forward, so
+      // a batched metadata is refused by name. Absent metadata — every
+      // existing caller — is the pure prefill (0), byte-identical. The CPU
+      // dispatch below stays untouched: the CPU arm's one consumer serves
+      // every query, and it is the arm the parity gate holds on.
+      int64_t decode_query_count = 0;
+      const size_t n_reqs = input.attn_meta.num_computed_tokens_cpu.size();
+      VT_CHECK(n_reqs <= 1,
+               "NemoChonkForCausalLM: the TT arm's decode classification "
+               "(attn_meta.num_computed_tokens_cpu) is the single-sequence "
+               "W1 forward's — one request; a batched metadata is refused by "
+               "name rather than silently mis-sliced");
+      if (n_reqs == 1) {
+        const int64_t computed =
+            input.attn_meta.num_computed_tokens_cpu.front();
+        const int64_t step_tokens =
+            static_cast<int64_t>(input.token_ids.size());
+        VT_CHECK(computed >= 0 && computed <= step_tokens,
+                 "NemoChonkForCausalLM: num_computed_tokens_cpu entry " +
+                     std::to_string(computed) + " out of range for " +
+                     std::to_string(step_tokens) + " step tokens");
+        decode_query_count = step_tokens - computed;
+      }
       logits = ForwardNemoChonkTT(config, nemochonk.weights(), input.token_ids,
-                                  input.queue);
+                                  input.queue, decode_query_count);
       break;
+    }
     default:
       throw std::runtime_error(
           std::string("NemoChonkForCausalLM: the ") +

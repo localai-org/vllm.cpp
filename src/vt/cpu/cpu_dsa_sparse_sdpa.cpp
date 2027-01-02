@@ -1,9 +1,17 @@
 // kDsaSparseSdpa — the CPU reference of the packed-row sparse SDPA consumer
-// (nemochonk-nano-tt-w9-device-fp8, stage 2). The TT kernel hands the same
-// packed bytes to the pin's `transformer::sparse_sdpa` (the op the stage-1
-// probe EXECUTED on the P150); this kernel is what a CPU queue — and the
-// host-provider rig's priority-100 forwarders — resolve instead, so both arms
-// drive one seam.
+// (nemochonk-nano-tt-w9-device-fp8, stage 2; stage 3 adds the DECODE id).
+// The TT kernel hands the same packed bytes to the pin's
+// `transformer::sparse_sdpa` (the op the stage-1 probe EXECUTED on the P150);
+// this kernel is what a CPU queue — and the host-provider rig's
+// priority-100 forwarders — resolve instead, so both arms drive one seam.
+// Stage 3 registers the SAME body under kDsaSparseSdpaDecode: the decode arm
+// executes the same vendor entry at the fork's decode shape (sparse_mqa.py
+// :14-16, triton_sparse_mqa_fp8_fwd — S decode queries against T staged
+// rows), so one numeric model serves both op identities and the parity gate
+// stays the stage-2 one. The fork decode kernel's own arithmetic (per-128
+// factored dots on the raw bytes, _compute_fp8_tile) is association-only
+// different on exact power-of-two scales; the pin op — and therefore this
+// reference — is the contract the card runs.
 //
 // The reference runs the fork consumer's own math on the DECODED operands
 // (sparse_mqa.py:1-11, the same recipe vllm::NemoChonkForward's fp8_ds_mla
@@ -121,6 +129,10 @@ void DsaSparseSdpaKernel(Queue&, Tensor& out, const Tensor& q_states,
 struct Registrar {
   Registrar() {
     RegisterOp(OpId::kDsaSparseSdpa, DeviceType::kCPU,
+               reinterpret_cast<void*>(static_cast<DsaSparseSdpaFn>(&DsaSparseSdpaKernel)));
+    // Stage 3: the decode arm — the same kernel body, the decode-shape
+    // contract lives at the wrapper (ops.cpp DsaSparseSdpaDecode).
+    RegisterOp(OpId::kDsaSparseSdpaDecode, DeviceType::kCPU,
                reinterpret_cast<void*>(static_cast<DsaSparseSdpaFn>(&DsaSparseSdpaKernel)));
   }
 } registrar;

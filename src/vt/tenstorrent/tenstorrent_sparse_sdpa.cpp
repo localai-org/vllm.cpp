@@ -127,10 +127,19 @@ void DsaSparseSdpaKernel(Queue& q, Tensor& out, const Tensor& q_states,
 }  // namespace
 
 // Declared in tenstorrent_internal.h; registered beside the other DSA ops in
-// tenstorrent_ops.cpp's registrar.
+// tenstorrent_ops.cpp's registrar. The kernel body is shape-generic in S vs T
+// (the op contract separates kv [T, row_bytes] from indices [S, topk]), so
+// stage 3's decode arm is the SAME body: the decode identity is the wrapper's
+// decode-shape contract and the op id, not a second kernel.
 void DsaSparseSdpaKernelEntry(Queue& q, Tensor& out, const Tensor& q_states,
                               const Tensor& kv_rows, const Tensor& indices,
                               const DsaSparseSdpaArgs& args) {
+  DsaSparseSdpaKernel(q, out, q_states, kv_rows, indices, args);
+}
+
+void DsaSparseSdpaDecodeKernelEntry(Queue& q, Tensor& out, const Tensor& q_states,
+                                    const Tensor& kv_rows, const Tensor& indices,
+                                    const DsaSparseSdpaArgs& args) {
   DsaSparseSdpaKernel(q, out, q_states, kv_rows, indices, args);
 }
 

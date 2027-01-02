@@ -1,0 +1,60 @@
+2027-01-02 10:18:03.537 | info     |          Device | Opening user mode device driver (tt_cluster.cpp:238)
+2027-01-02 10:18:03.537 | info     |             UMD | Cluster constructor started. (cluster.cpp:444)
+2027-01-02 10:18:03.537 | info     |             UMD | Creating TopologyDiscovery for architecture: blackhole (topology_discovery.cpp:151)
+2027-01-02 10:18:03.537 | info     |             UMD | Starting topology discovery. (topology_discovery.cpp:168)
+2027-01-02 10:18:03.539 | info     |             UMD | Established firmware bundle version: 19.15.0 (topology_discovery.cpp:678)
+2027-01-02 10:18:03.539 | info     |             UMD | Completed topology discovery. (topology_discovery.cpp:173)
+2027-01-02 10:18:03.540 | info     |             UMD | Opening local chip ids/PCIe ids: {0}/[0] and remote chip ids {} (cluster.cpp:184)
+2027-01-02 10:18:03.540 | info     |             UMD | IOMMU: enabled (cluster.cpp:158)
+2027-01-02 10:18:03.540 | info     |             UMD | KMD version: 2.11.1 (cluster.cpp:161)
+2027-01-02 10:18:03.540 | info     |             UMD | Cluster constructor completed. (cluster.cpp:730)
+2027-01-02 10:18:03.542 | info     |             UMD | Starting devices in cluster (cluster.cpp:1344)
+2027-01-02 10:18:03.600 | info     |             UMD | Starting devices in cluster completed. (cluster.cpp:1353)
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2175:
+TEST CASE:  NemoChonk CPU queue decodes a * pattern through the DSA blocks via ModelRegistry
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2248: MESSAGE: 1: max |got-want| = 0.000603322
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2248: MESSAGE: 1: max |got-want| = 0.000603322
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2344:
+TEST CASE:  NemoChonk FP8 DSA arms: the indexer score and the fp8_ds_mla consumer on the CPU forward
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2456: MESSAGE: FP8 indexer: worst rel logit deviation 5.65018e-08
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2530: MESSAGE: FP8 consumer: worst abs output deviation 3.33786e-06
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2585:
+TEST CASE:  NemoChonk registry prefill (tokens > 1) reaches the W2 stripe skip on a CPU queue
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2677: MESSAGE: registry prefill: max |got-want| = 0.00039561
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:2892:
+TEST CASE:  NemoChonk W8 draft head: the Eagle projection, the megatron norms and the one decoder layer mirror the fork in double
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2927: MESSAGE: draft forward (kF32): max |got-want| = 6.49937e-08
+
+./tests/vllm/models/test_nemochonk_forward.cpp:2941: MESSAGE: draft forward (kBF16): max |got-want| = 0.00205299
+
+===============================================================================
+./tests/vllm/models/test_nemochonk_forward.cpp:3201:
+TEST CASE:  NemoChonk W8 reachability: a * pattern + MTP config drafts and verifies through ModelRegistry, and the accepted tokens do not change with depth
+
+./tests/vllm/models/test_nemochonk_forward.cpp:3283: MESSAGE: forwards: base=12 k1=7 k3=4; wall: base=0.00172434s k1=0.0015926s k3=0.000982994s
+
+===============================================================================
+[doctest] test cases:    34 |    34 passed | 0 failed | 0 skipped
+[doctest] assertions: 60772 | 60772 passed | 0 failed |
+[doctest] Status: SUCCESS!
+2027-01-02 10:19:30.788 | info     |          Device | Closing user mode device drivers (tt_cluster.cpp:625)
+2027-01-02 10:19:30.788 | info     |             UMD | Closing devices in cluster (cluster.cpp:1358)
+2027-01-02 10:19:30.818 | info     |             UMD | Closing devices in cluster completed. (cluster.cpp:1368)
+2027-01-02 10:19:30.818 | info     |             UMD | Cluster destructor started. (cluster.cpp:1031)
+2027-01-02 10:19:30.818 | info     |             UMD | Cluster destructor completed. (cluster.cpp:1044)
+tnf_exit=0

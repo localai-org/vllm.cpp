@@ -61,3 +61,30 @@ The W8 spec ## Owed names the device FP8 compute arm: the TT ops receive DEQUANT
   `.agents/evidence/nemochonk-tt-w9-stage2-device-20270101/`. The issue
   STAYS OPEN: stage 3 (the decode FP8-direct consumer) and stage 4 (the
   real-weights anchor) remain.
+- 2027-01-02 (stage 3, CPU-first): the decode arm of the byte path LANDS —
+  the TT FP8 branch splits its consumer the way the fork's forward does
+  (sparse_mqa.py:14-16): the step's decode queries (the tokens after the
+  step's `num_computed` mark, derived at the TT dispatch from
+  `attn_meta.num_computed_tokens_cpu`; absent metadata = 0 =
+  bit-identical) are served by `kDsaSparseSdpaDecode` — a new op id whose
+  CPU reference and TT kernel are the stage-2 ones — at the fork's decode
+  shape (S decode queries against T staged rows, S <= T at the wrapper),
+  while the prefill queries keep the stage-2 batched consumer; both calls
+  read THE SAME composed row buffer (the decode read inherits the written
+  bytes, no requant). The CPU arm is untouched (one consumer serves every
+  query — the parity definition). Red-first captured on the pre-change
+  tree: parity green, the decode consumer's census delta `0 >= 4` FAIL;
+  the mutation set is red (scale corrupt → band 1.86e-2/1.97e-2; decode
+  call-site skip → census-only) with sha-verified restores. Bands measured
+  loose-first then tightened (worst 0 — bit-identical at the bf16 fixture;
+  band 1e-3, case 5's class). Gates: focused host-rig sweep 8|96 (grew by
+  case 6), CPU tiers exact 330|330, 60,772|60,772, 1299|1299,
+  test_ops_dsa_indexer 2474|2474; the touched TT TUs compile in the tree
+  TT configure. Records gates green after repairing ONE anchor this
+  change's op_provider.cpp edit shifted (backend-matrix DFLASH2-STAGE-A
+  `:761` → `:763` — the record edit rides this change). NEW on-card shapes
+  enumerated for the queued window owner: the decode consumer's (S=1, T=13)
+  and (S=1, T=14). Unreached: the ENGINE-side cache-driven decode step
+  (refused by name at the registry; the spec ## Owed names it). Evidence
+  `.agents/evidence/nemochonk-tt-w9-stage3-20270102/`. The issue STAYS
+  OPEN: stage 4 (the real-weights anchor) and the device windows remain.

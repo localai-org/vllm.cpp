@@ -956,6 +956,17 @@ enum class OpId : uint8_t {
   // so the host-provider rig exercises the same seam a card does. Appended
   // before kCount so no existing op's id shifts.
   kDsaSparseSdpa,
+  // NemoChonk-TT W9 stage 3: the DECODE arm of the packed-row consumer — the
+  // same vendor op and the same numeric model as kDsaSparseSdpa, registered
+  // under its own id because it serves the FORK'S DECODE SHAPE
+  // (sparse_mqa.py:14-16, triton_sparse_mqa_fp8_fwd): S decode queries
+  // against T staged rows (S <= T), the shape the stage-2 batched call never
+  // produces. The separate id is what makes the decode path census-visible
+  // (the stage's red-first detector) and carries the decode-shape contract at
+  // the wrapper; the CPU reference and the TT kernel are the stage-2 ones
+  // (one numeric model, one seam). Appended before kCount so no existing
+  // op's id shifts.
+  kDsaSparseSdpaDecode,
   kCount
 };
 
@@ -5638,6 +5649,17 @@ void DsaTopkSelect(Queue& q, Tensor& indices, Tensor& counts, const Tensor& logi
 // by queue device.
 void DsaSparseSdpa(Queue& q, Tensor& out, const Tensor& q_states, const Tensor& kv_rows,
                    const Tensor& indices, const DsaSparseSdpaArgs& args);
+
+// The decode arm of the packed-row sparse SDPA consumer (nemochonk-nano-tt-w9
+// -device-fp8, stage 3; OpId kDsaSparseSdpaDecode). Same operands and args as
+// vt::DsaSparseSdpa, at the fork's DECODE shape: S decode queries against T
+// staged rows, S <= T (the fork's decode kernel reads the cache its steps
+// wrote). Validates everything vt::DsaSparseSdpa validates — the same
+// composed rows, so the scale-window check stays armed — plus the decode
+// shape, then dispatches by queue device.
+void DsaSparseSdpaDecode(Queue& q, Tensor& out, const Tensor& q_states,
+                         const Tensor& kv_rows, const Tensor& indices,
+                         const DsaSparseSdpaArgs& args);
 
 // GLM-5.3-Flash's k-pool DSA indexer — the LEARNED pooled compression
 // (`Glm5NextTextIndexer.get_pooled_states`, `modular_glm5_next.py:897-970` @

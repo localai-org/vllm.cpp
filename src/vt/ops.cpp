@@ -4968,8 +4968,19 @@ void DsaTopkSelect(Queue& q, Tensor& indices, Tensor& counts, const Tensor& logi
       q, indices, counts, logits, win_start, win_end);
 }
 
-void DsaSparseSdpa(Queue& q, Tensor& out, const Tensor& q_states, const Tensor& kv_rows,
-                   const Tensor& indices, const DsaSparseSdpaArgs& args) {
+namespace {
+
+// The shared validation-and-dispatch body of the packed-row sparse SDPA
+// consumer wrappers. `op` picks the registration; `decode_shape` (stage 3)
+// adds the decode arm's invariant on top of the identical checks both
+// wrappers run — the composed rows are THE SAME bytes, so every row-level
+// check (geometry, producer preconditions, scale window) applies unchanged.
+void DsaSparseSdpaValidateAndDispatch(OpId op, Queue& q, Tensor& out,
+                                      const Tensor& q_states,
+                                      const Tensor& kv_rows,
+                                      const Tensor& indices,
+                                      const DsaSparseSdpaArgs& args,
+                                      bool decode_shape) {
   // The packed-row geometry (fp8_kv.h names the widths; the identity here is
   // the pin's `packed_kv_payload_bytes`, kernels/sparse_sdpa_common.hpp:84-87
   // @ 9cca6a3e893: v_dim + (v_dim/128)*4 + (K_DIM - v_dim)*2).
@@ -5079,8 +5090,36 @@ void DsaSparseSdpa(Queue& q, Tensor& out, const Tensor& q_states, const Tensor& 
                    "to 2^-23 and keep block max |x| <= 57344");
     }
   }
-  reinterpret_cast<DsaSparseSdpaFn>(GetOp(OpId::kDsaSparseSdpa, q.device.type))(
+  if (decode_shape) {
+    // The decode arm's shape contract (stage 3): the decode queries attend a
+    // staged context at least as large — the fork's decode kernel reads the
+    // cache its steps wrote (sparse_mqa.py:585-592, kv = the whole flat row
+    // set, indices per decode query into it).
+    VT_CHECK(seq <= tokens,
+             "dsa_sparse_sdpa_decode: the decode arm's queries (seq " +
+                 std::to_string(seq) + ") must attend a staged context at "
+                 "least as large (tokens " + std::to_string(tokens) +
+                 ") — the fork's decode kernel reads the cache its steps "
+                 "wrote (sparse_mqa.py:585-592)");
+  }
+  reinterpret_cast<DsaSparseSdpaFn>(GetOp(op, q.device.type))(
       q, out, q_states, kv_rows, indices, args);
+}
+
+}  // namespace
+
+void DsaSparseSdpa(Queue& q, Tensor& out, const Tensor& q_states,
+                   const Tensor& kv_rows, const Tensor& indices,
+                   const DsaSparseSdpaArgs& args) {
+  DsaSparseSdpaValidateAndDispatch(OpId::kDsaSparseSdpa, q, out, q_states,
+                                   kv_rows, indices, args, false);
+}
+
+void DsaSparseSdpaDecode(Queue& q, Tensor& out, const Tensor& q_states,
+                         const Tensor& kv_rows, const Tensor& indices,
+                         const DsaSparseSdpaArgs& args) {
+  DsaSparseSdpaValidateAndDispatch(OpId::kDsaSparseSdpaDecode, q, out, q_states,
+                                   kv_rows, indices, args, true);
 }
 
 void Glm5NextKpoolCompress(Queue& q, Tensor& pool_keys, Tensor& pool_indices,

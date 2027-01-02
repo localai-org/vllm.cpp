@@ -543,7 +543,7 @@ std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
                          const NemoChonkDsaWeights& w,
                          const std::vector<float>& x,
                          const std::vector<float>& x_normed, int64_t tokens,
-                         NemoChonkDType dtype) {
+                         int64_t decode_query_count, NemoChonkDType dtype) {
   const int64_t hidden = c.dim;
   const int64_t heads = c.n_heads;
   const int64_t hd = c.head_dim;
@@ -755,28 +755,85 @@ std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
     // The selection as the op's indices: the -1 tail IS the pin's 0xFFFFFFFF
     // sentinel, and the topk-select's ascending emission keeps it contiguous.
     std::vector<int32_t> sel_idx = t_sel.host();
-    DevBufferBf16 t_qsdpa(be, q, q_sdpa, {heads, tokens, sdpa_k_dim});
-    DevBufferBytes t_pinrows(be, q, pin_rows, {tokens, pin_row_bytes});
-    DevBuffer t_selidx(be, q, sel_idx, {tokens, topk});
-    DevOutBf16 t_sdpa(be, q, static_cast<size_t>(heads * tokens * 2 * hd),
-                      {heads, tokens, 2 * hd});
     vt::DsaSparseSdpaArgs sargs;
     sargs.scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(hd)));  // sparse_mqa.py:737
     sargs.v_dim = 2 * hd;
-    vt::DsaSparseSdpa(q, t_sdpa.tensor(), t_qsdpa.tensor(), t_pinrows.tensor(),
-                      t_selidx.tensor(), sargs);
-    t_sdpa.SyncDownload(q);
-    // The op returns [heads, tokens, v_dim 512] bf16; the fork V half is the
-    // LEADING hd columns (the pad latent's zeros fill the rest), and the MQA
-    // consumer's attn layout is [tokens, heads * hd] for wo.
-    const std::vector<uint16_t>& sdpa_out = t_sdpa.host();
+
+    // THE DECODE SPLIT (stage 3, spec nemochonk-nano-tt-w9-device-fp8): the
+    // fork's consumer split (sparse_mqa.py:14-16, :585-592) mirrors here.
+    // The step's DECODE queries — the last `decode_query_count` tokens, the
+    // tokens the registry's num_computed classification marks as new — are
+    // served by the fork's decode arm: kDsaSparseSdpaDecode at the decode
+    // shape, S = D queries against the FULL staged row set (S <= T, the shape
+    // triton_sparse_mqa_fp8_fwd serves). The prefill queries keep the stage-2
+    // batched consumer. BOTH calls read THE SAME composed row buffer — the
+    // decode read inherits the written bytes, no requant — and the scale
+    // window the cache write enforced stays armed at the decode wrapper. The
+    // rows are the fork's own exact dequant either way, so the split is the
+    // fork's own consumer design, not a numerics change.
+    VT_CHECK(decode_query_count >= 0 && decode_query_count <= tokens,
+             "NemoChonk DSA mixer (TT, FP8 KV cache): decode query count " +
+                 std::to_string(decode_query_count) + " out of range for " +
+                 std::to_string(tokens) + " tokens");
+    const int64_t decode_queries = decode_query_count;
+    const int64_t prefill_queries = tokens - decode_queries;
     std::vector<float> attn(static_cast<size_t>(tokens * heads * hd));
-    for (int64_t h = 0; h < heads; ++h) {
-      for (int64_t t = 0; t < tokens; ++t) {
-        const uint16_t* src =
-            &sdpa_out[static_cast<size_t>((h * tokens + t) * 2 * hd)];
-        float* dst = &attn[static_cast<size_t>((t * heads + h) * hd)];
-        for (int64_t d = 0; d < hd; ++d) dst[d] = vt::BF16ToF32(src[d]);
+    {
+      // kv: ONE buffer for both calls — the packed SCALED_FP8 rows the cache
+      // write composed, consumed as bytes by whichever arm reads them.
+      DevBufferBytes t_pinrows(be, q, pin_rows, {tokens, pin_row_bytes});
+      // A consumer call's q/indices slices: rows [begin, end) per head,
+      // contiguous [heads, end-begin, ...] staging (a fresh copy of the same
+      // staged values — no re-rounding).
+      auto stage_call = [&](bool decode, int64_t begin, int64_t end) {
+        const int64_t n = end - begin;
+        std::vector<uint16_t> q_rows(static_cast<size_t>(heads * n * sdpa_k_dim), 0);
+        std::vector<int32_t> sel(static_cast<size_t>(n * topk));
+        for (int64_t h = 0; h < heads; ++h) {
+          std::memcpy(&q_rows[static_cast<size_t>(h * n * sdpa_k_dim)],
+                      &q_sdpa[static_cast<size_t>((h * tokens + begin) * sdpa_k_dim)],
+                      static_cast<size_t>(n * sdpa_k_dim) * sizeof(uint16_t));
+        }
+        std::memcpy(sel.data(), &sel_idx[static_cast<size_t>(begin * topk)],
+                    static_cast<size_t>(n * topk) * sizeof(int32_t));
+        DevBufferBf16 t_q(be, q, q_rows, {heads, n, sdpa_k_dim});
+        DevBuffer t_si(be, q, sel, {n, topk});
+        DevOutBf16 t_out(be, q, static_cast<size_t>(heads * n * 2 * hd),
+                         {heads, n, 2 * hd});
+        if (decode) {
+          vt::DsaSparseSdpaDecode(q, t_out.tensor(), t_q.tensor(),
+                                  t_pinrows.tensor(), t_si.tensor(), sargs);
+        } else {
+          vt::DsaSparseSdpa(q, t_out.tensor(), t_q.tensor(), t_pinrows.tensor(),
+                            t_si.tensor(), sargs);
+        }
+        t_out.SyncDownload(q);
+        return t_out.host();
+      };
+      if (prefill_queries > 0) {
+        const std::vector<uint16_t> out = stage_call(false, 0, prefill_queries);
+        for (int64_t h = 0; h < heads; ++h) {
+          for (int64_t t = 0; t < prefill_queries; ++t) {
+            const uint16_t* src =
+                &out[static_cast<size_t>((h * prefill_queries + t) * 2 * hd)];
+            float* dst = &attn[static_cast<size_t>((t * heads + h) * hd)];
+            for (int64_t d = 0; d < hd; ++d) dst[d] = vt::BF16ToF32(src[d]);
+          }
+        }
+      }
+      if (decode_queries > 0) {
+        const std::vector<uint16_t> out =
+            stage_call(true, prefill_queries, tokens);
+        for (int64_t h = 0; h < heads; ++h) {
+          for (int64_t t = 0; t < decode_queries; ++t) {
+            const uint16_t* src =
+                &out[static_cast<size_t>((h * decode_queries + t) * 2 * hd)];
+            float* dst =
+                &attn[static_cast<size_t>(
+                    ((prefill_queries + t) * heads + h) * hd)];
+            for (int64_t d = 0; d < hd; ++d) dst[d] = vt::BF16ToF32(src[d]);
+          }
+        }
       }
     }
     // The attn_output store the CPU arm makes before wo
@@ -793,7 +850,10 @@ std::vector<float> DsaTT(vt::Backend& be, Queue& q, const NemoChonkConfig& c,
   // the tree's KV path (dense_attn::KvSlice), which is also what the engine
   // serve wave will hand this mixer. The identity page table names them all -
   // this prefill step owns the whole cache it just wrote (the forward refuses
-  // cache-driven calls, nemochonk_registry.cpp:91).
+  // cache-driven calls, nemochonk_registry.cpp:91). The decode classification
+  // is ignored here BY DESIGN (stage 3): the fork's bf16 cache has no
+  // consumer split — one bf16 kernel serves every step kind — so only the FP8
+  // branch splits its consumer.
   const int64_t kv_block_size = 16;  // the engine's smallest page
   const int64_t num_pages = (tokens + kv_block_size - 1) / kv_block_size;
   const std::vector<float> zero_pages(
@@ -973,11 +1033,19 @@ std::vector<float> MoeTT(vt::Backend& be, Queue& q, const NemoChonkConfig& confi
 std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
                                       const NemoChonkHostWeights& weights,
                                       const std::vector<int32_t>& token_ids,
-                                      vt::Queue& queue) {
+                                      vt::Queue& queue,
+                                      int64_t decode_query_count) {
   VT_CHECK(weights.materialized,
            "NemoChonkForCausalLM forward: the weights are not materialized "
            "(the loader never ran). Refused by name rather than computing on "
            "zeros - row NEW-CANDIDATE-PORTS.");
+  // The decode classification (W9 stage 3): `decode_query_count` names the
+  // step's decode queries — the LAST tokens of this forward, the ones the
+  // registry's num_computed classification marks as new. The FP8 KV branch
+  // serves them through the fork's decode arm (sparse_mqa.py:14-16); every
+  // other consumer is unchanged. 0 (the default) is the pure prefill.
+  VT_CHECK(decode_query_count >= 0, "NemoChonk TT forward: negative decode "
+                                    "query count");
   NemoChonkValidateWeights(config, weights);
   vt::Backend* backend = vt::TryGetBackend(queue.device);
   VT_CHECK(backend != nullptr, "NemoChonk TT forward: the queue's device has "
@@ -1038,7 +1106,7 @@ std::vector<float> ForwardNemoChonkTT(const NemoChonkConfig& config,
       mixer_out = GdpTT(be, queue, config, bw.gdp, mixer_norm, tokens, dtype);
     } else {
       mixer_out = DsaTT(be, queue, config, bw.dsa, mixer_input, mixer_norm,
-                        tokens, dtype);
+                        tokens, decode_query_count, dtype);
     }
 
     std::vector<float> written;
@@ -1159,7 +1227,8 @@ std::vector<float> ForwardNemoChonkMtpTT(const NemoChonkConfig& config,
   NemoChonkConfig draft_cfg = config;
   draft_cfg.dsa = config.mtp.dsa;  // the draft's own indexer + topk plan
   const std::vector<float> attn_out =
-      DsaTT(be, queue, draft_cfg, mtp.layer_dsa, normed_attn, normed_attn, tokens, dtype);
+      DsaTT(be, queue, draft_cfg, mtp.layer_dsa, normed_attn, normed_attn, tokens,
+            /*decode_query_count=*/0, dtype);  // the draft is a dense prefill
   std::vector<float> r2 = AddTT(be, queue, attn_out, x, tokens, hidden);
   RoundVec(&r2, dtype);  // the residual store the fused-add norm makes
   const std::vector<float> normed_ffn =
