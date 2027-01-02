@@ -1083,8 +1083,9 @@ TEST_CASE("nemochonk tt W9 stage-3: the FP8 ** pattern's decode step consumes "
     // rounding points are exact on it. The band stays in case 5's class
     // (1e-3, the stage-2 record's value) rather than collapsing to the
     // measured 0: the class covers a future fixture whose weights carry
-    // sub-bf16 precision, and the mutation detector sits ~47x above it
-    // (MUT1's scale corruption moves 4.7e-2).
+    // sub-bf16 precision, and the mutation detector sits ~19x above it
+    // (stage-3 MUT1's scale corruption moves 1.86e-2; the 4.7e-2 figure was
+    // stage-2's MUT1).
     constexpr float kBand = 1e-3f;
     CHECK(worst <= kBand);
   }

@@ -35,6 +35,10 @@ CPU decode path to change, verified at `nemochonk_forward.cpp:716-769`).
 The non-FP8 TT branch ignores the classification by design (the fork's bf16
 cache has no consumer split).
 
+Op refusals at the decode wrapper are self-descriptive under the decode op's
+own prefix `dsa_sparse_sdpa_decode:` (`src/vt/ops.cpp:5099`), distinct from
+the stage-2 `dsa_sparse_sdpa:` prefix.
+
 ## Red-first capture (`red-capture.log`, HEAD `3972602f2` + case 6 only)
 
 The case references only symbols that exist at stage-2 HEAD
