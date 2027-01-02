@@ -395,6 +395,13 @@ What stays out of this wave, each with its owner:
 - The stage-1 sdpa executability probe, the wave's FIRST device run: it
   stays QUEUED with the device-window gate list until a window opens. No
   device run is an immediate step.
+- The stage-4 anchor's DEVICE half: the TT kernel's FP8 numerics compared on
+  the card (the spec's "CPU-vs-TT and FP8-vs-FP8 on real weights" leg). The
+  OUR-ARMS half landed CPU-first (the stage-4 evidence below); the TT-kernel
+  leg stays QUEUED with the device window, against the same captured fixture
+  bytes the anchor fixture carries — the card cases need the device ritual
+  and this wave's device windows are all QUEUED. Owner: this row's
+  device-window gate list; no card was taken CPU-first.
 - The ENGINE-side cache-driven decode step for NemoChonk (a real
   single-token call against a carried cache): stage 3 lands the decode
   CONSUMER and its classification (the registry metadata the engine already
@@ -711,3 +718,72 @@ CPU-tier and focused-suite logs).
 - **The environment gates stay PENDING** (`.env` absent, first use; no
   gate this stage must pass needs a value — reported per policy, not
   assumed).
+
+## Evidence — stage 4 (2027-01-02, CPU-first: the our-arms half)
+
+Directory `.agents/evidence/nemochonk-tt-w9-stage4-20270102/` (NOTES.md is
+the report: the anchor design, the three recorded interpreter shims with
+their CUDA-semantics justification, the capture recipe, the divergence
+table, the mutation table with sha-verified restores, the recipes;
+`fork_runner.py` is the fork-runner script; `kv-dump.bin`,
+`anchor-green.log`, the MUT/restore logs, the smoke artifacts, and
+`shas.txt` are the raw outputs). The DEVICE half of the stage-4 leg (the TT
+kernel's numerics on the card, against these same fixture bytes) stays
+QUEUED and is now named in `## Owed` — the W9 brief's CPU-first constraint,
+not a silent drop.
+
+- **The our-arms half of the real-weights anchor LANDS GREEN.** The fixture
+  bytes are REAL activations: the f32 K/V latent rows of 32 tokens (records 0
+  and 7 of the 8 DSA sublayers the real schedule has) from one 16-token
+  prefill of the PINNED checkpoint (`mistralai/NemoChonk-Nano-95B-A7B-Preview`
+  @ `9cd610c3f4de49ebdaed5ca745acee74757713d6`, the W5 pin) captured at the
+  CPU arm's own FP8 cache-write site. The goldens are the FORK's own
+  reference on the identical bytes — `write_fp8_rows`
+  (sparse_mqa_fp8_cache.py, the engine's do_kv_cache_update entry) and
+  `triton_sparse_mqa_fp8_gather_bf16` (the prefill dequant) — executed on CPU
+  through the Triton interpreter at the fork pin `16916ca8d880`. The gate is
+  the new suite `test_fp8_kv_fork_anchor` (its own binary, so the four named
+  CPU tiers keep their exact counts): the 528-byte rows AND the 512-slot bf16
+  dequant held BYTE-FOR-BYTE for every fixture token. Red-first: the case ran
+  GREEN first (the W8 codec already mirrors the fork formula), discharged by
+  the two mutations below.
+- **The divergence profile is CLEAN: zero divergence.** 128 real tokens
+  across all 8 DSA sublayers: our quant is byte-identical to the fork
+  reference (0 of 67,584 row bytes), the dequants are byte-identical, and
+  every scale slot is a power of two in [2^-10, 2^-1] — inside the pin
+  window. The 2^-23 floor lift is INERT on real bytes (fork rows at the
+  engine default 0.0 and at the arm floor are byte-identical): the lift
+  stays a live pin-window obligation (the pin kernel validates nothing,
+  stage-1's swept 225/512 below-floor groups were extreme-input artifacts),
+  but no real group of this checkpoint approaches the floor today.
+- **Red-first mutations (focused gate, sha-verified restores)**: MUT1 removes
+  the UE8M0 scale round-up (`Ue8m0ScaleFromAmax` rounds DOWN) → RED 32/39,
+  the scale slots diverge first and the bytes follow; MUT2 re-introduces the
+  W8 historical dequant bug (the V half reads the K-half scale slots) → RED
+  on the dequant ALONE while the rows stay byte-identical — the two claimed
+  guarantees are each independently detected. Restores sha-verified
+  (`4b87b37d…2f4b17`), both restore runs re-green.
+- **The interpreter is NOT fork-faithful unshimmed — three runner-level
+  shims, recorded**: the fork's own `vllm.triton_utils` disables Triton on a
+  CPU host (placeholder stubs), and the interpreter executes f32→e4m3 as a
+  TRUNCATING numpy `astype` (and f32→bf16 with rounding None) where the CUDA
+  kernels are RNE (`cvt.rn.satfinite.e4m3x2.f32` / `cvt.rn`). The runner
+  binds the real triton under the dotted name and routes both casts through
+  torch's RNE conversions (fork files byte-unmodified; fidelity sweep:
+  torch == ml_dtypes == our codec on all 20,015 swept values inside the
+  clamp-bounded domain). Before the shims the fork bytes sat one E4M3 step
+  LOW on tie-adjacent values — an interpreter artifact, not a divergence.
+- **Gates**: the CPU tiers stay EXACT at the stage-3 baselines —
+  `test_nemochonk` 330|330, `test_nemochonk_forward` 60,772|60,772,
+  `test_model_registry` 1299|1299, `test_ops_dsa_indexer` 2474|2474 — and
+  the new anchor suite reads 39|39 (CPU-only build, `VLLM_CPP_TENSTORRENT=OFF`:
+  no TT-linked binary run, no card, no lease, no flock). The capture used a
+  scratch hook + scratch driver restored byte-for-byte after the run
+  (sha `6d21b548…2a316` verified); the landed tree carries no capture code.
+  Records gates green in the same change. The environment gates stay PENDING
+  (`.env` absent, first use; no gate this stage must pass needs a value).
+- The stage-4 scope note (W6 dependency boundary): the anchor carries only
+  the captured ACTIVATION bytes — no MXFP8/MXFP4 expert byte is read by the
+  gate, and no mxfp8 requant work started; the real forward that produced
+  the fixture reads the artifact's stored weights through the ALREADY-LANDED
+  W5/W6/W8 readers, unchanged.

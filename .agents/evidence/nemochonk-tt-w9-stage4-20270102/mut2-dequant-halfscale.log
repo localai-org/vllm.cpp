@@ -1,0 +1,30 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_fp8_kv_fork_anchor.cpp:63:
+TEST CASE:  nemochonk fp8 cache rows: the W8 arms' quant/dequant numerics match the fork's own reference on real checkpoint bytes
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 256 <  0 )
+  logged: token 7: our dequantized bf16 rows diverge from the fork reference (first at slot 256)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 256 <  0 )
+  logged: token 9: our dequantized bf16 rows diverge from the fork reference (first at slot 256)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 256 <  0 )
+  logged: token 10: our dequantized bf16 rows diverge from the fork reference (first at slot 256)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 256 <  0 )
+  logged: token 12: our dequantized bf16 rows diverge from the fork reference (first at slot 256)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 384 <  0 )
+  logged: token 14: our dequantized bf16 rows diverge from the fork reference (first at slot 384)
+
+===============================================================================
+[doctest] test cases:  1 |  0 passed | 1 failed | 0 skipped
+[doctest] assertions: 39 | 34 passed | 5 failed |
+[doctest] Status: FAILURE!

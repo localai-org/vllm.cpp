@@ -1,0 +1,23 @@
+# stage-4 records gates, 2027-01-02, staged change (28 files, +968) before commit 3f27bce11
+
+$ agent-issue-index.py --refresh
+ok 28 files changed, 968 insertions(+)
+wrote .agents/issue-index.generated.md from 1609 canonical issue records: 434 open canonical issues
+
+$ check-agent-record.py
+agent record OK: ENGINE=179 MODEL=384 QUANT=88 KERNEL=61 BACKEND=94 ANCHOR-ROT=0
+
+$ check-pr-size.py --base origin/main --head HEAD
+OK: every explicit path class is within its review budget.
+
+$ check-commit-style.py --range origin/main..HEAD
+OK: commit writing style
+
+$ check-commit-trailers.py --range origin/main..HEAD
+OK: commit trailer contract
+
+$ check-evidence-refs.py
+check-evidence-refs: ok — every referenced evidence log is tracked and on disk
+
+$ check-doc-sha-pins.py
+check-doc-sha-pins: ok — every documented artifact sha256 that resolves to a file agrees with the file's content hash

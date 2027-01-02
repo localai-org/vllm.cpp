@@ -1,0 +1,13 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vllm/models/test_nemochonk_w9s4_capture.cpp:37:
+TEST CASE:  w9s4 scratch: the pinned artifact through the CPU arm, dumping
+
+./tests/vllm/models/test_nemochonk_w9s4_capture.cpp:66: MESSAGE: capture forward done: logits 4194304
+
+===============================================================================
+[doctest] test cases: 1 | 1 passed | 0 failed | 0 skipped
+[doctest] assertions: 4 | 4 passed | 0 failed |
+[doctest] Status: SUCCESS!
+CAPTURE-EXIT=0

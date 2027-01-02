@@ -1,0 +1,138 @@
+[doctest] doctest version is "2.5.2"
+[doctest] run with "--help" for options
+===============================================================================
+./tests/vt/test_fp8_kv_fork_anchor.cpp:63:
+TEST CASE:  nemochonk fp8 cache rows: the W8 arms' quant/dequant numerics match the fork's own reference on real checkpoint bytes
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 0: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 23 <  0 )
+  logged: token 0: our dequantized bf16 rows diverge from the fork reference (first at slot 23)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 1: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 7 <  0 )
+  logged: token 1: our dequantized bf16 rows diverge from the fork reference (first at slot 7)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 2: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 8 <  0 )
+  logged: token 2: our dequantized bf16 rows diverge from the fork reference (first at slot 8)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 3: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 33 <  0 )
+  logged: token 3: our dequantized bf16 rows diverge from the fork reference (first at slot 33)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 4: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 11 <  0 )
+  logged: token 4: our dequantized bf16 rows diverge from the fork reference (first at slot 11)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 5: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 28 <  0 )
+  logged: token 5: our dequantized bf16 rows diverge from the fork reference (first at slot 28)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 6: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 4 <  0 )
+  logged: token 6: our dequantized bf16 rows diverge from the fork reference (first at slot 4)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 7: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 50 <  0 )
+  logged: token 7: our dequantized bf16 rows diverge from the fork reference (first at slot 50)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 8: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 3 <  0 )
+  logged: token 8: our dequantized bf16 rows diverge from the fork reference (first at slot 3)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 9: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 31 <  0 )
+  logged: token 9: our dequantized bf16 rows diverge from the fork reference (first at slot 31)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 10: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 50 <  0 )
+  logged: token 10: our dequantized bf16 rows diverge from the fork reference (first at slot 50)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 11: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 3 <  0 )
+  logged: token 11: our dequantized bf16 rows diverge from the fork reference (first at slot 3)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 12: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 50 <  0 )
+  logged: token 12: our dequantized bf16 rows diverge from the fork reference (first at slot 50)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 13: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 2 <  0 )
+  logged: token 13: our dequantized bf16 rows diverge from the fork reference (first at slot 2)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 14: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 3 <  0 )
+  logged: token 14: our dequantized bf16 rows diverge from the fork reference (first at slot 3)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:102: ERROR: CHECK( first_byte < 0 ) is NOT correct!
+  values: CHECK( 0 <  0 )
+  logged: token 15: our cache-row bytes diverge from the fork reference (first at row byte 0)
+
+./tests/vt/test_fp8_kv_fork_anchor.cpp:119: ERROR: CHECK( first_deq < 0 ) is NOT correct!
+  values: CHECK( 10 <  0 )
+  logged: token 15: our dequantized bf16 rows diverge from the fork reference (first at slot 10)
+
+===============================================================================
+[doctest] test cases:  1 | 0 passed |  1 failed | 0 skipped
+[doctest] assertions: 39 | 7 passed | 32 failed |
+[doctest] Status: FAILURE!

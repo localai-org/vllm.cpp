@@ -145,6 +145,8 @@ target_compile_definitions(test_nemochonk_forward PRIVATE
 vllm_cpp_add_test(test_nemochonk_realckpt vllm/models/test_nemochonk_realckpt.cpp)
 target_compile_definitions(test_nemochonk_realckpt PRIVATE
   NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
+target_compile_definitions(test_nemochonk_realckpt PRIVATE
+  NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
 # MODEL-TEXT-mimo-v2 W1 gate (ISSUE-LOCAL-01M3F82S8ZYCTTDSKPFF5PGAH7):
 # config parses, KV-cache spec builds, model is discoverable.
 vllm_cpp_add_test(test_mimov2_w1 vllm/models/test_mimov2_w1.cpp)
@@ -4135,6 +4137,13 @@ vllm_cpp_add_test(test_ops_mla_attn vt/test_ops_mla_attn.cpp)
 # against the W3 host reference `vllm::deepseek_v4::DsaIndexerLogits` /
 # `DsaTopkSelect` that this op family lifts onto `vt::Tensor`.
 vllm_cpp_add_test(test_ops_dsa_indexer vt/test_ops_dsa_indexer.cpp)
+# NEW-CANDIDATE-PORTS W9 stage 4: the real-weights fork-parity anchor for the
+# fp8_ds_mla cache-row numerics (our arms' quant/dequant vs the fork's own
+# reference, executed on CPU through the Triton interpreter; see
+# tests/vt/test_fp8_kv_fork_anchor.cpp and the stage-4 evidence NOTES).
+vllm_cpp_add_test(test_fp8_kv_fork_anchor vt/test_fp8_kv_fork_anchor.cpp)
+target_compile_definitions(test_fp8_kv_fork_anchor PRIVATE
+  NEMOCHONK_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/nemochonk")
 # MLA campaign W5: the FLASH_ATTN MLA prefill (QK 192 / V 128) ...
 vllm_cpp_add_test(test_ops_mla_prefill vt/test_ops_mla_prefill.cpp)
 # ... and the workspace-bounded chunked-context loop (gather + LSE merge).
