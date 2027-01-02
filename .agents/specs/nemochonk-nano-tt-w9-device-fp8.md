@@ -614,7 +614,7 @@ the ritual scripts).
   kernel's consumer output ~80x past the band.
 - **`test_tenstorrent_backend`: HUNG, operator-killed — the window's
   one genuine unexplained finding.** 44/146 cases reached, output-silent
-  5h40m from 19:29:42, killed 6h10m in (W7 baseline: 45 min). The
+  5h47m from 19:29:42, killed 6h10m in (W7 baseline: 45 min). The
   sweep's `full_backend_exit=0` (01:16:44) is the SIGTERM-graceful
   shape, not a pass: no doctest summary exists
   (`run2-full-backend-hung-partial.log` preserved). The stall is in

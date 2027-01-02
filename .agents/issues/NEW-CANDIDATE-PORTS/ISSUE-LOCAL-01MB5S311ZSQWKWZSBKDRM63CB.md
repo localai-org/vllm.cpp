@@ -46,7 +46,7 @@ The W8 spec ## Owed names the device FP8 compute arm: the TT ops receive DEQUANT
   band-RED through the real kernel at the stage-2 MUT1 numbers
   digit-for-digit, tokens exact, restore sha-verified — the byte path is
   live through the real kernel. HUNG: FULL `test_tenstorrent_backend`
-  stalled at 44/146 cases, output-silent 5h40m, operator-killed at 6h10m
+  stalled at 44/146 cases, output-silent 5h47m, operator-killed at 6h10m
   (the sweep's exit-0 line is the TERM shape, not a pass); its stall is in
   `kMatmulBTQuant` cases, a family stage 2 does not touch. NOT RUN (killed
   with the sweep): canaries w1/w2/w3, the TT-build CPU tier, the sanitized

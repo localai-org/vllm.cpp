@@ -19,7 +19,7 @@ after; the clean rebuild exits 0.
 | Pin+3 identity check | COMPLETE, 8/8 files byte-identical, header shas match |
 | Leg 1: FP8 rig at bands, both shapes | COMPLETE GREEN — **the recorded-crash shape IS SERVED** |
 | Leg 2: FULL rig 9\|118 | COMPLETE GREEN (19:05 run; log lost to the retry overwrite, doctest summary quoted below; corroborated by leg 1's intact focused log) |
-| Leg 2: FULL backend | **HUNG** — 44/146 cases, output-silent 5h40m, operator-killed |
+| Leg 2: FULL backend | **HUNG** — 44/146 cases, output-silent 5h47m, operator-killed |
 | Leg 2: canaries w1/w2/w3 | NOT RUN (sweep killed in the w1 reset) |
 | Leg 2: TT-build CPU tier | NOT RUN (sweep killed before it) |
 | Leg 3: sanitized run | DEFERRED — sanitized build exit 0; the run was stopped with the card legs |
@@ -135,7 +135,7 @@ before the retry overwrote entries).
   1228, `kMatmulBTQuant Q2_K serves the int8-dot arm on the DEFAULT
   path`, test_tenstorrent_backend.cpp:11002; its per-shape MESSAGEs
   logged `/17` and `/51` bad=0 zero=0 infs=0), went output-silent at
-  19:29:42, and produced NOTHING for 5h40m — killed by the operator at
+  19:29:42, and produced NOTHING for 5h47m — killed by the operator at
   ~01:16 (6h10m total; W7's same-suite baseline: 45 minutes, 2026-12-30,
   146|143+3). The sweep's exit line reads `full_backend_exit=0`
   (01:16:44) — that is the SIGTERM-graceful shape (a TERM handler
@@ -207,7 +207,7 @@ build → the band gate must go RED on the card → restore byte-for-byte.
 Two device-path processes were killed by the operator:
 
 1. **PID 35275 (FULL backend)**: the genuine hang documented above —
-   5h40m output-silent mid-suite. Unexplained; unrelated to the sdpa
+   5h47m output-silent mid-suite. Unexplained; unrelated to the sdpa
    op (stalled in `kMatmulBTQuant`); a re-run of the backend gate is
    owed to the wave before any backend-tier conclusion.
 2. **PID 11357 (the focused FP8 rig case)**: the implementer's OWN
@@ -271,3 +271,12 @@ backend-suite hang and the unrun legs, not this shape.
 this window must pass needs an environment value (no push, no PR; the
 device work is the local P150 under the standing file-mutex ritual), so
 every environment gate stays PENDING per policy — reported, not assumed.
+
+## Errata
+
+The `db4c1a758` commit body says the backend silent-span was
+"output-silent 5h40m"; the recorded endpoints (output-silent 19:29:42,
+exit line 01:16:44, `run2-exits.log:6`) give 5h47m. Landed messages
+cannot change, so the correction lives here; NOTES, the spec Evidence
+entry, and the issue now all carry 5h47m. The HUNG disposition is
+unchanged.
